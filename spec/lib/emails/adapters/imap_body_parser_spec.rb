@@ -269,4 +269,75 @@ RSpec.describe Emails::Adapters::ImapBodyParser do
       end
     end
   end
+
+  describe '#decode_part' do
+    subject(:parser) { described_class.new(Mail.new) }
+
+    let(:decoded_part) { Struct.new(:decoded) }
+    let(:body_only_part) { Struct.new(:body) }
+    let(:decoded_body) { Struct.new(:decoded) }
+
+    def decode(part) = parser.send(:decode_part, part)
+
+    it 'returns an empty string for a missing part' do
+      expect(decode(nil)).to eq('')
+    end
+
+    it 'returns the decoded text of a part, stripped' do
+      expect(decode(decoded_part.new("  \nHello world \n"))).to eq('Hello world')
+    end
+
+    it 'falls back to the decoded body of a part that does not decode itself' do
+      part = body_only_part.new(decoded_body.new(" from body "))
+
+      expect(decode(part)).to eq('from body')
+    end
+
+    it 'prefers the decoded part over its body' do
+      part = stub_const('SelfDecodingPart', Class.new do
+        def decoded = 'own'
+        def body = raise('must not be read')
+      end).new
+
+      expect(decode(part)).to eq('own')
+    end
+
+    it 'stringifies a decoded value that is not a string' do
+      expect(decode(decoded_part.new(42))).to eq('42')
+    end
+
+    it 'converts other charsets to UTF-8, replacing bytes with no UTF-8 equivalent by a question mark' do
+      text = "caf\xE9 \x81 ok".dup.force_encoding('Windows-1252')
+
+      result = decode(decoded_part.new(text))
+
+      # ASCII-only comparison: mutant's JSON report chokes on non-ASCII failure output
+      expect(result.codepoints).to eq("caf\u00E9 ? ok".codepoints)
+      expect(result.encoding).to eq(Encoding::UTF_8)
+    end
+
+    it 'replaces a truncated multibyte sequence instead of failing the whole part' do
+      text = "ab\x81".dup.force_encoding('Shift_JIS')
+
+      expect(decode(decoded_part.new(text))).to eq('ab?')
+    end
+
+    it 'keeps valid UTF-8 untouched' do
+      text = "na\u00EFve \u65E5\u672C"
+
+      expect(decode(decoded_part.new(text)).codepoints).to eq(text.codepoints)
+    end
+
+    it 'returns an empty string when decoding raises' do
+      part = stub_const('BrokenDecodePart', Class.new { def decoded = raise(StandardError, 'boom') }).new
+
+      expect(decode(part)).to eq('')
+    end
+
+    it 'returns an empty string when the body of a part cannot be read' do
+      part = stub_const('BrokenBodyPart', Class.new { def body = raise(StandardError, 'boom') }).new
+
+      expect(decode(part)).to eq('')
+    end
+  end
 end
