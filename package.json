@@ -19,19 +19,19 @@
     "@hotwired/stimulus": "^3.2.2",
     "@hotwired/turbo-rails": "^8.0.12",
     "@stimulus-components/dialog": "^1.0.1",
-    "chart.js": "^4.5.1",
+    "chart.js": "^4.6.2",
     "tom-select": "^2.7.0"
   },
   "devDependencies": {
     "@herb-tools/linter": "0.11.2",
     "@playwright/test": "^1.65.1",
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "esbuild": "^0.28.2",
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "husky": "^9.1.7",
     "prettier": "^3.10.1",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.74.0"
   }
 }
