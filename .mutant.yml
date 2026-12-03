@@ -106,3 +106,7 @@ matcher:
     - Orchestration::StepsRunListComponent*
     - Tags::TagCardComponent*
     - Tags::TaggingsComponent*
+    # Mutations that drop the retry guard loop forever, each pass writing "IMAP connection
+    # lost" to stderr; the flood makes mutant 0.16 crash (Util.max_one SizeError in
+    # Parallel::Connection::Reader#error) and abort the whole run (GH #260).
+    - Emails::Adapters::ImapSession#with_lock
