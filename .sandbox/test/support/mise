@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Stub for the two mise calls init-worktree makes. STUB_MISE_RUBY_VERSION
-# is the version reported (default 4.0.9).
+# is the version reported (default 4.0.9). STUB_TOOL_LOG=<file> gets
+# "mise<TAB>cwd<TAB>arguments" for each call.
+[[ -z "${STUB_TOOL_LOG:-}" ]] || printf 'mise\t%s\t%s\n' "$(pwd -P)" "$*" >> "$STUB_TOOL_LOG"
 version="${STUB_MISE_RUBY_VERSION:-4.0.9}"
 
 case "$1" in

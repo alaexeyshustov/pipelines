@@ -11,15 +11,13 @@ usage() {
   cat <<'USAGE'
 Usage: .sandbox/bin/recreate-worktree [issue-or-scratch-name] [profile] [options]
 
-Rebuilds a worktree's sandbox from scratch: removes its container and its
-per-worktree bundle/node_modules volumes, rebuilds the profile image without
-the layer cache, then attaches.
+Rebuilds a sandbox from scratch: removes its container and its per-box
+volumes (bundle, node_modules with pnpm's store, and the Claude home), rebuilds
+the profile image without the layer cache, then attaches.
 
-The Git worktree itself is never touched -- the checkout, its branch, and any
-uncommitted changes survive. Volumes shared with other sandboxes are also
-preserved:
-  pipelines-sandbox-pnpm-store   (shared by every sandbox)
-  pipelines-<profile>-home       (shared by every worktree on that profile)
+The sandbox clone itself is never touched -- the checkout, its branch, and any
+uncommitted changes survive. Nothing is shared between boxes, so nothing else is
+removed or kept for you.
 
 The egress gateway (pipelines-sandbox-gateway) and its network
 (pipelines-sandbox-net) are shared by every sandbox and are never touched;
@@ -27,8 +25,8 @@ attach-worktree reconciles them. Rotating the GitHub token in
 ~/.config/pipelines-sandbox/gh-token needs this command to reach existing
 sandboxes.
 
-Agent session history survives: the claude-* profiles keep Claude Code state
-(CLAUDE_CONFIG_DIR=/root/.claude) on the shared home volume.
+Agent session history does not survive: the Claude home is a per-box volume
+and is removed with the box, so nothing an agent planted there carries over.
 
 Options:
   --profile=<name>  Sandbox profile (default: claude-matt)
@@ -39,7 +37,7 @@ Options:
 USAGE
 }
 
-for command in git podman ruby; do
+for command in podman ruby; do
   command -v "$command" >/dev/null || fail "Required command not found: $command"
 done
 
@@ -69,12 +67,23 @@ identifier="${positional[0]:-}"
 [[ "$profile" != sandbox ]] || fail "Profile name is reserved for the egress gateway: $profile"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-# Where the user is, not where this script lives: the helpers are usually run
-# from the primary checkout's copy, including from inside a worktree.
-invocation_repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
-git_common_dir="$(git -C "$script_dir" rev-parse --path-format=absolute --git-common-dir)"
-primary_repo_root="$(dirname "$git_common_dir")"
+# The primary checkout is where this script lives, not where it is run from.
+# The check is structural and runs before any git call: a clone's copy has its
+# own .git directory, and git run there would read the agent's config. It only
+# catches accidental use; the real control is running the primary's copy.
+primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+[[ -d "$primary_repo_root/.git" && ! -L "$primary_repo_root/.git" && "$primary_repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run this helper from the primary checkout, not from $primary_repo_root"
 
+# Where the user is, from paths alone: a clone's own git is never asked.
+invocation_repo_root="$(pwd -P)"
+clones_root="$primary_repo_root/.sandbox/worktrees/"
+if [[ "$invocation_repo_root" == "$clones_root"* ]]; then
+  clone_rest="${invocation_repo_root#"$clones_root"}"
+  invocation_repo_root="$clones_root${clone_rest%%/*}"
+elif [[ "$invocation_repo_root" == "$primary_repo_root"/* ]]; then
+  invocation_repo_root="$primary_repo_root"
+fi
 
 db_helper="$primary_repo_root/.sandbox/bin/db_helper"
 attach_helper="$primary_repo_root/.sandbox/bin/attach-worktree"
@@ -106,8 +115,6 @@ IFS=$'\t' read -r identifier repo_root _ticket <<< "$worktree_record"
 [[ -n "$identifier" && -n "$repo_root" ]] \
   || fail "Invalid sandbox worktree registry record. Run init-worktree again."
 [[ -d "$repo_root" ]] || fail "Registered worktree no longer exists: $repo_root"
-git -C "$repo_root" rev-parse --is-inside-work-tree >/dev/null \
-  || fail "Registered path is not a Git worktree: $repo_root"
 
 worktree_name="$(basename "$repo_root")"
 container_name="pipelines-${profile}-${worktree_name}"
@@ -117,12 +124,10 @@ container_name="pipelines-${profile}-${worktree_name}"
 # Must match attach-worktree.
 sandbox_arch="amd64"
 sandbox_platform="linux/$sandbox_arch"
-bundle_volume="${container_name}-bundle-${sandbox_arch}"
-node_modules_volume="${container_name}-node-modules-${sandbox_arch}"
-
-# shellcheck disable=SC1090
-source "$profile_env"
-[[ -n "${SANDBOX_AGENT_HOME_VOLUME:-}" ]] || fail "profile.env did not set SANDBOX_AGENT_HOME_VOLUME"
+# The per-box volumes, named by db_helper like attach-worktree's mounts.
+IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_helper" get_worktree "$identifier" --volumes="$profile")"
+[[ -n "$bundle_volume" && -n "$node_modules_volume" && -n "$home_volume" ]] \
+  || fail "Sandbox registry returned invalid volume names for $container_name"
 
 # Mirrors attach-worktree: the image tag is content-addressed over the primary
 # copies of the profile and the shared library, so the rebuild lands on the
@@ -205,12 +210,13 @@ printf 'Recreating sandbox for %s (%s)\n' "$identifier" "$profile"
 printf '  worktree:  %s\n' "$repo_root"
 printf '  container: %s\n' "$container_name"
 printf '  image:     %s\n' "$image_tag"
-printf '  preserved: %s, pipelines-sandbox-pnpm-store, the Git worktree\n' "$SANDBOX_AGENT_HOME_VOLUME"
+printf '  preserved: the clone (checkout, branch, uncommitted changes)\n'
 printf '\n'
 
 remove_container
 remove_volume "$bundle_volume"
 remove_volume "$node_modules_volume"
+remove_volume "$home_volume"
 
 if [[ "$keep_image" == true ]]; then
   printf 'Keeping the existing image as requested (--keep-image).\n'
@@ -229,8 +235,8 @@ if [[ "$dry_run" == true ]]; then
 fi
 
 if [[ "$attach" != true ]]; then
-  printf '\nSandbox recreated. Start it with:\n  cd %q && %q %q --profile=%q\n' \
-    "$repo_root" "$attach_helper" "$identifier" "$profile"
+  printf '\nSandbox recreated. Start it from a terminal outside the clone window:\n  cd %q && %q %q --profile=%q\n' \
+    "$primary_repo_root" "$attach_helper" "$identifier" "$profile"
   exit 0
 fi
 
