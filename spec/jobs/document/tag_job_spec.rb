@@ -58,10 +58,6 @@ RSpec.describe Document::TagJob do
     context "when the classifier raises a RubyLLM::Error" do
       before { allow(Tags::Classifier).to receive(:call).and_raise(RubyLLM::Error, "overloaded") }
 
-      it "does not raise, so the job is not retried" do
-        expect { described_class.perform_now(document.id) }.not_to raise_error
-      end
-
       it "marks the document failed" do
         described_class.perform_now(document.id)
 

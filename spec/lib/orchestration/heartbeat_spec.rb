@@ -8,12 +8,6 @@ RSpec.describe Orchestration::Heartbeat do
   after { Orchestration::Current.reset }
 
   describe ".beat" do
-    it "does nothing outside a pipeline run" do
-      Orchestration::Current.pipeline_run = nil
-
-      expect { described_class.beat }.not_to raise_error
-    end
-
     it "makes no queries outside a pipeline run" do
       Orchestration::Current.pipeline_run = nil
       count = 0

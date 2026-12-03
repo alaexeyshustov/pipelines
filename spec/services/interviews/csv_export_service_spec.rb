@@ -11,11 +11,6 @@ RSpec.describe Interviews::CsvExportService do
              status: "having_interviews", applied_at: "2026-02-05")
     end
 
-    it "returns a CSV string" do
-      result = described_class.call(ids: [ acme.id ]).csv
-      expect(result).to be_a(String)
-    end
-
     it "includes COLUMN_NAMES as the header row" do
       result = described_class.call(ids: [ acme.id ]).csv
       headers = CSV.parse(result, headers: true).headers

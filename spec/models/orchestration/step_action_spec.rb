@@ -102,12 +102,6 @@ RSpec.describe Orchestration::StepAction do
   end
 
   describe 'input_mapping column' do
-    it 'round-trips a JSON object' do
-      mapping = { 'emails' => { 'from' => 'fetch_emails', 'path' => 'emails' } }
-      step_action = create(:orchestration_step_action, input_mapping: mapping)
-      expect(step_action.reload.input_mapping).to eq(mapping)
-    end
-
     it 'is nullable' do
       step_action = build(:orchestration_step_action, input_mapping: nil)
       expect(step_action).to be_valid

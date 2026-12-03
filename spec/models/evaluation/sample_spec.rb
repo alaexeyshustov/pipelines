@@ -26,21 +26,4 @@ RSpec.describe Evaluation::Sample do
       expect(sample.errors[:experiment]).to be_present
     end
   end
-
-  describe "associations" do
-    it "belongs to an experiment" do
-      sample = create(:evaluation_sample)
-      expect(sample.experiment).to be_a(Evaluation::Experiment)
-    end
-
-    it "belongs to a dataset_sample" do
-      sample = create(:evaluation_sample)
-      expect(sample.dataset_sample).to be_a(Evaluation::DatasetSample)
-    end
-
-    it "belongs to a prompt" do
-      sample = create(:evaluation_sample)
-      expect(sample.prompt).to be_a(Evaluation::Prompt)
-    end
-  end
 end

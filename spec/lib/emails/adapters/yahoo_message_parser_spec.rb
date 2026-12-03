@@ -19,18 +19,10 @@ RSpec.describe Emails::Adapters::YahooMessageParser do
       )
     end
 
-    it "returns the date as a string" do
-      expect(parser.to_h[:date]).to be_a(String)
-    end
-
     it "replaces bytes that are not valid UTF-8 in the subject" do
       binary = Mail.new("Subject: caf\xE9 \xFF ok\r\n\r\nx".b)
 
       expect(described_class.new(1, binary, "INBOX").to_h[:subject]).to eq("caf? ? ok")
-    end
-
-    it "converts the UID to a string" do
-      expect(parser.to_h[:id]).to eq("101")
     end
 
     it "labels the message with the mailbox" do

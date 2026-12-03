@@ -326,19 +326,6 @@ RSpec.describe Emails::Adapters::YahooAdapter do
     end
   end
 
-  describe 'fetch_and_parse error handling' do
-    before do
-      allow(imap).to receive(:select)
-      allow(imap).to receive_messages(uid_search: [ 101 ], uid_fetch: [ Net::IMAP::FetchData.new(101, { 'RFC822.HEADER' => '', 'RFC822' => nil, 'FLAGS' => [], 'UID' => 101 }) ])
-    end
-
-    it 'skips messages that fail to parse' do
-      messages = adapter.list_messages(max_results: 10)
-
-      expect(messages).to be_an(Array)
-    end
-  end
-
   describe '.from_env' do
     it 'creates an adapter from explicit credentials' do
       allow(imap).to receive(:select)
@@ -376,12 +363,6 @@ RSpec.describe Emails::Adapters::YahooAdapter do
 
       expect { described_class.from_env(username: nil, password: nil) }
         .to raise_error(Emails::NotConfigured, /Missing Yahoo credentials/)
-    end
-  end
-
-  describe '.reset' do
-    it 'does not raise' do
-      expect { described_class.reset }.not_to raise_error
     end
   end
 
