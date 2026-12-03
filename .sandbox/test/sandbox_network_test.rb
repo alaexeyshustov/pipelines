@@ -559,6 +559,17 @@ class SandboxNetworkUnitTest < Minitest::Test
     refute_includes arguments, "--privileged"
   end
 
+  # Without SETUID/SETGID, apt cannot drop to _apt: `apt-get update` fails with
+  # "setgroups 0 failed". Each profile image keeps apt running as root instead.
+  %w[claude-matt claude-omcc].each do |profile|
+    define_method("test_#{profile.tr("-", "_")}_image_runs_apt_without_dropping_privileges") do
+      containerfile = File.read(File.join(SANDBOX_DIR, "profiles", profile, "Containerfile"))
+
+      assert_match(/APT::Sandbox::User\s+\\?"root\\?";/, containerfile)
+      assert_match(%r{/etc/apt/apt\.conf\.d/}, containerfile)
+    end
+  end
+
   def test_agent_args_mount_only_the_ca_certificate_and_never_a_secret
     joined = agent_args.join(" ")
 

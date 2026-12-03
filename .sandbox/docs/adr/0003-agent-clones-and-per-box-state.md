@@ -119,7 +119,9 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   `--network`, `--net`, `--userns` and `--device` from callers, in both
   `--flag value` and `--flag=value` form. A further `--cap-add` needs a live
   failure that justifies it and is recorded here. Chromium system specs that
-  fail in the box are fixed there, not with `SYS_ADMIN`.
+  fail in the box are fixed there, not with `SYS_ADMIN`. apt needs
+  SETUID/SETGID to drop to its `_apt` user, so each profile image sets
+  `APT::Sandbox::User "root"` instead of adding them back.
 
 ## Consequences
 
@@ -178,16 +180,37 @@ Egress and the token scope (finding 3) were done in ADR 0002.
 
 ## Verification
 
-TODO (2026-12-03: not run yet; manual, on the rootful machine; record the date, machine and image here):
+2026-12-03, rootful `podman-machine-default` (applehv, Podman 5.5.2),
+`claude-matt` image built from `bb623b62`:
 
-- `ruby .sandbox/test/integration/sandbox_box_integration.rb <agent-image>` and
-  `ruby .sandbox/test/integration/sandbox_network_integration.rb <agent-image>`
-  pass.
-- In a recreated box: `bundle install`, `pnpm install` (store inside the
-  `node_modules` volume), `bundle exec rspec spec/system` with Chromium,
-  `git commit`, `git push` and `gh pr create --draft`; scratch PR closed and
-  branch deleted. A fresh box starts Claude without the onboarding prompt (keys
-  checked on Claude Code 2.1.303).
+- `sandbox_box_integration.rb`: all 7 checks pass. The primary's `.git` is not
+  mounted. Hooks and config planted in the clone leave the primary unchanged.
+  CapEff is `000000000000001b`. `pids.max` is 2048. Box homes are isolated
+  and wiped on recreate. example.com is refused with 403. A plain `git push`
+  creates the branch and leaves `main` alone.
+- A fresh home gets `{"hasCompletedOnboarding":true}`, and an existing
+  `.claude.json` is kept.
+- `pnpm config get store-dir` is `<workspace>/node_modules/.pnpm-store`.
+  `pnpm add` uses that store.
+- In a `node_modules` volume from before this ADR, `pnpm install` reports
+  "Already up to date", but `pnpm add` fails with `ERR_PNPM_UNEXPECTED_STORE`.
+  Migrate with `recreate-worktree`.
+- Chromium (`--headless=new --no-sandbox`) renders a page under the four
+  capabilities. As root it refuses to start without `--no-sandbox`, whatever
+  the capabilities. Cuprite passes that flag only under `CI`; this predates
+  this ADR.
+- `apt-get update` failed with `setgroups 0 failed - Operation not permitted`.
+  It passed with `APT::Sandbox::User=root`, which the images now set. A
+  rebuilt `claude-matt` image runs `apt-get update` and `apt-get install`
+  with no flag. No further `--cap-add` was needed.
+
+TODO (manual, on the rootful machine):
+
+- `ruby .sandbox/test/integration/sandbox_network_integration.rb <agent-image>`
+  passes. It deletes the nft table mid-run, so run it with no other agents up.
+- In a recreated box: `bundle install`, `pnpm install`,
+  `bundle exec rspec spec/system` with Chromium, and
+  `gh pr create --draft`; scratch PR closed and branch deleted. Claude starts
+  without the onboarding prompt (keys checked on Claude Code 2.1.303).
 - B3 canary: plant a `core.fsmonitor` that touches a marker file on the host in
   a clone while its Zed window is open; record whether it fires.
-- Any `--cap-add` beyond the four, with the failure that needed it.
