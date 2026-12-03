@@ -1,5 +1,6 @@
 require "minitest/autorun"
 require "fileutils"
+require "json"
 require "open3"
 require "tmpdir"
 
@@ -66,6 +67,57 @@ class SessionCommonTest < Minitest::Test
 
     assert status.success?, stderr
     refute File.exist?(File.join(@workspace, ".gitconfig"))
+  end
+
+  # Each box has its own home volume; Claude Code needs .claude.json to skip
+  # onboarding. Existing state (the box's own history) is never overwritten.
+  def test_seed_claude_home_writes_the_onboarding_seed_only_when_missing
+    home = File.join(@workspace, "claude-home")
+    seed = File.join(home, ".claude.json")
+
+    _, stderr, status = run_bash(%(export CLAUDE_CONFIG_DIR="#{home}"; seed_claude_home))
+    assert status.success?, stderr
+    assert_equal true, JSON.parse(File.read(seed)).fetch("hasCompletedOnboarding")
+
+    File.write(seed, %({"hasCompletedOnboarding":true,"projects":{"/x":{}}}))
+    _, stderr, status = run_bash(%(export CLAUDE_CONFIG_DIR="#{home}"; seed_claude_home))
+    assert status.success?, stderr
+    assert_equal %({"hasCompletedOnboarding":true,"projects":{"/x":{}}}), File.read(seed)
+  end
+
+  def test_both_claude_sessions_seed_the_claude_home
+    Dir[File.expand_path("../profiles/claude-*/claude-session", __dir__)].each do |script|
+      assert_match(/^seed_claude_home$/, File.read(script), script)
+    end
+  end
+
+  def test_pnpm_store_lives_inside_the_node_modules_volume
+    assert_equal "#{File.realpath(@workspace)}/node_modules/.pnpm-store", run_bash("pnpm_store_dir").first
+  end
+
+  # Every pnpm call, including the recovery paths, uses the per-box store.
+  def test_pnpm_installs_use_the_store_inside_node_modules_only
+    FileUtils.mkdir_p(File.join(@workspace, "node_modules"))
+    File.write(File.join(@workspace, "package.json"), "{}\n")
+    calls = File.join(@workspace, "pnpm-calls")
+    write_stub("pnpm", <<~'SH')
+      printf '%s\n' "$*" >> "$PNPM_CALLS"
+      if [[ "$*" == *--frozen-lockfile* && ! -e "$PNPM_CALLS.failed" ]]; then
+        touch "$PNPM_CALLS.failed"
+        echo ERR_PNPM_TARBALL_INTEGRITY >&2
+        exit 1
+      fi
+    SH
+
+    _, stderr, status = run_bash(%(export PNPM_CALLS="#{calls}" PATH="#{@workspace}:$PATH"; install_pnpm_dependencies))
+
+    assert status.success?, stderr
+    lines = File.readlines(calls, chomp: true)
+    assert_equal 4, lines.size, "install, prune, lockfile refresh, frozen install"
+    lines.each do |line|
+      assert_includes line, "--store-dir #{File.realpath(@workspace)}/node_modules/.pnpm-store"
+      refute_includes line, "/pnpm/store"
+    end
   end
 
   def test_configure_sandbox_ca_refuses_without_the_certificate

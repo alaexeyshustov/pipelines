@@ -2,6 +2,8 @@ require "minitest/autorun"
 require "fileutils"
 require "json"
 require "open3"
+require "shellwords"
+require "sqlite3"
 require "tmpdir"
 require_relative "sandbox_fixtures"
 
@@ -12,8 +14,11 @@ module DbHelperTestSupport
   SANDBOX_NETWORK = File.expand_path("../bin/sandbox-network", __dir__)
   STUB_BIN = File.expand_path("support", __dir__)
 
+  GIT_ENVIRONMENT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL }.freeze
+  FIXTURE_IDENTITY = %w[-c user.name=fixture -c user.email=fixture@example.com].freeze
+
   def setup
-    @temporary_directory = Dir.mktmpdir("db-helper-test")
+    @temporary_directory = File.realpath(Dir.mktmpdir("db-helper-test"))
     @database_path = File.join(@temporary_directory, "sandbox.sqlite")
     @home_directory = File.join(@temporary_directory, "home")
     FileUtils.mkdir_p(File.join(@home_directory, ".claude-container"))
@@ -21,37 +26,106 @@ module DbHelperTestSupport
     # What the user supplies once: the egress CA and the fine-grained GitHub token.
     @sandbox_state = SandboxFixtures.install(@home_directory)
     @podman_state = File.join(@temporary_directory, "podman-state")
+    # The primary checkout: DB_HELPER_REPO_ROOT points here, and clones live
+    # under its .sandbox/worktrees.
+    git(@temporary_directory, "init", "-q", "-b", "main")
   end
 
   def teardown
+    # An agent (or a test) may leave directories nobody can enter.
+    system("chmod", "-R", "u+rwx", @temporary_directory, err: File::NULL)
     FileUtils.remove_entry(@temporary_directory)
   end
 
   private
 
+  # Real git on a temporary repository. Returns stdout and fails loudly.
+  def git(directory, *arguments)
+    output, status = Open3.capture2e(GIT_ENVIRONMENT, "git", *FIXTURE_IDENTITY, *arguments, chdir: directory)
+    raise "git #{arguments.join(" ")} failed: #{output}" unless status.success?
+
+    output
+  end
+
+  # A standalone agent clone: its own .git directory. With branch:, HEAD sits
+  # on that branch after one commit; remote: :pushed adds refs/remotes/origin/<branch>
+  # at that commit, and ahead: true then adds a local commit the remote lacks.
+  def make_clone(path, branch: nil, remote: nil, ahead: false, pack_refs: false)
+    FileUtils.mkdir_p(File.dirname(path))
+    git(File.dirname(path), "init", "-q", "-b", branch || "main", path)
+    return path unless branch
+
+    git(path, "commit", "-q", "--allow-empty", "-m", "seed")
+    git(path, "update-ref", "refs/remotes/origin/#{branch}", "HEAD") if remote == :pushed
+    git(path, "commit", "-q", "--allow-empty", "-m", "local only") if ahead
+    git(path, "pack-refs", "--all") if pack_refs
+    path
+  end
+
+  # A pre-#340 linked worktree of the primary checkout.
+  def add_legacy_worktree(path, branch)
+    git(@temporary_directory, "commit", "-q", "--allow-empty", "-m", "primary")
+    FileUtils.mkdir_p(File.dirname(path))
+    git(@temporary_directory, "worktree", "add", "-q", "-b", branch, path)
+    path
+  end
+
+  # The helpers resolve the primary from where they live, so a fixture
+  # primary that is not the real checkout needs its own copy of the toolkit.
+  # Returns the path of its attach-worktree.
+  def install_toolkit_in_primary
+    sandbox = File.join(@temporary_directory, ".sandbox")
+    FileUtils.mkdir_p(sandbox)
+    %w[bin gateway].each { FileUtils.cp_r(File.expand_path("../#{_1}", __dir__), File.join(sandbox, _1)) }
+    File.symlink(File.expand_path("../profiles", __dir__), File.join(sandbox, "profiles"))
+    File.join(sandbox, "bin", "attach-worktree")
+  end
+
+  def tool_log
+    File.join(@temporary_directory, "tools.log")
+  end
+
+  # Calls the git/mise/bundle/zed shims logged as [tool, cwd, arguments].
+  def tool_calls
+    return [] unless File.exist?(tool_log)
+
+    File.readlines(tool_log, chomp: true).map { _1.split("\t", 3) }
+  end
+
+  # The logged calls that ran in, or were pointed at, the directory: by
+  # working directory, `git -C`, `mise --cd`, or any argument naming it.
+  def tool_calls_in(directory)
+    inside = ->(path) { path == directory || path.start_with?("#{directory}/") }
+    tool_calls.select do |_tool, cwd, arguments|
+      words = Shellwords.split(arguments) rescue arguments.split
+      effective = words.each_with_index.reduce(cwd) { |dir, (word, index)| word == "-C" ? File.expand_path(words.fetch(index + 1, "."), dir) : dir }
+      inside.call(effective) || words.any? { _1.include?(directory) }
+    end
+  end
+
   def issues(definitions = {})
     JSON.generate(definitions)
   end
 
-  # The checkout this test suite lives in, registered as a worktree by the attach tests.
+  # The clone the attach tests register: a standalone repository under the
+  # primary's .sandbox/worktrees, as init-worktree creates them.
   def worktree_root
-    File.expand_path("../..", __dir__)
+    @worktree_root ||= make_clone(sandbox_worktree_path("gh-fixture"), branch: "feat/gh-fixture")
   end
 
   def sandbox_worktree_path(name)
     File.join(@temporary_directory, ".sandbox", "worktrees", name)
   end
 
-  # Creates worktree_path and registers it for the GH-<number> identifier.
-  def register_issue_worktree(identifier, worktree_path)
-    FileUtils.mkdir_p(worktree_path)
+  # Creates a clone at worktree_path and registers it for the GH-<number> identifier.
+  def register_issue_worktree(identifier, worktree_path, **clone_options)
+    make_clone(worktree_path, **clone_options)
     run_helper("register_worktree", identifier, worktree_path, "--ticket=#{identifier}")
     worktree_path
   end
 
   def register_scratch_worktree(identifier)
-    worktree_path = File.join(@temporary_directory, identifier)
-    FileUtils.mkdir_p(worktree_path)
+    worktree_path = make_clone(sandbox_worktree_path(identifier))
     run_helper("register_worktree", identifier, worktree_path)
     worktree_path
   end
@@ -80,12 +154,14 @@ module DbHelperTestSupport
   end
 
   def run_recreate(*arguments)
-    Open3.capture3(attach_environment, RECREATE_WORKTREE, *arguments)
+    environment = arguments.last.is_a?(Hash) ? arguments.pop : {}
+    Open3.capture3(attach_environment.merge(environment), RECREATE_WORKTREE, *arguments)
   end
 
   def attach_environment
     {
       "DB_HELPER_DATABASE_PATH" => @database_path,
+      "DB_HELPER_REPO_ROOT" => @temporary_directory,
       "HOME" => @home_directory,
       "PATH" => "#{STUB_BIN}:#{ENV.fetch("PATH")}",
       "STUB_PODMAN_STATE_DIR" => @podman_state,
@@ -225,8 +301,7 @@ class DbHelperWorktreeTest < Minitest::Test
   include DbHelperTestSupport
 
   def test_register_worktree_makes_an_issue_mapping_retrievable
-    worktree_path = File.join(@temporary_directory, "gh-123")
-    FileUtils.mkdir_p(worktree_path)
+    worktree_path = make_clone(sandbox_worktree_path("gh-123"))
 
     registered = run_helper("register_worktree", "GH-123", worktree_path, "--ticket=GH-123")
     retrieved = run_helper("get_worktree", "GH-123")
@@ -237,8 +312,7 @@ class DbHelperWorktreeTest < Minitest::Test
 
   def test_get_worktree_finds_a_scratch_mapping_by_worktree
     identifier = "scratch-20260810123456-12345"
-    worktree_path = File.join(@temporary_directory, identifier)
-    FileUtils.mkdir_p(worktree_path)
+    worktree_path = make_clone(sandbox_worktree_path(identifier))
 
     registered = run_helper("register_worktree", identifier, worktree_path)
     retrieved = run_helper("get_worktree", "--worktree=#{worktree_path}")
@@ -269,6 +343,101 @@ class DbHelperWorktreeTest < Minitest::Test
     refute retrieved.fetch(2).success?
     assert_includes retrieved.fetch(1), "No sandbox worktree is registered for #{identifier}."
     refute status.fetch(2).success?
+  end
+end
+
+# The classifier behind get_worktree: a clone is a direct child of
+# .sandbox/worktrees whose .git is a real directory; a linked worktree must be
+# in `git worktree list`; anything else the agent could have forged is refused.
+class DbHelperWorktreeClassifierTest < Minitest::Test
+  include DbHelperTestSupport
+
+  def test_get_worktree_refuses_a_forged_legacy_or_symlinked_path
+    clone = make_clone(sandbox_worktree_path("gh-400"))
+    run_helper("register_worktree", "GH-400", clone, "--ticket=GH-400")
+    refusals = refused_paths.merge("GH-405" => swapped_for_a_symlink)
+
+    accepted = run_helper("get_worktree", "GH-400")
+
+    assert_success accepted, "GH-400\t#{clone}\tGH-400\n"
+    refusals.each do |identifier, path|
+      stdout, stderr, status = run_helper("get_worktree", identifier)
+
+      refute status.success?, "#{identifier} (#{path}) must be refused, got: #{stdout}"
+      refute_includes stdout, path
+      refute_empty stderr
+    end
+  end
+
+  def test_get_worktree_volumes_names_the_per_box_volumes_attach_mounts
+    clone = make_clone(sandbox_worktree_path("gh-406"))
+    run_helper("register_worktree", "GH-406", clone, "--ticket=GH-406")
+
+    volumes = run_helper("get_worktree", "GH-406", "--volumes=claude-omcc")
+
+    assert_success volumes, "pipelines-claude-omcc-gh-406-bundle-amd64\tpipelines-claude-omcc-gh-406-node-modules-amd64\tpipelines-claude-omcc-gh-406-home\n"
+  end
+
+  def test_get_worktree_volumes_refuses_a_reserved_profile_and_an_invalid_container_name
+    clone = make_clone(sandbox_worktree_path("Weird_Name"))
+    run_helper("register_worktree", "GH-407", clone, "--ticket=GH-407")
+    good = make_clone(sandbox_worktree_path("gh-408"))
+    run_helper("register_worktree", "GH-408", good, "--ticket=GH-408")
+
+    reserved = run_helper("get_worktree", "GH-408", "--volumes=sandbox")
+    invalid = run_helper("get_worktree", "GH-407", "--volumes=claude-matt")
+
+    refute reserved.fetch(2).success?
+    assert_includes reserved.fetch(1), "reserved"
+    refute invalid.fetch(2).success?
+    assert_includes invalid.fetch(1), "Invalid sandbox container name"
+  end
+
+  def test_get_worktree_explains_a_legacy_linked_worktree_and_a_missing_path
+    legacy = add_legacy_worktree(sandbox_worktree_path("gh-409"), "feat/gh-409")
+    run_helper("register_worktree", "GH-409", legacy, "--ticket=GH-409")
+    gone = make_clone(sandbox_worktree_path("gh-410"))
+    run_helper("register_worktree", "GH-410", gone, "--ticket=GH-410")
+    FileUtils.rm_rf(gone)
+
+    legacy_result = run_helper("get_worktree", "GH-409")
+    gone_result = run_helper("get_worktree", "GH-410")
+
+    refute legacy_result.fetch(2).success?
+    assert_includes legacy_result.fetch(1), "legacy linked worktree"
+    assert_includes legacy_result.fetch(1), "init-worktree"
+    refute gone_result.fetch(2).success?
+    assert_includes gone_result.fetch(1), "no longer exists"
+  end
+
+  private
+
+  # { identifier => path } of registered paths that are not real clones.
+  def refused_paths
+    forged = sandbox_worktree_path("gh-401")
+    FileUtils.mkdir_p(forged)
+    File.write(File.join(forged, ".git"), "gitdir: #{@temporary_directory}/.git/worktrees/gh-401\n")
+
+    gitlink = make_clone(sandbox_worktree_path("gh-402"))
+    FileUtils.mv(File.join(gitlink, ".git"), File.join(@temporary_directory, "real-gitdir"))
+    File.symlink(File.join(@temporary_directory, "real-gitdir"), File.join(gitlink, ".git"))
+
+    outside = make_clone(File.join(@temporary_directory, "elsewhere", "gh-403"))
+    nested = make_clone(File.join(File.dirname(sandbox_worktree_path("x")), "parent", "gh-404"))
+
+    { "GH-401" => forged, "GH-402" => gitlink, "GH-403" => outside, "GH-404" => nested }.each do |identifier, path|
+      run_helper("register_worktree", identifier, path, "--ticket=#{identifier}")
+    end
+  end
+
+  # Registered as a real clone, then replaced by a symlink to another clone.
+  def swapped_for_a_symlink
+    path = make_clone(sandbox_worktree_path("gh-405"))
+    run_helper("register_worktree", "GH-405", path, "--ticket=GH-405")
+    target = make_clone(File.join(@temporary_directory, "elsewhere", "target"))
+    FileUtils.rm_rf(path)
+    File.symlink(target, path)
+    path
   end
 end
 
@@ -347,8 +516,8 @@ class DbHelperAttachTest < Minitest::Test
     assert_amd64_run(agent_run(calls))
   end
 
-  # A linked worktree's gitdir points back at the worktree's host path; mounted
-  # anywhere else, git and Claude Code's worktree isolation treat it as stale.
+  # Claude Code keys its project state by path, so the clone is mounted where
+  # the host sees it; the primary's .git is not mounted at all.
   def test_attach_mounts_the_worktree_at_its_host_path
     worktree_path = File.realpath(worktree_root)
     attached, calls = attach_logging_podman("GH-133")
@@ -359,6 +528,136 @@ class DbHelperAttachTest < Minitest::Test
     assert_includes run, "type=bind,src=#{worktree_path},dst=#{worktree_path}"
     assert_includes run, "SANDBOX_WORKSPACE=#{worktree_path}"
     refute_includes run, "/workspace"
+  end
+
+  def test_attach_mounts_nothing_of_the_primary_checkout
+    clone = File.realpath(worktree_root)
+    attached, calls = attach_logging_podman("GH-133")
+    mounts = agent_run(calls).scan(/--mount (\S+)/).flatten
+    binds = mounts.map { |mount| mount.split(",").to_h { |pair| pair.split("=", 2).then { |key, value| [ key, value ] } } }.select { _1["type"] == "bind" }
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert_path_exists File.join(@temporary_directory, ".git"), "the fixture primary must have a .git to leak"
+    assert clone.start_with?("#{@temporary_directory}/.sandbox/worktrees/"), "the fixture clone must sit inside the primary"
+    assert_equal [ clone, File.join(@sandbox_state, "ca", "ca-cert.pem"), File.join(@home_directory, ".claude-container", "oauth-token") ].sort,
+                 binds.map { _1.fetch("src") }.sort, "only the clone, the CA certificate and the auth token may be bind-mounted"
+    binds.each { refute_match(%r{(?:\A|/)\.git(?:/|\z)}, _1.fetch("src").delete_prefix(clone), "no .git bind mount") }
+  end
+
+  def test_attach_refuses_a_legacy_linked_worktree
+    legacy = add_legacy_worktree(sandbox_worktree_path("gh-180"), "feat/gh-180")
+    run_helper("register_worktree", "GH-180", legacy, "--ticket=GH-180")
+    log = File.join(@temporary_directory, "podman.log")
+
+    attached = run_attach("GH-180", "STUB_PODMAN_LOG" => log)
+
+    refute attached.fetch(2).success?, "attach must refuse a linked worktree: #{attached.first}"
+    assert_includes attached.fetch(1), "init-worktree"
+    assert_nil agent_run(File.exist?(log) ? File.readlines(log, chomp: true) : []), "nothing may be launched"
+  end
+
+  def test_recreate_refuses_a_legacy_linked_worktree
+    legacy = add_legacy_worktree(sandbox_worktree_path("gh-181"), "feat/gh-181")
+    run_helper("register_worktree", "GH-181", legacy, "--ticket=GH-181")
+
+    recreated = run_recreate("GH-181", "--dry-run")
+
+    refute recreated.fetch(2).success?, "recreate must refuse a linked worktree: #{recreated.first}"
+    assert_includes recreated.fetch(1), "init-worktree"
+  end
+
+  # The agent writes the clone's .git/config and hooks; running git, mise or
+  # bundle in it on the host would run them there.
+  def test_attach_and_recreate_run_nothing_inside_the_clone
+    clone = File.realpath(worktree_root)
+    run_helper("register_worktree", "GH-182", clone, "--ticket=GH-182")
+
+    attached = run_attach("GH-182", "STUB_TOOL_LOG" => tool_log)
+    recreated = run_recreate("GH-182", "--no-attach", "--dry-run", "STUB_TOOL_LOG" => tool_log)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert recreated.fetch(2).success?, recreated.fetch(1)
+    assert_empty tool_calls_in(clone), "host tools ran inside the clone"
+  end
+
+  # Finding 4: nothing an agent writes to its home survives into another box.
+  def test_attach_mounts_a_per_box_claude_home_and_no_pnpm_store
+    attached, calls = attach_logging_podman("GH-183")
+    run = agent_run(calls)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert_includes run, "type=volume,src=#{agent_container_name}-home,dst=/root/.claude"
+    refute_includes run, "/pnpm/store"
+    refute_includes run, "pipelines-sandbox-pnpm-store"
+    refute_includes run, "pipelines-claude-matt-home"
+  end
+
+  # With no issue given, the clone the user is in (from paths alone) wins over
+  # the most recently registered one; from the primary it is the latest.
+  def test_attach_without_an_identifier_uses_the_clone_it_runs_in_or_the_latest
+    here = register_issue_worktree("GH-190", sandbox_worktree_path("gh-190"))
+    latest = register_issue_worktree("GH-191", sandbox_worktree_path("gh-191"))
+    nested = File.join(here, "app", "models")
+    FileUtils.mkdir_p(nested)
+    FileUtils.mkdir_p(File.join(@temporary_directory, "docs"))
+    script = install_toolkit_in_primary
+
+    { nested => "pipelines-claude-matt-gh-190", File.join(@temporary_directory, "docs") => "pipelines-claude-matt-gh-191" }.each do |directory, container|
+      FileUtils.rm_rf(@podman_state)
+      log = File.join(@temporary_directory, "podman.log")
+      FileUtils.rm_f(log)
+      attached = Open3.capture3(attach_environment.merge("STUB_PODMAN_LOG" => log), script, chdir: directory)
+
+      assert attached.fetch(2).success?, attached.fetch(1)
+      assert_includes File.read(log), "run --name #{container} ", directory
+    end
+    assert_path_exists latest
+  end
+
+  # The launch config includes the cksum of attach-worktree itself. Run by a
+  # relative path from the primary, the script must read its own file, not
+  # whatever copy sits at the same relative path inside the clone it cd'd to.
+  # (Run as `bash <relative path>`: macOS hands a directly executed script
+  # its absolute path, Linux and `bash script` keep it relative.)
+  def test_attach_launch_config_comes_from_the_primarys_script_not_the_clones_copy
+    clone = register_issue_worktree("GH-193", sandbox_worktree_path("gh-193"))
+    script = install_toolkit_in_primary
+    FileUtils.mkdir_p(File.join(clone, ".sandbox", "bin"))
+    File.write(File.join(clone, ".sandbox", "bin", "attach-worktree"), "#!/usr/bin/env bash\n# an agent's edit\n")
+    log = File.join(@temporary_directory, "podman.log")
+    cksum, size = File.read(script).then { Open3.capture2("cksum", stdin_data: _1).first.split }
+
+    attached = Open3.capture3(attach_environment.merge("STUB_PODMAN_LOG" => log), "bash",
+                              ".sandbox/bin/attach-worktree", "GH-193", chdir: @temporary_directory)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    label = File.read(log)[/io\.pipelines\.sandbox\.launch-config=(\S+)/, 1]
+    assert label, "no launch-config label in #{File.read(log)}"
+    assert label.start_with?("#{cksum}-#{size}-"), "launch config #{label} was not computed from the primary's script (#{cksum}-#{size})"
+  end
+
+  def test_attach_and_recreate_copies_inside_a_clone_refuse_to_run
+    clone = make_clone(sandbox_worktree_path("gh-192"))
+    FileUtils.mkdir_p(File.join(clone, ".sandbox"))
+    FileUtils.cp_r(File.expand_path("../bin", __dir__), File.join(clone, ".sandbox", "bin"))
+
+    %w[attach-worktree recreate-worktree].each do |script|
+      _, stderr, status = Open3.capture3(attach_environment, File.join(clone, ".sandbox", "bin", script), "GH-192")
+
+      refute status.success?, script
+      assert_includes stderr, "primary checkout", script
+    end
+  end
+
+  def test_recreate_removes_exactly_the_volumes_attach_mounts
+    attached, calls = attach_logging_podman("GH-184")
+    mounted = agent_run(calls).scan(/type=volume,src=([^,\s]+)/).flatten
+    recreated = run_recreate("GH-184", "--dry-run")
+    removed = recreated.first.scan(/would run: podman volume rm (\S+)/).flatten
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert recreated.fetch(2).success?, recreated.fetch(1)
+    assert_equal mounted.sort, removed.sort
   end
 
   # A cgroup cap keeps an overrun (e.g. steep workers) inside one sandbox
@@ -549,7 +848,8 @@ class DbHelperAttachGatewayTest < Minitest::Test
     assert run, "the agent was not launched: #{calls}"
     [
       "--network pipelines-sandbox-net", "--dns=none", "--add-host sandbox-gateway:10.89.7.2",
-      "--cap-drop NET_ADMIN", "--cap-drop NET_RAW", "--restart=no", "--http-proxy=false",
+      "--cap-drop ALL", "--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID", "--pids-limit 2048",
+      "--security-opt no-new-privileges", "--restart=no", "--http-proxy=false",
       "dst=/run/sandbox-ca.crt,ro"
     ].each { assert_includes run, _1 }
     refute_includes run, "ca-key.pem"
@@ -725,8 +1025,9 @@ class DbHelperCleanupFinishedTest < Minitest::Test
     worktree_path = register_issue_worktree("GH-140", sandbox_worktree_path("gh-140"))
     register_container("GH-140", "claude-omcc", "finished")
     container = "pipelines-claude-omcc-gh-140"
+    # The old shared volumes are removed by hand once, never by cleanup.
     kept = [ "#{container}-other-bundle-amd64", "pipelines-claude-omcc-home", "pipelines-sandbox-pnpm-store" ]
-    removed = %W[#{container}-bundle-amd64 #{container}-node-modules-amd64 #{container}-bundle #{container}-node-modules]
+    removed = %W[#{container}-bundle-amd64 #{container}-node-modules-amd64 #{container}-home #{container}-bundle #{container}-node-modules]
 
     cleaned = cleanup_finished(worktree_path, "STUB_PODMAN_LOG" => podman_log, "STUB_PODMAN_VOLUMES" => (removed + kept).join(","))
 
@@ -740,7 +1041,7 @@ class DbHelperCleanupFinishedTest < Minitest::Test
     sibling = "pipelines-claude-omcc-gh-1400"
 
     cleanup_finished(worktree_path, "STUB_PODMAN_LOG" => podman_log,
-                                    "STUB_PODMAN_VOLUMES" => "#{sibling}-bundle-amd64,#{sibling}-node-modules")
+                                    "STUB_PODMAN_VOLUMES" => "#{sibling}-bundle-amd64,#{sibling}-node-modules,#{sibling}-home")
 
     assert_empty podman_calls.grep(/\Avolume rm /)
   end
@@ -772,7 +1073,204 @@ class DbHelperCleanupFinishedTest < Minitest::Test
                  podman_calls.grep(/\Aimage rm /).map { _1.split.last }
   end
 
+  def test_cleanup_finished_removes_a_clone_without_running_git_in_it
+    clone = register_issue_worktree("GH-300", sandbox_worktree_path("gh-300"))
+    register_container("GH-300", "claude-omcc", "finished")
+
+    cleanup_finished
+
+    refute_path_exists clone
+    assert_empty tool_calls_in(clone), "git ran in or against the clone"
+    assert_empty(tool_calls.select { |tool, _, arguments| tool == "git" && arguments.start_with?("worktree prune") },
+                 "prune is only for removed linked worktrees")
+  end
+
+  def test_cleanup_finished_still_removes_a_legacy_linked_worktree
+    legacy = add_legacy_worktree(sandbox_worktree_path("gh-301"), "feat/gh-301")
+    finish("GH-301", legacy)
+
+    cleaned = cleanup_finished
+
+    assert_includes cleaned, "Cleaned up GH-301 (claude-omcc)."
+    refute_path_exists legacy
+    refute_includes git(@temporary_directory, "worktree", "list", "--porcelain"), legacy
+    assert(tool_calls.any? { |tool, _, arguments| tool == "git" && arguments.start_with?("worktree remove --force") })
+    assert(tool_calls.any? { |tool, _, arguments| tool == "git" && arguments == "worktree prune" })
+  end
+
+  def test_cleanup_finished_refuses_a_symlinked_or_outside_or_nested_clone
+    survivors = refusable_clones
+    good = register_issue_worktree("GH-390", sandbox_worktree_path("gh-390"))
+    register_container("GH-390", "claude-omcc", "finished")
+
+    stdout, stderr, status = run_helper("cleanup_finished", "STUB_TOOL_LOG" => tool_log)
+
+    assert status.success?, "a refused path must be skipped, not abort the cleanup: #{stderr}"
+    refute_path_exists good, "the legitimate clone is still cleaned up"
+    survivors.each do |description, path|
+      assert_path_exists path, "#{description} must not be removed"
+      assert_match(/refus|skip/i, stdout + stderr, description)
+    end
+    assert_path_exists @symlink_target, "a symlink must never lead the cleanup out of .sandbox/worktrees"
+  end
+
+  def test_cleanup_finished_removes_a_clone_with_a_mode_000_directory
+    clone = register_issue_worktree("GH-302", sandbox_worktree_path("gh-302"))
+    locked = File.join(clone, "tmp", "locked")
+    FileUtils.mkdir_p(locked)
+    File.write(File.join(locked, "secret"), "x")
+    File.chmod(0o000, locked)
+    register_container("GH-302", "claude-omcc", "finished")
+
+    cleanup_finished
+
+    refute_path_exists clone
+  end
+
+  def test_cleanup_finished_warns_about_unpushed_commits
+    run_helper("issue_to_branch", "310", "STUB_GH_ISSUES" => issues("310" => { "title" => "Unpushed work" }))
+    run_helper("issue_to_branch", "311", "STUB_GH_ISSUES" => issues("311" => { "title" => "Pushed work" }))
+    run_helper("issue_to_branch", "312", "STUB_GH_ISSUES" => issues("312" => { "title" => "Packed work" }))
+    unpushed = register_issue_worktree("GH-310", sandbox_worktree_path("gh-310-unpushed-work"), branch: "feat/gh-310-unpushed-work", remote: :pushed, ahead: true)
+    pushed = register_issue_worktree("GH-311", sandbox_worktree_path("gh-311-pushed-work"), branch: "feat/gh-311-pushed-work", remote: :pushed)
+    packed = register_issue_worktree("GH-312", sandbox_worktree_path("gh-312-packed-work"), branch: "feat/gh-312-packed-work", remote: :pushed, ahead: true, pack_refs: true)
+    %w[GH-310 GH-311 GH-312].each { register_container(_1, "claude-omcc", "finished") }
+
+    cleaned = cleanup_finished
+
+    [ unpushed, pushed, packed ].each { refute_path_exists _1 }
+    assert_match(/unpushed.*feat\/gh-310-unpushed-work/i, cleaned)
+    assert_match(/unpushed.*feat\/gh-312-packed-work/i, cleaned, "refs read from packed-refs must count too")
+    refute_match(/unpushed.*feat\/gh-311-pushed-work/i, cleaned)
+    assert_includes cleaned, "Its branch lives on GitHub"
+    refute_includes cleaned, "Its Git branch was retained"
+  end
+
+  # A refused path is left on disk and in the registry, so nothing forgets
+  # that it is there.
+  def test_cleanup_finished_keeps_the_registry_row_of_a_refused_clone
+    outside = make_clone(File.join(@temporary_directory, "elsewhere", "gh-420"))
+    finish("GH-420", outside)
+
+    stdout, stderr, status = run_helper("cleanup_finished", "STUB_TOOL_LOG" => tool_log)
+
+    assert status.success?, stderr
+    assert_path_exists outside
+    refute_includes stdout, "Removed sandbox worktree for GH-420"
+    assert_equal 1, SQLite3::Database.new(@database_path).get_first_value("SELECT COUNT(*) FROM worktrees WHERE identifier = 'GH-420'")
+  end
+
+  # A tree no single path can name (longer than PATH_MAX) makes removal raise
+  # a SystemCallError. That must skip the clone, keep its registry row and let
+  # the rest of the cleanup go on, like a refused path.
+  def test_cleanup_finished_skips_a_clone_it_cannot_remove_and_keeps_its_row
+    stuck = register_issue_worktree("GH-430", sandbox_worktree_path("gh-430"))
+    register_container("GH-430", "claude-omcc", "finished")
+    deep_names = build_deep_tree(stuck)
+    good = register_issue_worktree("GH-431", sandbox_worktree_path("gh-431"))
+    register_container("GH-431", "claude-omcc", "finished")
+
+    stdout, stderr, status = run_helper("cleanup_finished", "STUB_TOOL_LOG" => tool_log)
+
+    assert status.success?, "a clone that cannot be removed must not abort the cleanup: #{stderr.lines.first(3).join}"
+    assert_match(/skipp|could not/i, stdout + stderr)
+    refute_path_exists good, "the second clone is still cleaned up"
+    assert_path_exists stuck
+    assert_equal 1, SQLite3::Database.new(@database_path).get_first_value("SELECT COUNT(*) FROM worktrees WHERE identifier = 'GH-430'")
+  ensure
+    remove_deep_tree(stuck, deep_names) if stuck && deep_names
+  end
+
+  def test_cleanup_finished_forgets_a_clone_that_is_already_gone
+    clone = register_issue_worktree("GH-421", sandbox_worktree_path("gh-421"))
+    register_container("GH-421", "claude-omcc", "finished")
+    FileUtils.rm_rf(clone)
+
+    cleaned = cleanup_finished
+
+    assert_includes cleaned, "Removed sandbox worktree for GH-421."
+    refute worktree_registered?("GH-421")
+  end
+
+  def test_cleanup_finished_warns_about_an_unpushed_scratch_branch
+    identifier = "scratch-20260810123456-777"
+    clone = make_clone(sandbox_worktree_path(identifier), branch: "chore/#{identifier}", remote: :pushed, ahead: true)
+    run_helper("register_worktree", identifier, clone)
+    register_container(identifier, "claude-omcc", "finished")
+
+    cleaned = cleanup_finished
+
+    assert_match(/unpushed.*chore\/#{identifier}/i, cleaned)
+  end
+
+  def test_cleanup_finished_removes_the_per_box_home_volume
+    register_issue_worktree("GH-303", sandbox_worktree_path("gh-303"))
+    register_container("GH-303", "claude-omcc", "finished")
+    container = "pipelines-claude-omcc-gh-303"
+
+    cleaned = cleanup_finished(nil, "STUB_PODMAN_LOG" => podman_log, "STUB_PODMAN_VOLUMES" => "#{container}-home,pipelines-claude-omcc-home")
+
+    assert_includes cleaned, "Removing sandbox volume: #{container}-home"
+    assert_equal [ "#{container}-home" ], podman_calls.grep(/\Avolume rm /).map { _1.split.last }
+  end
+
   private
+
+  DEEP_LEVELS = 30
+  DEEP_NAME_LENGTH = 200
+
+  # Nests directories under root until the path is far past PATH_MAX, one
+  # chdir at a time since no full path can be used. Returns the names.
+  def build_deep_tree(root)
+    original = Dir.pwd
+    Dir.chdir(root)
+    names = Array.new(DEEP_LEVELS) { format("%0#{DEEP_NAME_LENGTH}d", _1) }
+    names.each do |name|
+      Dir.mkdir(name)
+      Dir.chdir(name)
+    end
+    names
+  ensure
+    Dir.chdir(original)
+  end
+
+  def remove_deep_tree(root, names)
+    original = Dir.pwd
+    Dir.chdir(root)
+    depth = 0
+    names.each { |name| File.directory?(name) ? (Dir.chdir(name) && depth += 1) : break }
+    depth.times do |level|
+      Dir.chdir("..")
+      Dir.rmdir(names.fetch(depth - level - 1))
+    end
+  ensure
+    Dir.chdir(original)
+  end
+
+  # Clones the cleanup must leave alone, registered and finished. Returns
+  # { description => path } of what has to survive.
+  def refusable_clones
+    worktrees = File.dirname(sandbox_worktree_path("x"))
+    @symlink_target = make_clone(File.join(@temporary_directory, "elsewhere", "real"))
+    link = sandbox_worktree_path("gh-391")
+    make_clone(link)
+    finish("GH-391", link)
+    FileUtils.rm_rf(link)
+    File.symlink(@symlink_target, link) # swapped for a symlink after registration
+
+    outside = make_clone(File.join(@temporary_directory, "elsewhere", "gh-392"))
+    nested = make_clone(File.join(worktrees, "parent", "gh-393"))
+    gitlink = make_clone(sandbox_worktree_path("gh-394"))
+    FileUtils.mv(File.join(gitlink, ".git"), File.join(@temporary_directory, "elsewhere", "gitdir"))
+    File.symlink(File.join(@temporary_directory, "elsewhere", "gitdir"), File.join(gitlink, ".git"))
+    forged = sandbox_worktree_path("gh-395")
+    FileUtils.mkdir_p(forged)
+    File.write(File.join(forged, ".git"), "gitdir: #{@temporary_directory}/.git/worktrees/gh-395\n")
+
+    { "GH-392" => outside, "GH-393" => nested, "GH-394" => gitlink, "GH-395" => forged }.each { |id, path| finish(id, path) }
+    { "a symlinked clone" => link, "a clone outside .sandbox/worktrees" => outside, "a nested clone" => nested,
+      "a clone whose .git is a symlink" => gitlink, "a forged linked-worktree file" => forged }
+  end
 
   def podman_log
     @podman_log ||= File.join(@temporary_directory, "podman.log")
@@ -782,15 +1280,18 @@ class DbHelperCleanupFinishedTest < Minitest::Test
     File.exist?(podman_log) ? File.readlines(podman_log, chomp: true) : []
   end
 
-  # Runs cleanup_finished with the git stub owning worktree_path and returns
-  # its output once it has succeeded.
-  def cleanup_finished(worktree_path, environment = {})
-    stdout, stderr, status = run_helper(
-      "cleanup_finished",
-      { "STUB_GIT_WORKTREE_PATH" => File.realpath(worktree_path) }.merge(environment)
-    )
+  # Runs cleanup_finished, logging the git calls it makes, and returns its
+  # output once it has succeeded.
+  def cleanup_finished(_worktree_path = nil, environment = {})
+    stdout, stderr, status = run_helper("cleanup_finished", { "STUB_TOOL_LOG" => tool_log }.merge(environment))
     assert status.success?, stderr
     stdout
+  end
+
+  # Registers a finished container for a worktree path (already created).
+  def finish(identifier, path, profile: "claude-omcc")
+    run_helper("register_worktree", identifier, path, "--ticket=#{identifier}")
+    register_container(identifier, profile, "finished")
   end
 
   def worktree_registered?(identifier)

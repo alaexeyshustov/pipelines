@@ -7,10 +7,16 @@ usage() {
 Usage: .sandbox/bin/init-worktree <github-issue>   (42, #42, GH-42, or an issue URL)
        .sandbox/bin/init-worktree
 
-Creates or reopens a sandbox worktree and opens it in a new Zed window.
-Start an agent from that window's Agent Panel > Terminal using:
+Creates a sandbox clone: a standalone clone of the primary checkout's GitHub
+remote with its own .git, under .sandbox/worktrees/. A new clone opens in a new
+Zed window; an existing one is only reported, and nothing is written into it.
+Its branch reaches your checkout only through GitHub (git fetch, gh pr checkout).
+
+Start an agent from a terminal OUTSIDE the clone's Zed window, in the primary
+checkout, using:
   .sandbox/bin/attach-worktree [issue] [profile]
 Available profiles live as directories under .sandbox/profiles/ (default: claude-matt).
+Never run git in a clone on this machine: its config and hooks belong to the agent.
 USAGE
 }
 
@@ -36,8 +42,13 @@ else
   fail "Issue must be a GitHub issue number (42, #42, GH-42) or an issue URL."
 fi
 
-# Always the primary checkout, even when run from inside a sandbox worktree.
-repo_root="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")"
+# The primary checkout is where this script lives, not where it is run from.
+# Structural, before any git call: a clone's copy has its own .git directory,
+# and git run there would read the agent's config.
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+[[ -d "$repo_root/.git" && ! -L "$repo_root/.git" && "$repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run init-worktree from the primary checkout, not from $repo_root"
 cd "$repo_root"
 
 if [[ "$scratch_worktree" == true ]]; then
@@ -58,13 +69,33 @@ db_helper="${db_helper:-$repo_root/.sandbox/bin/db_helper}"
 
 [[ -x "$db_helper" ]] || fail "Database helper is not executable: $db_helper"
 
-# .sandbox itself is tracked, so worktrees get it from their checkout and the
+# .sandbox itself is tracked, so clones get it from their checkout and the
 # helpers always run from the primary copy. What a worktree lacks are the
 # untracked local files the app needs, mainly the dev databases, listed in
 # .worktreeinclude -- the same list Claude Code uses for its own worktrees.
 # Secrets (.env*, credentials.json, *token.yaml) are skipped even when listed
 # (they reach the container through SANDBOX_OP_ENVIRONMENT) and existing
-# files are never overwritten.
+# files are never overwritten. Only for a fresh clone, and never through a
+# symlink: when the branch already exists its files are agent-authored.
+# True when no existing component of the path, from the clone down, is a
+# symlink (dangling ones included): nothing written there leaves the clone.
+clone_path_is_plain() {
+  local path="$1" current="$worktree_path" part
+  local -a parts
+
+  [[ "$path" == "$worktree_path"/* ]] || return 1
+  IFS=/ read -r -a parts <<< "${path#"$worktree_path"/}"
+  for part in "${parts[@]}"; do
+    current="$current/$part"
+    [[ ! -L "$current" ]] || return 1
+    [[ -e "$current" ]] || return 0
+  done
+}
+
+refuse_symlink() {
+  printf 'Warning: refusing to write %s: a symlink in the clone leads out of it.\n' "$1" >&2
+}
+
 install_sandbox_files() {
   local include_list="$repo_root/.worktreeinclude"
   local entry source destination
@@ -84,6 +115,10 @@ install_sandbox_files() {
     destination="$worktree_path/$entry"
     [[ -e "$source" && ! -e "$destination" ]] || continue
 
+    if ! clone_path_is_plain "$destination"; then
+      refuse_symlink "$destination"
+      continue
+    fi
     mkdir -p "$(dirname "$destination")"
     cp -R "$source" "$destination"
   done < "$include_list"
@@ -102,69 +137,116 @@ configure_worktree_ruby() {
   [[ "$project_ruby_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || fail "Could not determine the project's Ruby version from Mise."
 
-  mkdir -p "$(dirname "$zed_shell_path")" "$(dirname "$zed_settings_path")"
-  printf '%s\n' \
-    '#!/usr/bin/env bash' \
-    'set -euo pipefail' \
-    "exec $(printf '%q' "$mise_command") exec --cd \"\$(pwd -P)\" ruby@${project_ruby_version} -- /bin/zsh -i \"\$@\"" \
-    > "$zed_shell_path"
-  chmod +x "$zed_shell_path"
+  # The branch may carry symlinks (agent-authored files): write nothing through one.
+  if clone_path_is_plain "$zed_shell_path" && clone_path_is_plain "$zed_settings_path"; then
+    mkdir -p "$(dirname "$zed_shell_path")"
+    printf '%s\n' \
+      '#!/usr/bin/env bash' \
+      'set -euo pipefail' \
+      "exec $(printf '%q' "$mise_command") exec --cd \"\$(pwd -P)\" ruby@${project_ruby_version} -- /bin/zsh -i \"\$@\"" \
+      > "$zed_shell_path"
+    chmod +x "$zed_shell_path"
 
-  printf '{\n  "terminal": {\n    "shell": {\n      "program": "%s"\n    }\n  }\n}\n' "$zed_shell_path" \
-    > "$zed_settings_path"
+    printf '{\n  "terminal": {\n    "shell": {\n      "program": "%s"\n    }\n  }\n}\n' "$zed_shell_path" \
+      > "$zed_settings_path"
+  else
+    refuse_symlink "$worktree_path/.zed"
+  fi
 
-  git_exclude_path="$(git -C "$worktree_path" rev-parse --git-path info/exclude)"
+  # The clone's own exclude file, written as a file: no git runs in the clone.
+  git_exclude_path="$worktree_path/.git/info/exclude"
   mkdir -p "$(dirname "$git_exclude_path")"
   if ! grep -qxF '.zed/' "$git_exclude_path" 2>/dev/null; then
     printf '\n.zed/\n' >> "$git_exclude_path"
   fi
 
-  "$mise_command" exec --cd "$worktree_path" "ruby@$project_ruby_version" -- ruby -v \
+  # From the primary: mise evaluates the config of the directory it runs in,
+  # and a clone's mise.toml may be agent-authored.
+  "$mise_command" exec --cd "$repo_root" "ruby@$project_ruby_version" -- ruby -v \
     | grep -q "ruby $project_ruby_version" \
     || fail "Worktree Ruby does not match the project version $project_ruby_version."
 }
 
-if [[ -e "$worktree_path" ]]; then
-  [[ -d "$worktree_path" ]] || fail "Existing worktree path is not a directory: $worktree_path"
-  git -C "$worktree_path" rev-parse --is-inside-work-tree >/dev/null \
-    || fail "Existing path is not a Git worktree: $worktree_path"
-  existing_branch="$(git -C "$worktree_path" branch --show-current)"
-  [[ "$existing_branch" == "$branch_name" ]] \
-    || fail "Existing worktree is on $existing_branch, expected $branch_name."
-  printf 'Reusing existing worktree for %s\n' "$branch_name"
-else
-  if git show-ref --verify --quiet "refs/heads/$branch_name"; then
-    existing_branch_worktree="$(git worktree list --porcelain | awk -v branch="refs/heads/$branch_name" '
-      $1 == "worktree" { worktree = substr($0, 10) }
-      $1 == "branch" && $2 == branch { print worktree; exit }
-    ')"
-
-    if [[ -n "$existing_branch_worktree" && -d "$existing_branch_worktree" ]] \
-      && git -C "$existing_branch_worktree" rev-parse --is-inside-work-tree >/dev/null; then
-      worktree_path="$existing_branch_worktree"
-      printf 'Reusing existing worktree for %s\n' "$branch_name"
-    else
-      [[ -z "$existing_branch_worktree" ]] || git worktree prune
-      printf 'Reusing existing branch for %s\n' "$branch_name"
-      mkdir -p "$(dirname "$worktree_path")"
-      git worktree add "$worktree_path" "$branch_name"
-    fi
+register_clone() {
+  if [[ "$scratch_worktree" == true ]]; then
+    "$db_helper" register_worktree "$container_identifier" "$worktree_path"
   else
-    git fetch origin main
-    git branch "$branch_name" origin/main
-    mkdir -p "$(dirname "$worktree_path")"
-    git worktree add "$worktree_path" "$branch_name"
+    "$db_helper" register_worktree "$container_identifier" "$worktree_path" --ticket="$ticket"
   fi
-fi
+}
 
-install_sandbox_files
-configure_worktree_ruby
-zed -n "$worktree_path"
+# Runs in the new clone, while its config is still only what `git clone` wrote.
+create_clone() {
+  local origin_url remote_sha ahead key value
 
-if [[ "$scratch_worktree" == true ]]; then
-  "$db_helper" register_worktree "$container_identifier" "$worktree_path"
+  git fetch origin main
+  remote_sha="$(git ls-remote origin "refs/heads/$branch_name" | awk '{print $1; exit}')"
+  origin_url="$(git remote get-url origin)"
+
+  mkdir -p "$(dirname "$worktree_path")"
+  # --dissociate copies the objects, so the clone borrows nothing from the
+  # primary (no alternates, no gc hazard); --no-hardlinks keeps a local origin
+  # from sharing inodes with it.
+  clone_in_progress=true
+  git clone --reference-if-able "$repo_root" --dissociate --no-hardlinks --no-checkout \
+    --no-tags --single-branch --branch main "$origin_url" "$worktree_path"
+  git -C "$worktree_path" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+  git -C "$worktree_path" config --unset remote.origin.tagOpt || true
+
+  if [[ -n "$remote_sha" ]]; then
+    git -C "$worktree_path" fetch origin "$branch_name"
+    git -C "$worktree_path" switch -c "$branch_name" --track "origin/$branch_name"
+    if git show-ref --verify --quiet "refs/heads/$branch_name"; then
+      ahead="$(git rev-list --count "$remote_sha..refs/heads/$branch_name" 2>/dev/null || echo unknown)"
+      if [[ "$ahead" == unknown ]]; then
+        printf 'Warning: could not compare the primary'"'"'s local branch %s with the remote; check it for unpushed commits.\n' "$branch_name" >&2
+      elif [[ "$ahead" != 0 ]]; then
+        printf 'Warning: the primary'"'"'s local branch %s has commits that are not in the clone; push them from the primary if you need them.\n' "$branch_name" >&2
+      fi
+    fi
+  elif git show-ref --verify --quiet "refs/heads/$branch_name"; then
+    # A branch only the primary has (made by an older init-worktree).
+    git -C "$worktree_path" fetch "$repo_root" "refs/heads/$branch_name:refs/heads/$branch_name"
+    git -C "$worktree_path" switch "$branch_name"
+  else
+    # --no-track: otherwise the branch tracks origin/main and a plain
+    # `git push` from the box would push to main.
+    git -C "$worktree_path" switch --no-track -c "$branch_name" origin/main
+  fi
+
+  # A clone has no shared config: without the identity `git commit` in the
+  # box fails. Nothing else is copied (not push.default).
+  for key in user.name user.email; do
+    value="$(git config --get "$key" || true)"
+    [[ -z "$value" ]] || git -C "$worktree_path" config "$key" "$value"
+  done
+  git -C "$worktree_path" config push.autoSetupRemote true
+  clone_in_progress=false
+}
+
+# A clone that fails partway was made by this run, before any agent: remove it
+# so the retry does not meet a half-made directory.
+clone_in_progress=false
+remove_partial_clone() {
+  if [[ "$clone_in_progress" == true && "$worktree_path" == "$repo_root"/.sandbox/worktrees/?* ]]; then
+    rm -rf -- "$worktree_path"
+  fi
+}
+trap remove_partial_clone EXIT
+
+if [[ -e "$worktree_path" || -L "$worktree_path" ]]; then
+  # The registry decides what an existing path is; nothing runs in it.
+  registered_record="$("$db_helper" get_worktree "$container_identifier")"
+  IFS=$'\t' read -r _ registered_path _ <<< "$registered_record"
+  [[ "$registered_path" == "$worktree_path" ]] \
+    || fail "Registered sandbox clone is $registered_path, expected $worktree_path."
+  printf 'Reusing existing clone for %s\n' "$branch_name"
 else
-  "$db_helper" register_worktree "$container_identifier" "$worktree_path" --ticket="$ticket"
+  create_clone
+  register_clone
+  install_sandbox_files
+  configure_worktree_ruby
+  zed -n "$worktree_path"
 fi
 
 if [[ "$scratch_worktree" == true ]]; then
@@ -172,4 +254,4 @@ if [[ "$scratch_worktree" == true ]]; then
 else
   printf 'Sandbox worktree ready for %s: %s\n' "$ticket" "$worktree_path"
 fi
-printf '\nIn the new Zed window, open Agent Panel > Terminal and run:\n  cd %q && %q %q\n' "$worktree_path" "$repo_root/.sandbox/bin/attach-worktree" "$container_identifier"
+printf '\nIn a terminal outside the clone'"'"'s Zed window, run:\n  cd %q && %q %q\n' "$repo_root" "$repo_root/.sandbox/bin/attach-worktree" "$container_identifier"

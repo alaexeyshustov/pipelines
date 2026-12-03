@@ -45,6 +45,12 @@ module SandboxNetwork
   OLLAMA_HOST = "sandbox-gateway.internal"
   NO_PROXY = "localhost,127.0.0.1,::1,#{GATEWAY_HOST},#{OLLAMA_HOST}"
   OLLAMA_API_BASE = "http://#{OLLAMA_HOST}:11434/v1"
+  # The agent keeps only what writing the Mac user's files on the bind mount
+  # needs. Any further capability needs a live failure that justifies it.
+  AGENT_CAPABILITIES = %w[CHOWN DAC_OVERRIDE FOWNER FSETID].freeze
+  AGENT_PIDS_LIMIT = 2048
+  # Flags agent_args owns; run-agent refuses them from callers.
+  HARDENING_FLAGS = %w[--cap-add --cap-drop --privileged --security-opt --pids-limit --network --net --userns --device].freeze
   READY_SCRIPT = "exec 3<>/dev/tcp/127.0.0.1/3128 && exec 4<>/dev/tcp/127.0.0.1/11434"
   READY_ATTEMPTS = 30
   READY_INTERVAL = 0.2
@@ -215,7 +221,8 @@ module SandboxNetwork
   def agent_args(gateway_ip:, ca_cert:)
     [
       "--network", NETWORK, "--dns=none", "--add-host", "#{GATEWAY_HOST}:#{gateway_ip}",
-      "--add-host", "#{OLLAMA_HOST}:#{gateway_ip}", "--restart=no", "--http-proxy=false", "--cap-drop", "NET_ADMIN", "--cap-drop", "NET_RAW",
+      "--add-host", "#{OLLAMA_HOST}:#{gateway_ip}", "--restart=no", "--http-proxy=false",
+      "--cap-drop", "ALL", "--cap-add", AGENT_CAPABILITIES.join(","), "--pids-limit", AGENT_PIDS_LIMIT.to_s,
       "--security-opt", "no-new-privileges",
       "--label", "#{EGRESS_LABEL}=gateway",
       "--mount", "type=bind,src=#{ca_cert},dst=/run/sandbox-ca.crt,ro",
@@ -423,10 +430,14 @@ module SandboxNetwork
   # CLI
 
   # Policy, token and the helper itself come from the primary checkout, never
-  # from a worktree an agent can edit.
+  # from a clone an agent can edit. The check is structural, before any git
+  # call: git run in a clone would read the clone's own, agent-writable config.
+  # It only catches accidental use -- an agent can delete it from its clone's
+  # copy -- so the real control is that the user runs the primary's copy.
   def assert_primary_checkout!
-    common, _, status = Open3.capture3("git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir")
-    primary = status.success? && File.realpath(File.dirname(common.strip)) == File.realpath(ROOT)
+    root = File.realpath(ROOT)
+    own_git = File.join(root, ".git")
+    primary = File.directory?(own_git) && !File.symlink?(own_git) && !root.include?("/.sandbox/worktrees/")
     raise Error, "Run sandbox-network from the primary checkout, not from #{ROOT}" unless primary
   end
 
@@ -439,12 +450,20 @@ module SandboxNetwork
     end
   end
 
+  # agent_args owns the agent's privileges; callers' arguments come after it
+  # and would otherwise override them.
+  def refuse_hardening_flags!(podman_args)
+    flag = podman_args.map { _1.split("=", 2).first }.find { HARDENING_FLAGS.include?(_1) }
+    raise Error, "run-agent owns the container's privileges; drop #{flag} from the podman arguments" if flag
+  end
+
   def run_agent(container, podman_args)
     validate_container_name!(container)
     # The validated name is the one that runs; a caller --name would bypass it.
     if podman_args.any? { _1 == "--name" || _1.start_with?("--name=") }
       raise Error, "run-agent names the container itself; drop --name from the podman arguments"
     end
+    refuse_hardening_flags!(podman_args)
     state = prepare_state_dir(state_dir)
     token = read_pat!(File.join(state, "gh-token"))
     network = with_lock(state) { ensure_all(state) }
