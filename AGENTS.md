@@ -18,7 +18,7 @@ The local subset of CI (`.github/workflows/ci.yml`); RubyCritic and mutant stay 
 
 ## Role subagents (`.claude/agents/`)
 
-The user runs each role in turn: `planner` → `architect` (cross-layer work) → `tester` (red specs) → `implementor` (green) → `tester` (coverage) → `critique`. Each role reports back to the user. `planner`, `architect` and `critique` are read-only; `tester` edits only `spec/`. A big issue's plan is saved to `docs/plans/gh-<n>-<slug>.md` and committed.
+The user runs each role in turn: `planner` → `architect` (cross-layer work) → `tester` (red specs) → `implementor` (green) → `tester` (coverage) → `critique`. Each role reports back to the user. `planner`, `architect` and `critique` are read-only; `tester` edits only `spec/` and `.sandbox/test/`. A big issue's plan is saved to `docs/plans/gh-<n>-<slug>.md` and committed.
 
 ## Project context
 
