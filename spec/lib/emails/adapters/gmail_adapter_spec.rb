@@ -5,6 +5,8 @@ RSpec.describe Emails::Adapters::GmailAdapter do
 
   subject(:adapter) { described_class.from_env }
 
+  let(:messages_url) { 'https://gmail.googleapis.com/gmail/v1/users/me/messages' }
+
   before { setup_gmail }
   after  { teardown_gmail }
 
@@ -31,8 +33,9 @@ RSpec.describe Emails::Adapters::GmailAdapter do
         before_date:  Date.new(2026, 3, 31)
       )
 
-      expect(messages).to be_an(Array)
       expect(messages.first).to include(id: 'msg1')
+      expect(a_request(:get, messages_url).with(query: hash_including('q' => 'after:2026/01/01 before:2026/03/31')))
+        .to have_been_made.once
     end
 
     it 'filters by label_ids when label is given',
@@ -40,8 +43,8 @@ RSpec.describe Emails::Adapters::GmailAdapter do
               record: :none, match_requests_on: %i[method path] } do
       messages = adapter.list_messages(max_results: 1, label: 'INBOX')
 
-      expect(messages).to be_an(Array)
       expect(messages.first).to include(id: 'msg1')
+      expect(a_request(:get, messages_url).with(query: hash_including('labelIds' => 'INBOX'))).to have_been_made.once
     end
   end
 
@@ -66,8 +69,8 @@ RSpec.describe Emails::Adapters::GmailAdapter do
               record: :none, match_requests_on: %i[method path] } do
       messages = adapter.search_messages('from:hr@company.com', max_results: 1)
 
-      expect(messages).to be_an(Array)
       expect(messages.first).to include(id: 'msg1')
+      expect(a_request(:get, messages_url).with(query: hash_including('q' => 'from:hr@company.com'))).to have_been_made.once
     end
   end
 

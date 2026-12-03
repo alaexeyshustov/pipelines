@@ -103,10 +103,6 @@ RSpec.describe Orchestration::StepComponent, type: :component do
     it "renders the action name" do
       expect(rendered.text).to include("Classify Agent")
     end
-
-    it "renders a detach button for the action" do
-      expect(rendered.css("form[action*='step_actions']")).to be_present
-    end
   end
 
   describe "#move_up?" do

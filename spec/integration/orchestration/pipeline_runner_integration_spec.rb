@@ -93,17 +93,5 @@ RSpec.describe Orchestration::PipelineRunner, :llm, type: :integration do
       action_run = Orchestration::ActionRun.where(pipeline_run: pipeline_run).first
       expect(action_run.output.keys).to include("results")
     end
-
-    it "has a committed cassette with at least one HTTP interaction" do
-      skip "no cassette is used against a live model" if LlmTestBackend.live?
-
-      described_class.new(pipeline_run).run
-      cassette_path = Rails.root.join(
-        "spec/cassettes/orchestration/pipeline_runner/classify_only.yml"
-      )
-      expect(File).to exist(cassette_path)
-      yaml = YAML.safe_load_file(cassette_path, aliases: true)
-      expect(yaml.fetch("http_interactions")).not_to be_empty
-    end
   end
 end

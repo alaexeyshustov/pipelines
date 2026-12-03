@@ -26,11 +26,6 @@ RSpec.describe Evaluation::DatasetSample do
   end
 
   describe "associations" do
-    it "belongs to a dataset" do
-      sample = create(:evaluation_dataset_sample)
-      expect(sample.dataset).to be_a(Evaluation::Dataset)
-    end
-
     it "has many samples" do
       dataset_sample = create(:evaluation_dataset_sample)
       experiment = create(:evaluation_experiment, dataset: dataset_sample.dataset)

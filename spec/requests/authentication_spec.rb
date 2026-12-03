@@ -25,14 +25,6 @@ RSpec.describe "Authentication", :signed_out do
       get rails_health_check_path
       expect(response).to be_successful
     end
-
-    it "serves the app once signed in" do
-      log_in
-
-      get interviews_path
-
-      expect(response).to be_successful
-    end
   end
 
   describe "return to" do

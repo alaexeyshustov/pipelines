@@ -237,10 +237,6 @@ RSpec.describe Emails::Adapters::ImapTextFetcher do
         expect(parsed(mail).body.split("\n\n")).to eq((1..20).map { |n| "Sibling #{n}" })
       end
 
-      it "does not raise for a structure nested 12 levels deep" do
-        expect { fetch_mail(imap_nested_message(12)) }.not_to raise_error
-      end
-
       it "fetches only the text parts within the depth cap of a structure nested 12 levels deep" do
         fetch_mail(imap_nested_message(12))
 
