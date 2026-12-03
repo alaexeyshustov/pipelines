@@ -251,10 +251,12 @@ class InitWorktreeTest < Minitest::Test
     zed_target, storage_target = outside_targets
     publish_branch(BRANCH, ".zed" => { link: zed_target }, "storage" => { link: storage_target })
 
-    stdout, stderr, = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
 
+    assert status.success?, "a refused write is skipped with a warning, not a failure: #{stderr}"
     assert_nothing_written_outside(zed_target, storage_target)
     assert_match(/symlink|refus/i, stdout + stderr)
+    assert_zed_skipped(worktree_path(stdout), stdout + stderr)
   end
 
   def test_symlinks_in_a_legacy_local_branch_do_not_redirect_host_writes
@@ -263,10 +265,63 @@ class InitWorktreeTest < Minitest::Test
     git(@repo, "fetch", "-q", "origin", "#{BRANCH}:#{BRANCH}")
     git(@origin, "branch", "-q", "-D", BRANCH)
 
-    stdout, stderr, = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
 
+    assert status.success?, "a refused write is skipped with a warning, not a failure: #{stderr}"
     assert_nothing_written_outside(zed_target, storage_target)
     assert_match(/symlink|refus/i, stdout + stderr)
+    assert_zed_skipped(worktree_path(stdout), stdout + stderr)
+  end
+
+  def test_a_dangling_symlink_is_not_created_through
+    missing = File.join(@root, "nonexistent", "dir")
+    publish_branch(BRANCH, "storage" => { link: missing })
+
+    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    refute_path_exists File.join(@root, "nonexistent"), "the host created a directory through a dangling symlink"
+    assert_match(/symlink/i, stdout + stderr)
+  end
+
+  # N3: a plain file where the host wants the .zed directory must not leave
+  # init half-done after the clone is registered.
+  def test_a_file_named_zed_in_the_branch_is_skipped_with_a_warning
+    publish_branch(BRANCH, ".zed" => "not a directory\n")
+
+    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+
+    assert status.success?, "init-worktree aborted halfway: #{stderr}"
+    clone = worktree_path(stdout)
+    assert_match(/\.zed/, stderr, "a warning must mention .zed")
+    assert_equal "not a directory\n", File.read(File.join(clone, ".zed"))
+    assert_equal "sqlite", File.read(File.join(clone, "storage/development.sqlite3")), "the dev database is still installed"
+    assert_zed_skipped(clone, stdout + stderr)
+    assert registered?("GH-42"), "the clone must stay registered"
+  end
+
+  # S1a: the destination appearing after this run's own existence check is
+  # another run's, and a failed clone must not delete it.
+  def test_a_failed_clone_leaves_a_directory_another_run_created
+    path = File.join(@repo, ".sandbox/worktrees/gh-42-fix-thing")
+
+    _, _, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES, "STUB_GIT_CLONE_COLLIDES" => "1")
+
+    refute status.success?, "git clone into a non-empty directory must fail"
+    assert_path_exists File.join(path, "marker"), "init-worktree deleted a directory it did not create"
+  end
+
+  # S1b: registration is part of making the clone.
+  def test_a_failed_registration_removes_the_clone_and_the_retry_works
+    worktrees = File.join(@repo, ".sandbox/worktrees")
+
+    _, _, status = run_init_worktree("DB_HELPER_DATABASE_PATH" => @root)
+
+    refute status.success?, "registration against an unusable database must fail init-worktree"
+    assert_empty Dir.glob(File.join(worktrees, "*")), "an unregistered clone was left behind"
+    stdout, stderr, retry_status = run_init_worktree
+    assert retry_status.success?, "the retry failed: #{stderr}"
+    assert File.directory?(File.join(worktree_path(stdout), ".git"))
   end
 
   # The Ruby check reads the clone's mise config if it runs there; it has to
@@ -403,6 +458,22 @@ class InitWorktreeTest < Minitest::Test
   # Two empty directories outside the clone, for symlinks to aim at.
   def outside_targets
     [ "zed", "storage" ].map { File.join(@root, "outside-#{_1}").tap { |dir| FileUtils.mkdir_p(dir) } }
+  end
+
+  # When the Zed setup is refused, the window is not opened on the clone and
+  # the output says Zed was skipped.
+  def assert_zed_skipped(clone, output)
+    opened = tool_calls.select { |tool, _, arguments| tool == "zed" && arguments.include?(clone) }
+    assert_empty opened, "zed -n ran on a clone whose .zed setup was refused"
+    assert_match(/Zed/, output, "the warning must mention Zed")
+  end
+
+  def registered?(identifier)
+    _, _, status = Open3.capture3(
+      { "DB_HELPER_DATABASE_PATH" => File.join(@root, "sandbox.sqlite"), "DB_HELPER_REPO_ROOT" => @repo },
+      File.join(@repo, ".sandbox/bin/db_helper"), "get_worktree", identifier
+    )
+    status.success?
   end
 
   def assert_nothing_written_outside(*targets)

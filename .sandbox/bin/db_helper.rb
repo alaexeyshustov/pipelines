@@ -738,7 +738,8 @@ module DbHelper
         true
       rescue SystemCallError => e
         warn "Skipping removal of #{path} (could not remove it: #{e.message}); " \
-             "fix its permissions and run `rm -rf #{Shellwords.escape(path)}`, then run cleanup_finished again."
+             "fix its permissions and run `rm -rf #{Shellwords.escape(path)}`, then forget it with " \
+             "`.sandbox/bin/db_helper register_worktree --remove=#{Shellwords.escape(path)}`."
         false
       end
 
@@ -754,7 +755,7 @@ module DbHelper
         mode = File.lstat(path).mode | 0o700
         File.lchmod(mode, path)
       rescue NotImplementedError
-        File.open(path, File::RDONLY | File::NOFOLLOW | File::DIRECTORY) { _1.chmod(mode) }
+        File.open(path, File::RDONLY | File::NOFOLLOW) { |file| file.chmod(mode) if file.stat.directory? }
       end
 
       # Local commits that never reached GitHub go with the clone. Compares

@@ -114,10 +114,12 @@ install_rbs_collection() {
 }
 
 install_workspace_dependencies() {
-  cd "$SANDBOX_WORKSPACE"
+  cd -P "$SANDBOX_WORKSPACE"
   # An agent-run `pnpm add` uses the per-box store too, not the image default.
-  export npm_config_store_dir
+  # pnpm 11 may read only the pnpm_config_ spelling, so both are exported.
+  export npm_config_store_dir pnpm_config_store_dir
   npm_config_store_dir="$(pnpm_store_dir)"
+  pnpm_config_store_dir="$npm_config_store_dir"
   install_bundle_dependencies
   install_pnpm_dependencies
   install_rbs_collection

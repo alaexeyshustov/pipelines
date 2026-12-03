@@ -120,6 +120,27 @@ class SessionCommonTest < Minitest::Test
     end
   end
 
+  # pnpm 11 may read only pnpm_config_*; an agent-run `pnpm add` must use the
+  # per-box store too, so both spellings are exported for every pnpm call.
+  def test_install_workspace_dependencies_exports_the_store_dir_for_pnpm
+    store = "#{File.realpath(@workspace)}/node_modules/.pnpm-store"
+    FileUtils.mkdir_p(File.join(@workspace, "node_modules"))
+    File.write(File.join(@workspace, "package.json"), "{}\n")
+    write_stub("pnpm", %(printf '%s|%s\\n' "${npm_config_store_dir:-}" "${pnpm_config_store_dir:-}" >> "$PNPM_ENV_LOG"\n))
+
+    stdout, stderr, status = run_bash(<<~SH)
+      export SANDBOX_WORKSPACE="#{@workspace}" PNPM_ENV_LOG="#{@workspace}/pnpm-env" PATH="#{@workspace}:$PATH"
+      install_bundle_dependencies() { :; }
+      install_rbs_collection() { :; }
+      install_workspace_dependencies
+      printf '%s|%s\\n' "${npm_config_store_dir:-}" "${pnpm_config_store_dir:-}"
+    SH
+
+    assert status.success?, stderr
+    assert_equal "#{store}|#{store}\n", stdout, "both store-dir variables must be exported"
+    assert_equal [ "#{store}|#{store}" ], File.readlines(File.join(@workspace, "pnpm-env"), chomp: true), "pnpm did not see both variables"
+  end
+
   def test_configure_sandbox_ca_refuses_without_the_certificate
     environment = ca_environment(cert: File.join(@workspace, "missing.crt"))
     _, stderr, status = run_bash("#{environment}\nconfigure_sandbox_ca")

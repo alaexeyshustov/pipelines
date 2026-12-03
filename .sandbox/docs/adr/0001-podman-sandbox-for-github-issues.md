@@ -51,8 +51,8 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
   separate nested repo). Helpers always run from the primary checkout, found
   from the script's own path (a structural check, no git). Because
   `.sandbox` is tracked, a clone has its own copies, which must never be run
-  (the structural primary check refuses them). `init-worktree` copies the untracked files listed in `.worktreeinclude`
-  (dev databases), skipping `node_modules`, which lives on a per-container
+  (the structural primary check refuses them). `init-worktree` copies the
+  untracked files listed in `.worktreeinclude` (dev databases), skipping `node_modules`, which lives on a per-container
   volume, and the secrets (`.env`, `.env.*`, `credentials.json`,
   `*token.yaml`). A basename filter in `init-worktree` enforces this;
   `.worktreeinclude` stays as is because Claude Code's host worktrees still

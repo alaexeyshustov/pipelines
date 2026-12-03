@@ -78,22 +78,25 @@ db_helper="${db_helper:-$repo_root/.sandbox/bin/db_helper}"
 # files are never overwritten. Only for a fresh clone, and never through a
 # symlink: when the branch already exists its files are agent-authored.
 # True when no existing component of the path, from the clone down, is a
-# symlink (dangling ones included): nothing written there leaves the clone.
+# symlink (dangling ones included) and every existing parent is a directory:
+# nothing written there leaves the clone, and mkdir -p cannot fail on it.
 clone_path_is_plain() {
-  local path="$1" current="$worktree_path" part
+  local path="$1" current="$worktree_path" part index=0
   local -a parts
 
   [[ "$path" == "$worktree_path"/* ]] || return 1
   IFS=/ read -r -a parts <<< "${path#"$worktree_path"/}"
   for part in "${parts[@]}"; do
     current="$current/$part"
+    index=$((index + 1))
     [[ ! -L "$current" ]] || return 1
     [[ -e "$current" ]] || return 0
+    [[ $index -eq ${#parts[@]} || -d "$current" ]] || return 1
   done
 }
 
 refuse_symlink() {
-  printf 'Warning: refusing to write %s: a symlink in the clone leads out of it.\n' "$1" >&2
+  printf 'Warning: refusing to write %s: a symlink or a file where a directory belongs.\n' "$1" >&2
 }
 
 install_sandbox_files() {
@@ -151,6 +154,7 @@ configure_worktree_ruby() {
       > "$zed_settings_path"
   else
     refuse_symlink "$worktree_path/.zed"
+    zed_setup_refused=true
   fi
 
   # The clone's own exclude file, written as a file: no git runs in the clone.
@@ -187,9 +191,10 @@ create_clone() {
   # --dissociate copies the objects, so the clone borrows nothing from the
   # primary (no alternates, no gc hazard); --no-hardlinks keeps a local origin
   # from sharing inodes with it.
-  clone_in_progress=true
   git clone --reference-if-able "$repo_root" --dissociate --no-hardlinks --no-checkout \
     --no-tags --single-branch --branch main "$origin_url" "$worktree_path"
+  # Only now is the directory this run's: a failed clone removes its own.
+  clone_in_progress=true
   git -C "$worktree_path" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
   git -C "$worktree_path" config --unset remote.origin.tagOpt || true
 
@@ -221,12 +226,12 @@ create_clone() {
     [[ -z "$value" ]] || git -C "$worktree_path" config "$key" "$value"
   done
   git -C "$worktree_path" config push.autoSetupRemote true
-  clone_in_progress=false
 }
 
 # A clone that fails partway was made by this run, before any agent: remove it
 # so the retry does not meet a half-made directory.
 clone_in_progress=false
+zed_setup_refused=false
 remove_partial_clone() {
   if [[ "$clone_in_progress" == true && "$worktree_path" == "$repo_root"/.sandbox/worktrees/?* ]]; then
     rm -rf -- "$worktree_path"
@@ -244,9 +249,15 @@ if [[ -e "$worktree_path" || -L "$worktree_path" ]]; then
 else
   create_clone
   register_clone
+  # Registration is part of making the clone: a failure above removes it.
+  clone_in_progress=false
   install_sandbox_files
   configure_worktree_ruby
-  zed -n "$worktree_path"
+  if [[ "$zed_setup_refused" == true ]]; then
+    printf 'Warning: Zed was not opened on the clone because its .zed setup was refused; open it manually with `zed -n %q` only if you accept the risk.\n' "$worktree_path" >&2
+  else
+    zed -n "$worktree_path"
+  fi
 fi
 
 if [[ "$scratch_worktree" == true ]]; then

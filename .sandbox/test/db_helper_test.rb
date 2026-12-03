@@ -1174,6 +1174,10 @@ class DbHelperCleanupFinishedTest < Minitest::Test
 
     assert status.success?, "a clone that cannot be removed must not abort the cleanup: #{stderr.lines.first(3).join}"
     assert_match(/skipp|could not/i, stdout + stderr)
+    # The container row is already gone, so cleanup never sees this clone
+    # again: the hint is the registry command, not "run cleanup_finished again".
+    assert_includes stdout + stderr, "register_worktree --remove=#{Shellwords.escape(stuck)}"
+    refute_includes stdout + stderr, "cleanup_finished again"
     refute_path_exists good, "the second clone is still cleaned up"
     assert_path_exists stuck
     assert_equal 1, SQLite3::Database.new(@database_path).get_first_value("SELECT COUNT(*) FROM worktrees WHERE identifier = 'GH-430'")

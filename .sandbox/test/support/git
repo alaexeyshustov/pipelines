@@ -17,4 +17,12 @@ if (pattern = ENV["STUB_GIT_FAIL"]) && ARGV.join(" ").match?(Regexp.new(pattern)
   exit 1
 end
 
+# STUB_GIT_CLONE_COLLIDES=1: another run creates the destination of `git clone`
+# right before it runs, so the real clone fails on a non-empty directory.
+if ENV["STUB_GIT_CLONE_COLLIDES"] && ARGV.first == "clone"
+  require "fileutils"
+  FileUtils.mkdir_p(ARGV.last)
+  File.write(File.join(ARGV.last, "marker"), "another run\n")
+end
+
 exec "/usr/bin/git", *ARGV

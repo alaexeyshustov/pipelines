@@ -107,7 +107,7 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   `profile.env` files.
 - **No shared pnpm store.** The store sits inside the box's `node_modules`
   volume (`node_modules/.pnpm-store`, set by `--store-dir` and by an exported
-  `npm_config_store_dir` in `session-common.sh`), so it goes with the box's dependency volumes.
+  `npm_config_store_dir` and `pnpm_config_store_dir` in `session-common.sh`), so it goes with the box's dependency volumes.
 - **`db_helper` names the per-box volumes** (`bundle`, `node-modules`, `home`;
   `get_worktree <id> --volumes=<profile>`). attach mounts them, recreate removes
   exactly them, and `cleanup_finished` removes them plus the older unsuffixed
@@ -130,7 +130,8 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   `attach-worktree`, so running boxes are replaced on their next attach.
   After re-running `init-worktree` for a migrated legacy worktree, run
   `recreate-worktree <id>`: old `node_modules` volumes record
-  `storeDir=/pnpm/store` and fail with `ERR_PNPM_UNEXPECTED_STORE`.
+  `storeDir=/pnpm/store` and are expected to fail with
+  `ERR_PNPM_UNEXPECTED_STORE`; confirm in the live run.
 - Old shared volumes are removed by hand once, when no box uses them:
   `podman volume rm pipelines-claude-matt-home pipelines-claude-omcc-home pipelines-sandbox-pnpm-store`.
 - `cleanup_finished` removes a clone with its unpushed local commits. It prints
