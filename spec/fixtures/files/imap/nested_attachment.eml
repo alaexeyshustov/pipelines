@@ -1,0 +1,29 @@
+From: HR Team <hr@company.com>
+To: test@yahoo.com
+Subject: Deep
+Date: Mon, 1 Jan 2026 12:00:00 +0000
+Message-ID: <deep@company.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="o"
+
+--o
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+outer txt
+--o
+Content-Type: multipart/mixed; boundary="i"
+
+--i
+Content-Type: application/pdf; name="deep.pdf"
+Content-Disposition: attachment; filename="deep.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi1kZWVwCg==
+--i
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 7bit
+
+inner
+--i--
+--o--

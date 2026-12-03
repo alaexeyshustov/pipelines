@@ -1,9 +1,10 @@
 require "rails_helper"
 
-RSpec.describe Emails::Adapters::YahooAdapter do
+# The module is mixed into YahooAdapter, which supplies @account and @inbox.
+RSpec.describe Emails::Adapters::YahooInboxSync do
   include ImapResponseHelpers
 
-  subject(:adapter) { described_class.new(host: "imap.mail.yahoo.com", port: 993, username: "me@yahoo.com", password: "secret") }
+  subject(:adapter) { Emails::Adapters::YahooAdapter.new(host: "imap.mail.yahoo.com", port: 993, username: "me@yahoo.com", password: "secret") }
 
   let(:imap) { Net::IMAP.allocate }
 
@@ -107,8 +108,20 @@ RSpec.describe Emails::Adapters::YahooAdapter do
       expect(adapter.fetch_message("101")).to include(id: "77:101")
     end
 
-    it "raises when the message does not exist" do
-      expect { adapter.fetch_message("77:102") }.to raise_error(/not found/)
+    it "raises, naming the message, when it does not exist" do
+      expect { adapter.fetch_message("77:102") }.to raise_error(RuntimeError, "Message not found: 77:102")
+    end
+
+    it "keeps the UIDVALIDITY of the id without asking the server" do
+      allow(imap).to receive(:status)
+
+      expect(adapter.fetch_message("78:101")).to include(id: "78:101")
+      expect(imap).not_to have_received(:status)
+    end
+
+    it "returns every field of the message" do
+      expect(adapter.fetch_message("77:101").keys).to eq(%i[id provider subject from to date body html_body source_url thread_id labels])
+      expect(adapter.fetch_message("77:101")).to include(thread_id: nil, labels: [ "INBOX" ])
     end
 
     it "raises when the message has no usable date" do
