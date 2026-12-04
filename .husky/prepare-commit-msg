@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Strip Claude Code attribution trailers from commit messages.
+# prepare-commit-msg runs even when `git commit --no-verify` is used.
+ruby "$(dirname "$0")/../script/strip_claude_attribution.rb" "$1"
