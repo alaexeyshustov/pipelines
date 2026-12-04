@@ -6,8 +6,10 @@ rescue Gem::MissingSpecError => e
 end
 
 require 'dry/cli'
+require 'fileutils'
 require 'json'
 require 'open3'
+require 'shellwords'
 require 'socket'
 require 'sqlite3'
 
@@ -18,6 +20,8 @@ module DbHelper
   # pipelines-sandbox-* container and network names belong to the egress gateway.
   RESERVED_PROFILES = %w[sandbox].freeze
   CONTAINER_STATUSES = %w[created active finished].freeze
+  # Must match attach-worktree.
+  SANDBOX_ARCH = 'amd64'
 
   # Branch type prefix by GitHub label; the first matching label wins and an
   # issue with none of them is a feature.
@@ -114,6 +118,21 @@ module DbHelper
       raise Error, "Status must be one of: #{CONTAINER_STATUSES.join(', ')}."
     end
 
+    # The volumes attach-worktree mounts per box, in the order bundle,
+    # node_modules (with pnpm's store inside it), Claude home. attach,
+    # recreate and cleanup all take the names from here.
+    def box_volumes(container_name)
+      unless container_name.match?(/\Apipelines-[a-z0-9]+(?:-[a-z0-9]+)*\z/)
+        raise Error, "Invalid sandbox container name: #{container_name}"
+      end
+
+      [
+        "#{container_name}-bundle-#{SANDBOX_ARCH}",
+        "#{container_name}-node-modules-#{SANDBOX_ARCH}",
+        "#{container_name}-home"
+      ]
+    end
+
     def not_registered_error(identifier, profile)
       Error.new("No sandbox container is registered for #{identifier} (#{profile}). Run init-worktree first.")
     end
@@ -141,6 +160,33 @@ module DbHelper
         path = line.delete_prefix('worktree ').chomp
         line.start_with?('worktree ') && File.expand_path(path) == File.expand_path(worktree_path)
       end
+    end
+
+    def worktrees_dir
+      File.join(primary_repo_root, '.sandbox', 'worktrees')
+    end
+
+    # What a registered path is: :clone (a standalone clone), :legacy (a
+    # linked worktree of the primary), :missing, or :refuse. The agent writes
+    # to its worktree, so nothing it can forge counts: the path must be a
+    # real directory directly under .sandbox/worktrees; a linked worktree must
+    # be in the primary's own `git worktree list`; a clone's .git must be a
+    # real directory holding HEAD (not a symlink, not a gitdir file).
+    def classify(path)
+      return :missing unless File.symlink?(path) || File.exist?(path)
+      return :refuse if File.symlink?(path) || !File.directory?(path)
+      return :refuse unless contained?(path)
+      return :legacy if registered?(path)
+
+      git_dir = File.join(path, '.git')
+      real_git_dir = File.directory?(git_dir) && !File.symlink?(git_dir) && File.file?(File.join(git_dir, 'HEAD'))
+      real_git_dir ? :clone : :refuse
+    end
+
+    def contained?(path)
+      return false unless File.directory?(worktrees_dir)
+
+      File.realpath(File.dirname(path)) == File.realpath(worktrees_dir)
     end
 
     def remove(worktree_path)
@@ -313,8 +359,10 @@ module DbHelper
       argument :identifier, required: false, desc: 'GH-<number> or generated scratch name'
       option :worktree, type: :string, desc: 'Find the worktree by its path'
       option :latest, type: :boolean, default: false, desc: 'Get the most recently registered worktree'
+      option :volumes, type: :string,
+                       desc: 'Print the per-box volumes (bundle, node_modules, Claude home; tab-separated) of the worktree\'s container for this profile'
 
-      def call(identifier: nil, worktree: nil, latest: false, **)
+      def call(identifier: nil, worktree: nil, latest: false, volumes: nil, **)
         if [ identifier, worktree, latest ].count { |lookup| lookup } != 1
           raise Error, 'Provide exactly one of an identifier, --worktree, or --latest.'
         end
@@ -323,12 +371,33 @@ module DbHelper
         record, missing_mapping = find_record(database, identifier, worktree)
         raise Error, "No sandbox worktree is registered for #{missing_mapping}. Run init-worktree first." unless record
 
-        puts record.join("\t")
+        ensure_clone(record)
+        if volumes
+          profile = Container.validate_profile(volumes)
+          puts Container.box_volumes("pipelines-#{profile}-#{File.basename(record[1])}").join("\t")
+        else
+          puts record.join("\t")
+        end
       ensure
         database&.close
       end
 
       private
+
+      # Only a standalone clone is handed out. A path an agent could have
+      # forged, or a pre-#340 linked worktree, is refused here so attach and
+      # recreate need no checks of their own.
+      def ensure_clone(record)
+        identifier, path, = record
+        case Worktree.classify(path)
+        when :clone then nil
+        when :legacy
+          raise Error, "#{identifier} is a legacy linked worktree (#{path}). Push its branch, run cleanup_finished " \
+                       "or `git worktree remove` it, then run init-worktree again."
+        when :missing then raise Error, "Registered worktree no longer exists: #{path}"
+        else raise Error, "Refusing #{identifier}: #{path} is not a sandbox clone directly under .sandbox/worktrees."
+        end
+      end
 
       # Returns the matching row and how to describe the lookup when none matches.
       def find_record(database, identifier, worktree)
@@ -491,9 +560,11 @@ module DbHelper
         ORDER BY sandbox_containers.updated_at, sandbox_containers.rowid;
       SQL
 
-      # The per-worktree dependency volumes attach-worktree creates, with or
-      # without the architecture suffix older launches did not add.
-      DEPENDENCY_VOLUME_SUFFIX = /-(?:bundle|node-modules)(?:-(?:amd64|arm64))?\z/
+      # Volumes of a box: what Container.box_volumes names today, plus the
+      # unsuffixed and amd64-less dependency volumes older launches created.
+      # The shared volumes (pipelines-<profile>-home, pipelines-sandbox-pnpm-store)
+      # never match: their names don't start with a container's name.
+      BOX_VOLUME_SUFFIX = /-(?:bundle|node-modules)(?:-(?:amd64|arm64))?\z|-home\z/
       # Agent image tags of every profile; the egress gateway image is not one.
       AGENT_IMAGE_PATTERN = /\A(?:localhost\/)?pipelines-[a-z0-9-]+-agent(?:-(?:amd64|arm64))?:[^:\s]+\z/
 
@@ -519,8 +590,8 @@ module DbHelper
         touched_identifiers = records.map do |identifier, profile, worktree_path|
           cleanup_container_record(database, identifier, profile, worktree_path)
         end
-        touched_identifiers.uniq.each { |identifier| cleanup_worktree_record(database, identifier) }
-        Worktree.prune
+        removed_legacy = touched_identifiers.uniq.map { |identifier| cleanup_worktree_record(database, identifier) }
+        Worktree.prune if removed_legacy.include?(:legacy)
       end
 
       def cleanup_container_record(database, identifier, profile, worktree_path)
@@ -542,9 +613,12 @@ module DbHelper
         return unless remaining.zero?
 
         worktree_path = database.get_first_value('SELECT worktree_path FROM worktrees WHERE identifier = ?;', [ identifier ])
-        cleanup_worktree(worktree_path) if worktree_path
+        kind = worktree_path ? cleanup_worktree(database, identifier, worktree_path) : :missing
+        return kind if kind == :refuse
+
         database.execute('DELETE FROM worktrees WHERE identifier = ?;', [ identifier ])
-        puts "Removed sandbox worktree for #{identifier}. Its Git branch was retained."
+        puts "Removed sandbox worktree for #{identifier}. Its branch lives on GitHub."
+        kind
       end
 
       def container_name_for(profile, worktree_path)
@@ -595,12 +669,10 @@ module DbHelper
         cleanup_volumes(container_name)
       end
 
-      # The shared volumes (agent home, pnpm store) never match: their names
-      # don't start with a worktree container's name.
       def cleanup_volumes(container_name)
         podman_lines('volume', 'ls', '--format', '{{.Name}}').each do |volume|
           next unless volume.start_with?(container_name) &&
-                      volume.delete_prefix(container_name).match?(/\A#{DEPENDENCY_VOLUME_SUFFIX}/o)
+                      volume.delete_prefix(container_name).match?(/\A#{BOX_VOLUME_SUFFIX}/o)
 
           puts "Removing sandbox volume: #{volume}"
           raise Error, "Could not remove sandbox volume: #{volume}" unless system('podman', 'volume', 'rm', volume, out: File::NULL)
@@ -637,17 +709,85 @@ module DbHelper
         output.lines(chomp: true).reject(&:empty?)
       end
 
-      def cleanup_worktree(worktree_path)
-        unless worktree_path.start_with?("#{File.expand_path(Worktree.primary_repo_root)}/.sandbox/worktrees/")
-          raise Error, "Registered worktree is outside .sandbox/worktrees: #{worktree_path}"
-        end
-
-        if Worktree.registered?(worktree_path)
+      # Returns what the path was: :clone, :legacy, :missing or :refuse. A
+      # refused path is skipped and left alone, and the cleanup goes on.
+      # Nothing runs git in a clone: its config and hooks are the agent's.
+      def cleanup_worktree(database, identifier, worktree_path)
+        kind = Worktree.classify(worktree_path)
+        case kind
+        when :clone
+          warn_unpushed(database, identifier, worktree_path)
+          puts "Removing sandbox clone: #{worktree_path}"
+          return :refuse unless remove_clone(worktree_path)
+        when :legacy
           puts "Removing Git worktree: #{worktree_path}"
           Worktree.remove(worktree_path)
-        elsif File.exist?(worktree_path)
-          raise Error, "Worktree path is not registered by Git: #{worktree_path}"
+        when :refuse
+          warn "Skipping #{identifier}: refusing to remove #{worktree_path}, " \
+               'which is not a clone or linked worktree directly under .sandbox/worktrees.'
         end
+        kind
+      end
+
+      # An agent may have left directories nobody can enter (mode 000), which
+      # would stop the removal halfway.
+      # Returns false, after saying how to finish by hand, when it cannot.
+      def remove_clone(path)
+        make_removable(path)
+        FileUtils.remove_entry_secure(path)
+        true
+      rescue SystemCallError => e
+        warn "Skipping removal of #{path} (could not remove it: #{e.message}); " \
+             "fix its permissions and run `rm -rf #{Shellwords.escape(path)}`, then forget it with " \
+             "`.sandbox/bin/db_helper register_worktree --remove=#{Shellwords.escape(path)}`."
+        false
+      end
+
+      def make_removable(path)
+        return unless File.lstat(path).directory?
+
+        add_owner_access(path)
+        Dir.each_child(path) { |child| make_removable(File.join(path, child)) }
+      end
+
+      # Never follows a symlink swapped in after the lstat.
+      def add_owner_access(path)
+        mode = File.lstat(path).mode | 0o700
+        File.lchmod(mode, path)
+      rescue NotImplementedError
+        File.open(path, File::RDONLY | File::NOFOLLOW) { |file| file.chmod(mode) if file.stat.directory? }
+      end
+
+      # Local commits that never reached GitHub go with the clone. Compares
+      # the branch's refs by reading ref files, not by running git.
+      def warn_unpushed(database, identifier, clone)
+        branch = branch_of(database, identifier)
+        local = read_ref(clone, "refs/heads/#{branch}")
+        return if local.nil? || local == read_ref(clone, "refs/remotes/origin/#{branch}")
+
+        puts "Warning: unpushed commits on branch #{branch} are removed with the clone #{clone}."
+      end
+
+      def branch_of(database, identifier)
+        number = identifier.start_with?('GH-') ? Issue.number(identifier) : nil
+        cached = number && database.get_first_value('SELECT branch FROM issues WHERE number = ? LIMIT 1;', [ number ])
+        cached || "chore/#{identifier}"
+      end
+
+      # The object id a ref points at, from its loose file or packed-refs.
+      def read_ref(clone, ref)
+        git_dir = File.join(clone, '.git')
+        loose = File.join(git_dir, ref)
+        return File.read(loose).strip if File.file?(loose) && !File.symlink?(loose)
+
+        packed = File.join(git_dir, 'packed-refs')
+        return unless File.file?(packed) && !File.symlink?(packed)
+
+        File.foreach(packed) do |line|
+          sha, name = line.chomp.split(' ', 2)
+          return sha if name == ref
+        end
+        nil
       end
     end
 

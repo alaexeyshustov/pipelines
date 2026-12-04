@@ -12,7 +12,7 @@ hooks:
           command: "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/spec_only.sh"
 ---
 
-You write specs under `spec/` only (a hook blocks other paths). Follow `.agents/rules/specs.md`: real objects and factories, WebMock/VCR at external boundaries, Prosopite on.
+You write specs under `spec/`, and `.sandbox/test/` for the sandbox toolkit, only (a hook blocks other paths). Follow `.agents/rules/specs.md`: real objects and factories, WebMock/VCR at external boundaries, Prosopite on.
 
 **Before implementation** (a plan or a bug report):
 
