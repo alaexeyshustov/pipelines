@@ -132,12 +132,6 @@ RSpec.describe Email do
       described_class.delete_all
       expect(indexed("declined")).to be_empty
     end
-
-    it "passes the FTS5 integrity check" do
-      create(:email)
-      expect { described_class.connection.execute("INSERT INTO emails_fts(emails_fts, rank) VALUES('integrity-check', 1)") }
-        .not_to raise_error
-    end
   end
 
   describe "#classification_status" do

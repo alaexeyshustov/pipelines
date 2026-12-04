@@ -9,6 +9,50 @@ RSpec.describe Emails::Adapters::GmailSession do
   before { write_gmail_token(gmail_token_path) }
   after  { FileUtils.rm_f(GmailHelpers.token_path) }
 
+  describe '.paths_from_env' do
+    it 'returns the configured credentials and token paths' do
+      expect(described_class.send(:paths_from_env))
+        .to eq(credentials_path: GmailHelpers::CREDENTIALS_PATH, token_path: gmail_token_path)
+    end
+
+    context 'when the credentials file is missing' do
+      let(:gmail_credentials_path) { '/nonexistent/path.json' }
+
+      it 'names the missing file in the error' do
+        expect { described_class.send(:paths_from_env) }.to raise_error(
+          Emails::NotConfigured,
+          'Missing Gmail credentials file. Please create /nonexistent/path.json with your Google API credentials.'
+        )
+      end
+    end
+
+    context 'when the paths are not configured' do
+      let(:default_credentials) { Rails.root.join('credentials.json').to_s }
+      let(:default_token)       { Rails.root.join('token.yaml').to_s }
+
+      before do
+        ENV.delete('GMAIL_CREDENTIALS_PATH')
+        ENV.delete('GMAIL_TOKEN_PATH')
+      end
+
+      it 'falls back to credentials.json and token.yaml in the project root' do
+        allow(File).to receive(:exist?).and_call_original
+        allow(File).to receive(:exist?).with(default_credentials).and_return(true)
+
+        expect(described_class.send(:paths_from_env))
+          .to eq(credentials_path: default_credentials, token_path: default_token)
+      end
+
+      it 'reports the default credentials path when that file is missing' do
+        allow(File).to receive(:exist?).and_call_original
+        allow(File).to receive(:exist?).with(default_credentials).and_return(false)
+
+        expect { described_class.send(:paths_from_env) }
+          .to raise_error(Emails::NotConfigured, /create #{Regexp.escape(default_credentials)} with/)
+      end
+    end
+  end
+
   describe '.from_env' do
     context 'when the credentials file is missing' do
       let(:gmail_credentials_path) { '/nonexistent/path.json' }

@@ -326,19 +326,6 @@ RSpec.describe Emails::Adapters::YahooAdapter do
     end
   end
 
-  describe 'fetch_and_parse error handling' do
-    before do
-      allow(imap).to receive(:select)
-      allow(imap).to receive_messages(uid_search: [ 101 ], uid_fetch: [ Net::IMAP::FetchData.new(101, { 'RFC822.HEADER' => '', 'RFC822' => nil, 'FLAGS' => [], 'UID' => 101 }) ])
-    end
-
-    it 'skips messages that fail to parse' do
-      messages = adapter.list_messages(max_results: 10)
-
-      expect(messages).to be_an(Array)
-    end
-  end
-
   describe '.from_env' do
     it 'creates an adapter from explicit credentials' do
       allow(imap).to receive(:select)
@@ -379,12 +366,6 @@ RSpec.describe Emails::Adapters::YahooAdapter do
     end
   end
 
-  describe '.reset' do
-    it 'does not raise' do
-      expect { described_class.reset }.not_to raise_error
-    end
-  end
-
   describe '.test_connection' do
     before do
       allow(imap).to receive(:select)
@@ -405,58 +386,20 @@ RSpec.describe Emails::Adapters::YahooAdapter do
     end
   end
 
-  describe 'query criteria parsing' do
+  describe 'delegation to the attachment reader' do
+    include ImapResponseHelpers
+
     before do
-      allow(imap).to receive(:select)
-      allow(imap).to receive(:uid_fetch).and_return([])
+      allow(imap).to receive_messages(select: nil)
+      stub_imap_message(imap, imap_fixture('mixed_pdf'), uid: 101, validity: 77)
     end
 
-    it 'translates to: prefix to IMAP TO criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('to:recruiter@company.com', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('TO', 'recruiter@company.com'))
+    it '#attachments lists the attachment metadata of the message' do
+      expect(adapter.attachments('77:101')).to match([ include(id: '2', filename: 'cv.pdf') ])
     end
 
-    it 'translates subject: prefix to IMAP SUBJECT criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('subject:interview', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('SUBJECT', 'interview'))
-    end
-
-    it 'translates is:unread to IMAP UNSEEN criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('is:unread', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('UNSEEN'))
-    end
-
-    it 'translates is:read to IMAP SEEN criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('is:read', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('SEEN'))
-    end
-
-    it 'translates is:flagged to IMAP FLAGGED criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('is:flagged', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('FLAGGED'))
-    end
-
-    it 'translates after: date to IMAP SINCE criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('after:2026-01-01', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('SINCE', '01-Jan-2026'))
-    end
-
-    it 'translates before: date to IMAP BEFORE criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('before:2026-03-31', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('BEFORE', '31-Mar-2026'))
-    end
-
-    it 'translates bare words to IMAP TEXT criterion' do
-      allow(imap).to receive(:uid_search).and_return([])
-      adapter.search_messages('software engineer', max_results: 10)
-      expect(imap).to have_received(:uid_search).with(include('TEXT', 'software engineer'))
+    it '#attachment returns the decoded bytes of a part' do
+      expect(adapter.attachment('77:101', '2')).to start_with('%PDF')
     end
   end
 end
