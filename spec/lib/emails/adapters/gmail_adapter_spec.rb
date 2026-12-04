@@ -5,7 +5,7 @@ RSpec.describe Emails::Adapters::GmailAdapter do
 
   subject(:adapter) { described_class.from_env }
 
-  let(:messages_url) { 'https://gmail.googleapis.com/gmail/v1/users/me/messages' }
+  let(:messages_url) { "#{GmailHelpers::GMAIL_BASE_URL}/messages" }
 
   before { setup_gmail }
   after  { teardown_gmail }
@@ -244,6 +244,13 @@ RSpec.describe Emails::Adapters::GmailAdapter do
         .to_return(status: 200, headers: json, body: { id: 'msg1', payload: payload }.to_json)
 
       expect(adapter.attachments('msg1')).to eq([ { id: 'att1', filename: 'cv.pdf', mime_type: 'application/pdf', size: 12 } ])
+    end
+
+    it '#attachment returns the decoded attachment bytes' do
+      stub_request(:get, "#{base_url}/messages/msg1/attachments/att1")
+        .to_return(status: 200, headers: json, body: { size: 5, data: Base64.urlsafe_encode64('%PDF-') }.to_json)
+
+      expect(adapter.attachment('msg1', 'att1')).to eq('%PDF-')
     end
 
     it '#inbox_message_ids_since returns the ids added to INBOX since the history id' do

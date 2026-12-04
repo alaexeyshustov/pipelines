@@ -79,9 +79,8 @@ and `Result#csv?`, `Orchestration::LogSanitizer.stringify`. Most of the rest are
   only the parent namespace's specs, or nothing), and `module_function` modules whose specs call
   the module copy while mutant mutates the instance copy (`Embeddings::Text`, `Emails::HtmlText`).
 - Before writing a test to kill any mutation here, rule out the equivalent-mutant possibility
-  first (see the two examples closed above) — a test written to kill an unkillable mutation is
-  wasted effort and, per this repo's own history (`docs/claude/gotchas.md`), a bad pattern to
-  repeat.
+  first — a test written to kill an unkillable mutation is wasted effort and, per this repo's own
+  history (`docs/claude/gotchas.md`), a bad pattern to repeat.
 - As each item closes, raise `docs/mutant_baseline.json`'s `score` in the same PR (protected by
   `mutant_baseline_guard.yml` — a score increase needs no approval token) and remove or check off
   the corresponding row here.

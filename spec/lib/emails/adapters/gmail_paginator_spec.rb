@@ -95,6 +95,8 @@ RSpec.describe Emails::Adapters::GmailPaginator do
         expect(calls).to eq([ [ 5, nil ], [ 5, "a" ], [ 2, "b" ], [ 5, "c" ] ])
       end
 
+      # Pins current behaviour: with the offset past the end, the first page is fetched again
+      # and returned instead of nothing.
       it "stops skipping when the listing ends early" do
         pages[nil] = page(3, next_page_token: "a")
 
