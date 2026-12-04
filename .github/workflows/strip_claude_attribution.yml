@@ -1,0 +1,113 @@
+name: Strip Claude attribution
+
+# Automatically removes Claude Code attribution trailers (Co-Authored-By /
+# Generated with Claude Code) from PR descriptions on open/edit/reopen, and
+# fails PR checks if any commit in the PR still carries one.
+#
+# Local and sandbox commits strip these automatically via .husky/prepare-commit-msg
+# and .husky/commit-msg (plus .sandbox/profiles/lib/claude/hooks/guard-bash).
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+# Read-only default; only strip-pr-body requests pull-requests: write.
+permissions:
+  contents: read
+
+concurrency:
+  group: strip-claude-attribution-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  strip-pr-body:
+    name: Strip Claude attribution from PR body
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.action != 'synchronize'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Strip attribution lines from PR body
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          set -euo pipefail
+
+          tmpfile="$(mktemp)"
+          trap 'rm -f "$tmpfile"' EXIT
+
+          # Pass untrusted PR body via env only; never execute PR code here.
+          if ruby -e '
+            patterns = [
+              /^[ \t]*(?:🤖[ \t]*)?Generated with \[?Claude Code\]?(?:\([^)]*\))?[ \t]*\r?\n?/i,
+              /^[ \t]*Co-Authored-By:[^\n]*(?:\bClaude\b|<noreply@anthropic\.com>)[^\n]*\r?\n?/i
+            ]
+            body = ENV.fetch("PR_BODY", "").dup.force_encoding(Encoding::UTF_8)
+            body = body.scrub unless body.valid_encoding?
+            exit 0 unless patterns.any? { |p| body.match?(p) }
+
+            cleaned = patterns.reduce(body) { |acc, p| acc.gsub(p, "") }
+            cleaned = cleaned.gsub(/(?:\r?\n){3,}/, "\n\n")
+            cleaned = cleaned.sub(/(?:[ \t]*\r?\n)+\z/, "\n")
+            cleaned = "" if cleaned.strip.empty?
+            File.write(ARGV[0], cleaned)
+            exit 10
+          ' "$tmpfile"; then
+            echo "PR body has no Claude attribution lines."
+          else
+            status=$?
+            if [ "$status" -ne 10 ]; then
+              exit "$status"
+            fi
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" -F "body=@${tmpfile}" >/dev/null
+            echo "Stripped Claude attribution lines from PR #${PR_NUMBER}."
+          fi
+
+  check-commits:
+    name: Check commits for Claude attribution
+    if: github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check PR commit messages
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+
+          ruby -e '
+            require "open3"
+
+            patterns = [
+              /^[ \t]*(?:🤖[ \t]*)?Generated with \[?Claude Code\]?(?:\([^)]*\))?[ \t]*\r?\n?/i,
+              /^[ \t]*Co-Authored-By:[^\n]*(?:\bClaude\b|<noreply@anthropic\.com>)[^\n]*\r?\n?/i
+            ]
+            base = ENV.fetch("BASE_SHA")
+            shas, status = Open3.capture2("git", "rev-list", "#{base}..HEAD")
+            abort "git rev-list failed" unless status.success?
+
+            offenders = shas.lines.map(&:strip).reject(&:empty?).select do |sha|
+              msg, msg_status = Open3.capture2("git", "log", "-1", "--format=%B", sha)
+              abort "git log failed for #{sha}" unless msg_status.success?
+              msg = msg.force_encoding(Encoding::UTF_8)
+              msg = msg.scrub unless msg.valid_encoding?
+              patterns.any? { |p| msg.match?(p) }
+            end
+
+            if offenders.any?
+              offenders.each do |sha|
+                warn "::error::Commit #{sha[0, 12]} contains a Claude attribution line (Co-Authored-By / Generated with Claude Code). Strip it with an interactive rebase or `git commit --amend`."
+              end
+              exit 1
+            end
+
+            puts "No Claude attribution lines found in PR commits."
+          '

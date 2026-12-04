@@ -345,6 +345,7 @@ module Guard
 
     GIT_PUSH_TEXT = /\bgit(?:\s+-\S+(?:\s+[^-\s]\S*)?)*\s+push\b/
     GH_TEXT = /\bgh\b([^\n;&|`()]*)/
+    CLAUDE_ATTRIBUTION = /(?:^|\n)[ \t]*(?:(?:🤖[ \t]*)?Generated with \[?Claude Code\]?|Co-Authored-By:[^\n]*(?:\bClaude\b|<noreply@anthropic\.com>))/i
     TOO_DEEP = [:ask, "Command nesting is too deep to inspect; confirm it."].freeze
 
     def initialize
@@ -379,7 +380,7 @@ module Guard
     # Nested code is never executed by us nor trusted: its block becomes an ask.
     def segment_verdicts(segment, depth)
       words = Wrappers.strip(segment.words)
-      direct = judge_words(words)
+      direct = judge_words(words, segment.heredocs)
       direct = [:ask, direct.last] if direct && segment.nested
       nested = nested_texts(words, segment.heredocs).flat_map { |text| verdicts(text, depth + 1) }
       asks = (nested + embedded_verdicts(words)).map { |_, reason| [:ask, reason] }
@@ -394,10 +395,10 @@ module Guard
       end
     end
 
-    def judge_words(words)
+    def judge_words(words, heredocs = [])
       case File.basename(words.first.to_s)
-      when "git" then judge_git(words)
-      when "gh" then judge_gh(words.drop(1))
+      when "git" then judge_git(words, heredocs)
+      when "gh" then judge_gh(words.drop(1), heredocs)
       end
     end
 
@@ -445,15 +446,21 @@ module Guard
       options.include?(long) || options.any? { |option| short_flag?(option, letter) }
     end
 
+    def claude_attribution?(words, heredocs)
+      words.any? { |word| word.match?(CLAUDE_ATTRIBUTION) } ||
+        heredocs.any? { |heredoc| heredoc.body.match?(CLAUDE_ATTRIBUTION) }
+    end
+
     # Returns [:block, reason], [:ask, reason] or nil. Only words before `--`
     # are options (`git push -- -f` pushes a refspec called -f).
-    def judge_git(words)
+    def judge_git(words, heredocs = [])
       return [:ask, "git -c alias.* can run any git command; confirm it."] if alias_option?(words)
 
       subcommand, *args = strip_git_options(words.drop(1))
       options = args.take_while { |arg| arg != "--" }
       operands = options + args.drop(options.length + 1)
       case subcommand
+      when "commit" then judge_git_commit(args, heredocs)
       when "push", "send-pack" then judge_git_push(options)
       when "reset" then [:block, "git reset --hard is blocked."] if options.include?("--hard")
       when "clean" then judge_git_clean(options)
@@ -461,6 +468,12 @@ module Guard
       when "checkout" then judge_git_checkout(options, operands)
       when "restore" then judge_git_restore(options, operands)
       end
+    end
+
+    def judge_git_commit(args, heredocs)
+      return unless claude_attribution?(args, heredocs)
+
+      [:block, "Claude attribution trailers (Co-Authored-By / Generated with Claude Code) are blocked in commits. Remove the line and retry."]
     end
 
     def judge_git_push(options)
@@ -517,10 +530,14 @@ module Guard
     end
 
     # Allowlist: only known reads pass, every other gh invocation asks.
-    def judge_gh(args)
+    def judge_gh(args, heredocs = [])
       group, action = gh_positionals(args)
       return if group.nil?
       return judge_gh_api(args) if group == "api"
+
+      if group == "pr" && %w[create edit].include?(action) && claude_attribution?(args, heredocs)
+        return [:block, "Claude attribution trailers (Co-Authored-By / Generated with Claude Code) are blocked in PRs. Remove the line and retry."]
+      end
 
       reads = GH_READS[group]
       return if reads == true || reads&.include?(action)
