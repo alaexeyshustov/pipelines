@@ -1,8 +1,17 @@
 require 'rails_helper'
 
 RSpec.describe Emails::HtmlText do
+  # module_function leaves a private instance copy of each method besides the module-level one. Mutant mutates the
+  # instance methods (Emails::HtmlText#to_text and the helpers it calls), so the specs exercise that copy through a
+  # host that includes the module.
+  let(:host) { stub_const('HtmlTextHost', Class.new { include Emails::HtmlText }).new }
+
   describe '.to_text' do
-    def text(html) = described_class.to_text(html)
+    def text(html) = host.send(:to_text, html)
+
+    it 'is also available on the module itself' do
+      expect(described_class.to_text('<p>one</p><p>two</p>')).to eq("one\ntwo")
+    end
 
     it 'returns plain text unchanged' do
       expect(text('hello world')).to eq('hello world')
