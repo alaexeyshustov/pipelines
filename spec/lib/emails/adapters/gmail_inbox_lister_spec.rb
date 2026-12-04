@@ -203,7 +203,7 @@ RSpec.describe Emails::Adapters::GmailInboxLister do
       expect(a_request(:get, %r{/messages\?}).with { |request| query_of(request)["q"] !~ %r{\d{4}/\d{2}/\d{2}} }).to have_been_made
     end
 
-    it "accepts dates as well as times" do
+    it "accepts a TimeWithZone as well as a Time" do
       stub_messages
       lister.after(Time.utc(2026, 1, 5).to_date.in_time_zone("UTC"))
 

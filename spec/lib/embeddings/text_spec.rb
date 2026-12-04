@@ -9,7 +9,7 @@ RSpec.describe Embeddings::Text do
 
   describe ".for" do
     it "is also available on the module itself" do
-      expect(text_for(build(:email, subject: "Hi", body: "There"))).to eq("Hi\n\nThere")
+      expect(described_class.for(build(:email, subject: "Hi", body: "There"))).to eq("Hi\n\nThere")
     end
 
     it "joins an email's subject and body" do
