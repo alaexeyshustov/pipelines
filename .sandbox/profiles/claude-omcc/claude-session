@@ -11,6 +11,7 @@ export CLAUDE_HOME="${CLAUDE_HOME:-/root/.claude}"
 
 printf 'Claude Code (oh-my-claudecode) session is starting\n'
 
+seed_claude_home
 install_workspace_dependencies
 configure_rtk
 configure_github_https

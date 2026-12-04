@@ -1,7 +1,7 @@
 FROM node:24-bookworm-slim AS node
 
 # Matches the application's .ruby-version.
-FROM ruby:4.0.9-trixie
+FROM ruby:4.0.10-trixie
 
 ARG CLAUDE_CODE_VERSION=2.1.303
 
@@ -29,6 +29,10 @@ RUN apt-get update \
   && find /var/lib/apt/lists -mindepth 1 -delete \
   && gh --version \
   && npm install --global "pnpm@${PNPM_VERSION}"
+
+# Boxes run without SETUID/SETGID (ADR 0003), so apt cannot drop to its _apt
+# user: an agent's `apt-get update` fails with "setgroups 0 failed".
+RUN printf 'APT::Sandbox::User "root";\n' > /etc/apt/apt.conf.d/99-sandbox-no-apt-user
 
 RUN npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
