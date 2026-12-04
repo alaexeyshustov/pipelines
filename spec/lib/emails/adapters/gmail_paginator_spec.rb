@@ -96,7 +96,7 @@ RSpec.describe Emails::Adapters::GmailPaginator do
       end
 
       # Pins current behaviour: with the offset past the end, the first page is fetched again
-      # and returned instead of nothing.
+      # and returned instead of nothing (GH #371).
       it "stops skipping when the listing ends early" do
         pages[nil] = page(3, next_page_token: "a")
 
