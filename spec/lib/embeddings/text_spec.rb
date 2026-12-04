@@ -62,4 +62,64 @@ RSpec.describe Embeddings::Text do
       expect(text_for(document).length).to eq(described_class::MAX_CHARS)
     end
   end
+
+  describe ".email_body" do
+    it "prefers the plain body" do
+      expect(host.send(:email_body, "plain", "<p>html</p>")).to eq("plain")
+    end
+
+    it "falls back to the text of the HTML body when the plain one is blank" do
+      expect(host.send(:email_body, "  ", "<p>one</p><p>two</p>")).to eq("one\ntwo")
+    end
+
+    it "is empty when both bodies are missing" do
+      expect(host.send(:email_body, nil, nil)).to eq("")
+    end
+
+    it "drops quoted replies and the signature from the HTML fallback" do
+      expect(host.send(:email_body, nil, "<p>keep</p><p>&gt; quoted</p><p>--</p><p>Jane</p>")).to eq("keep\n")
+    end
+  end
+
+  describe ".html_to_text" do
+    it "returns the visible text of the HTML" do
+      expect(host.send(:html_to_text, "<script>x</script><p>a&amp;b</p>")).to eq("a&b")
+    end
+  end
+
+  describe ".without_quotes_and_signature" do
+    def strip(text) = host.send(:without_quotes_and_signature, text)
+
+    it "keeps text without quotes or a signature as is" do
+      expect(strip("one\ntwo\n")).to eq("one\ntwo\n")
+    end
+
+    it "drops lines that start with >" do
+      expect(strip("keep\n> quoted\n>> nested\nalso\n")).to eq("keep\nalso\n")
+    end
+
+    it "keeps lines with > elsewhere than at the start" do
+      expect(strip("a > b\n  > indented\n")).to eq("a > b\n  > indented\n")
+    end
+
+    it "drops everything from the '-- ' delimiter on" do
+      expect(strip("body\n-- \nJane\n> late quote\n")).to eq("body\n")
+    end
+
+    it "accepts the delimiter without its trailing space" do
+      expect(strip("body\n--\nJane")).to eq("body\n")
+    end
+
+    it "does not treat a line that merely starts with -- as the delimiter" do
+      expect(strip("body\n-- not a signature\n---\n")).to eq("body\n-- not a signature\n---\n")
+    end
+
+    it "does not treat -- inside a line as the delimiter" do
+      expect(strip("body x -- \nmore")).to eq("body x -- \nmore")
+    end
+
+    it "is empty for an empty text" do
+      expect(strip("")).to eq("")
+    end
+  end
 end
