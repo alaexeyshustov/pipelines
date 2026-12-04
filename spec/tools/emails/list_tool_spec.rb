@@ -58,4 +58,31 @@ RSpec.describe Emails::ListTool do
   it 'builds without arguments' do
     expect { described_class.new }.not_to raise_error
   end
+
+  it 'is a read-only, message-scoped tool named list_emails' do
+    expect([ tool.name, described_class.readonly?, described_class.message_scoped? ]).to eq([ 'list_emails', true, true ])
+  end
+
+  describe 'arguments passed to the provider' do
+    before { allow(Emails).to receive(:list_messages).and_return([ { id: 'msg1' } ]) }
+
+    it 'uses the defaults when only the provider is given' do
+      tool.execute(provider: 'gmail')
+
+      expect(Emails).to have_received(:list_messages)
+        .with('gmail', max_results: 10, after_date: nil, before_date: nil, offset: 0, label: nil)
+    end
+
+    it 'parses both dates and passes offset and label through' do
+      tool.execute(provider: 'yahoo', max_results: 3, after_date: '2026-01-01', before_date: '2026-03-31', offset: 20, label: 'Sent')
+
+      expect(Emails).to have_received(:list_messages).with(
+        'yahoo', max_results: 3, after_date: Date.new(2026, 1, 1), before_date: Date.new(2026, 3, 31), offset: 20, label: 'Sent'
+      )
+    end
+
+    it 'returns the messages the scope recorded' do
+      expect(tool.execute(provider: 'gmail')).to eq([ { id: 'msg1' } ])
+    end
+  end
 end
