@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
 # Stub for `zed -n <path>`: records the call instead of opening a window.
+# STUB_ZED_LOG=<file> gets the arguments; STUB_TOOL_LOG=<file> gets
+# "zed<TAB>cwd<TAB>arguments".
 [[ -z "${STUB_ZED_LOG:-}" ]] || printf '%s\n' "$*" >> "$STUB_ZED_LOG"
+[[ -z "${STUB_TOOL_LOG:-}" ]] || printf 'zed\t%s\t%s\n' "$(pwd -P)" "$*" >> "$STUB_TOOL_LOG"
 exit 0

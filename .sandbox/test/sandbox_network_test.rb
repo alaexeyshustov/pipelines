@@ -535,12 +535,39 @@ class SandboxNetworkUnitTest < Minitest::Test
 
     [
       "--network pipelines-sandbox-net", "--dns=none", "--add-host sandbox-gateway:10.89.7.2", "--restart=no",
-      "--http-proxy=false", "--cap-drop NET_ADMIN", "--cap-drop NET_RAW", "--security-opt no-new-privileges",
-      "--label io.pipelines.sandbox.egress=gateway",
+      "--http-proxy=false", "--cap-drop ALL", "--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID", "--pids-limit 2048",
+      "--security-opt no-new-privileges", "--label io.pipelines.sandbox.egress=gateway",
       *%w[HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy GH_TOKEN].map { "--env #{_1}" },
       "--env NO_PROXY=localhost,127.0.0.1,::1,sandbox-gateway,sandbox-gateway.internal", "--env no_proxy=localhost,127.0.0.1,::1,sandbox-gateway,sandbox-gateway.internal",
       "--env OLLAMA_API_BASE=http://sandbox-gateway.internal:11434/v1", "--add-host sandbox-gateway.internal:10.89.7.2"
     ].each { assert_includes joined, _1 }
+  end
+
+  def test_agent_args_add_back_only_the_listed_capabilities
+    arguments = agent_args
+    values = lambda do |flag|
+      arguments.each_with_index.flat_map do |argument, index|
+        if argument == flag then arguments.fetch(index + 1).split(",")
+        elsif argument.start_with?("#{flag}=") then argument.delete_prefix("#{flag}=").split(",")
+        else []
+        end
+      end
+    end
+
+    assert_equal %w[ALL], values.call("--cap-drop")
+    assert_equal %w[CHOWN DAC_OVERRIDE FOWNER FSETID], values.call("--cap-add").sort
+    refute_includes arguments, "--privileged"
+  end
+
+  # Without SETUID/SETGID, apt cannot drop to _apt: `apt-get update` fails with
+  # "setgroups 0 failed". Each profile image keeps apt running as root instead.
+  %w[claude-matt claude-omcc].each do |profile|
+    define_method("test_#{profile.tr("-", "_")}_image_runs_apt_without_dropping_privileges") do
+      containerfile = File.read(File.join(SANDBOX_DIR, "profiles", profile, "Containerfile"))
+
+      assert_match(/APT::Sandbox::User\s+\\?"root\\?";/, containerfile)
+      assert_match(%r{/etc/apt/apt\.conf\.d/}, containerfile)
+    end
   end
 
   def test_agent_args_mount_only_the_ca_certificate_and_never_a_secret
@@ -877,6 +904,52 @@ class SandboxNetworkCliTest < Minitest::Test
     assert_empty(calls.grep(/\Arun\b/))
   end
 
+  # The primary check is structural: a clone's copy of the helper sits in
+  # .sandbox/worktrees/<name> and has its own .git directory, which the old
+  # `git rev-parse --git-common-dir` check took for a primary.
+  def test_sandbox_network_refuses_to_run_from_a_clone
+    clone = File.join(@workspace, "primary", ".sandbox", "worktrees", "gh-1")
+    FileUtils.mkdir_p(File.join(clone, ".sandbox"))
+    _, status = Open3.capture2e({ "GIT_CONFIG_GLOBAL" => File::NULL }, "git", "init", "-q", clone)
+    assert status.success?
+    FileUtils.cp_r(File.join(SANDBOX_DIR, "bin"), File.join(clone, ".sandbox", "bin"))
+    FileUtils.cp_r(GATEWAY_DIR, File.join(clone, ".sandbox", "gateway"))
+
+    _, stderr, status = run_cli("run-agent", AGENT, "--interactive", "image", helper: File.join(clone, ".sandbox", "bin", "sandbox-network"))
+
+    refute status.success?, "a clone's copy must not run"
+    assert_match(/primary/i, stderr)
+    assert_empty(calls.grep(/\Arun\b/))
+  end
+
+  # run-agent is the only owner of the agent's hardening: callers append
+  # arguments after agent_args, so these would otherwise override it.
+  def test_run_agent_refuses_hardening_flags_from_callers
+    {
+      "--cap-add" => "SYS_ADMIN", "--cap-drop" => "NONE", "--privileged" => nil, "--security-opt" => "seccomp=unconfined",
+      "--pids-limit" => "0", "--network" => "host", "--net" => "host", "--userns" => "host", "--device" => "/dev/fuse"
+    }.each do |flag, value|
+      spellings = value ? [ [ flag, value ], [ "#{flag}=#{value}" ] ] : [ [ flag ], [ "#{flag}=true" ] ]
+      spellings.each do |spelling|
+        _, stderr, status = run_cli("run-agent", AGENT, *spelling, "image")
+
+        refute status.success?, spelling.join(" ")
+        assert_includes stderr, flag, spelling.join(" ")
+      end
+    end
+    assert_empty(calls.grep(/\Arun\b/))
+  end
+
+  # What attach-worktree passes must keep working, and a longer flag that merely
+  # starts like a hardening flag is not one.
+  def test_run_agent_accepts_the_arguments_attach_passes
+    _, stderr, status = run_cli("run-agent", AGENT, "--interactive", "--tty", "--memory", "3g", "--publish", "127.0.0.1:3001:3000",
+                                "--mount", "type=volume,src=v,dst=/v", "--network-alias=box", "image")
+
+    assert status.success?, stderr
+    assert_includes calls.find { _1.start_with?("run ") }, "--network-alias=box"
+  end
+
   def test_run_agent_refuses_a_token_that_is_not_a_fine_grained_pat
     File.write(File.join(@state, "gh-token"), "ghp_classic\n")
     _, stderr, status = run_cli("run-agent", AGENT, "--interactive", "image")
@@ -895,8 +968,8 @@ class SandboxNetworkCliTest < Minitest::Test
 
     assert status.success?, stderr
     assert run, "expected podman run, got #{calls}"
-    ["--network pipelines-sandbox-net", "--add-host sandbox-gateway:10.89.7.2", "--dns=none", "--cap-drop NET_RAW",
-     "--interactive", "--name #{AGENT}", "example/image:tag"].each { assert_includes run, _1 }
+    ["--network pipelines-sandbox-net", "--add-host sandbox-gateway:10.89.7.2", "--dns=none", "--cap-drop ALL",
+     "--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID", "--pids-limit 2048", "--interactive", "--name #{AGENT}", "example/image:tag"].each { assert_includes run, _1 }
     refute_includes run, token
     refute_includes run, "ca-key.pem"
     %w[HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy].each { assert_equal proxy, environment[_1], _1 }

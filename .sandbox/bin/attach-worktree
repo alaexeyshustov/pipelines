@@ -26,7 +26,7 @@ Rotating the PAT takes effect on the next recreate-worktree.
 USAGE
 }
 
-for command in git podman ruby; do
+for command in podman ruby; do
   command -v "$command" >/dev/null || fail "Required command not found: $command"
 done
 
@@ -49,12 +49,23 @@ identifier="${positional[0]:-}"
 [[ "$profile" != sandbox ]] || fail "Profile name is reserved for the egress gateway: $profile"
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-# Where the user is, not where this script lives: the helpers are usually run
-# from the primary checkout's copy, including from inside a worktree.
-invocation_repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd -P)"
-script_git_common_dir="$(git -C "$script_dir" rev-parse --path-format=absolute --git-common-dir)"
-primary_repo_root="$(dirname "$script_git_common_dir")"
+# The primary checkout is where this script lives, not where it is run from.
+# The check is structural and runs before any git call: a clone's copy has its
+# own .git directory, and git run there would read the agent's config. It only
+# catches accidental use; the real control is running the primary's copy.
+primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+[[ -d "$primary_repo_root/.git" && ! -L "$primary_repo_root/.git" && "$primary_repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run this helper from the primary checkout, not from $primary_repo_root"
 
+# Where the user is, from paths alone: a clone's own git is never asked.
+invocation_repo_root="$(pwd -P)"
+clones_root="$primary_repo_root/.sandbox/worktrees/"
+if [[ "$invocation_repo_root" == "$clones_root"* ]]; then
+  clone_rest="${invocation_repo_root#"$clones_root"}"
+  invocation_repo_root="$clones_root${clone_rest%%/*}"
+elif [[ "$invocation_repo_root" == "$primary_repo_root"/* ]]; then
+  invocation_repo_root="$primary_repo_root"
+fi
 
 db_helper="$primary_repo_root/.sandbox/bin/db_helper"
 network_helper="$primary_repo_root/.sandbox/bin/sandbox-network"
@@ -83,21 +94,10 @@ IFS=$'\t' read -r identifier repo_root ticket <<< "$worktree_record"
 [[ -n "$identifier" && -n "$repo_root" ]] \
   || fail "Invalid sandbox worktree registry record. Run init-worktree again."
 [[ -d "$repo_root" ]] || fail "Registered worktree no longer exists: $repo_root"
-git -C "$repo_root" rev-parse --is-inside-work-tree >/dev/null \
-  || fail "Registered path is not a Git worktree: $repo_root"
-cd "$repo_root"
 
-# A linked worktree's .git file holds an absolute path into its repository's
-# common directory, so that directory has to be mounted at the identical path
-# for Git to work inside the container. The worktree itself is mounted at its
-# host path too: the common directory's gitdir back-pointer names that path,
-# and from anywhere else Git lists the worktree as prunable and Claude Code
-# refuses to create isolated worktrees from it. Derive it from the worktree being
-# mounted, not from this script's own location: when the toolkit is checked out
-# as <application>/.sandbox it is its own repository, and mounting its common
-# directory leaves the worktree's gitdir pointer dangling in the container.
-git_common_dir="$(git -C "$repo_root" rev-parse --path-format=absolute --git-common-dir)"
-[[ -d "$git_common_dir" ]] || fail "Git common directory not found: $git_common_dir"
+# The clone is the only part of the checkout the container sees: it has its
+# own .git, and the primary's is never mounted. It is mounted at its host path
+# because Claude Code keys its per-project state by path.
 
 if [[ -n "$ticket" ]]; then
   [[ "$ticket" =~ ^GH-[0-9]+$ ]] || fail "Invalid issue metadata in the sandbox worktree registry"
@@ -119,7 +119,6 @@ container_name="pipelines-${profile}-${worktree_name}"
 
 # shellcheck disable=SC1090
 source "$profile_env"
-[[ -n "${SANDBOX_AGENT_HOME_VOLUME:-}" ]] || fail "profile.env did not set SANDBOX_AGENT_HOME_VOLUME"
 [[ -n "${SANDBOX_AGENT_HOME_CONTAINER_PATH:-}" ]] || fail "profile.env did not set SANDBOX_AGENT_HOME_CONTAINER_PATH"
 [[ -n "${SANDBOX_AUTH_HOST_PATH:-}" ]] || fail "profile.env did not set SANDBOX_AUTH_HOST_PATH"
 [[ -n "${SANDBOX_AUTH_CONTAINER_PATH:-}" ]] || fail "profile.env did not set SANDBOX_AUTH_CONTAINER_PATH"
@@ -133,13 +132,16 @@ lib_dir="$profiles_root/lib"
 # Sandboxes run as amd64, under Rosetta on Apple Silicon. sqlite-vec ships its
 # Linux ARM gem tagged arm64-linux, which Linux Ruby (aarch64-linux) never
 # selects, so the app cannot bundle on native arm64. The architecture is part
-# of the image tag and of the dependency volume names, so images and installed
+# of the image tag and of the volume names, so images and installed
 # gems/node_modules from another architecture are never reused.
 sandbox_arch="amd64"
 sandbox_platform="linux/$sandbox_arch"
-bundle_volume="${container_name}-bundle-${sandbox_arch}"
-node_modules_volume="${container_name}-node-modules-${sandbox_arch}"
-pnpm_store_volume="pipelines-sandbox-pnpm-store"
+# The per-box volumes (bundle, node_modules with pnpm's store inside it, and
+# the Claude home) are named by db_helper (get_worktree --volumes), so recreate and cleanup remove
+# exactly these. Nothing is shared between boxes.
+IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_helper" get_worktree "$identifier" --volumes="$profile")"
+[[ -n "$bundle_volume" && -n "$node_modules_volume" && -n "$home_volume" ]] \
+  || fail "Sandbox registry returned invalid volume names for $container_name"
 
 [[ -f "$profile_dir/Containerfile" ]] || fail "Profile image definition not found: $profile_dir/Containerfile"
 [[ -d "$lib_dir" ]] || fail "Shared profile library not found: $lib_dir"
@@ -221,7 +223,7 @@ fi
 # launch config; the gateway's policy is not, so a policy edit recreates only
 # the gateway and leaves running sessions alone.
 agent_fingerprint="$("$network_helper" fingerprint)"
-launch_config_tag="$(cksum "${BASH_SOURCE[0]}" | awk '{print $1 "-" $2}')-${agent_fingerprint:0:16}${op_secrets_fingerprint:+-${op_secrets_fingerprint:0:16}}"
+launch_config_tag="$(cksum "$script_dir/attach-worktree" | awk '{print $1 "-" $2}')-${agent_fingerprint:0:16}${op_secrets_fingerprint:+-${op_secrets_fingerprint:0:16}}"
 
 container_status="$(podman container inspect --format '{{.State.Status}}' "$container_name" 2>/dev/null || true)"
 container_image_tag="$(podman container inspect --format '{{index .Config.Labels "io.pipelines.sandbox.agent-image"}}' "$container_name" 2>/dev/null || true)"
@@ -322,11 +324,9 @@ case "$container_status" in
       --publish "127.0.0.1:$host_port:3000" \
       "${op_secret_env[@]+"${op_secret_env[@]}"}" \
       --mount "type=bind,src=$repo_root,dst=$repo_root" \
-      --mount "type=bind,src=$git_common_dir,dst=$git_common_dir" \
       --mount "type=volume,src=$bundle_volume,dst=/bundle" \
       --mount "type=volume,src=$node_modules_volume,dst=$repo_root/node_modules" \
-      --mount "type=volume,src=$pnpm_store_volume,dst=/pnpm/store" \
-      --mount "type=volume,src=$SANDBOX_AGENT_HOME_VOLUME,dst=$SANDBOX_AGENT_HOME_CONTAINER_PATH" \
+      --mount "type=volume,src=$home_volume,dst=$SANDBOX_AGENT_HOME_CONTAINER_PATH" \
       --mount "type=bind,src=$SANDBOX_AUTH_HOST_PATH,dst=$SANDBOX_AUTH_CONTAINER_PATH,ro" \
       "$image_tag" ${ticket:+"$ticket"} \
       || container_status_code=$?
