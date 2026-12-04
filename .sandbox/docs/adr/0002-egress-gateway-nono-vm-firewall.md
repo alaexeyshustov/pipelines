@@ -1,10 +1,12 @@
 ---
-status: accepted
+status: accepted, amended by 0003
 ---
 
 # Egress gateway for agent containers: nono, a local CA and a VM firewall
 
-Amends [ADR 0001](0001-podman-sandbox-for-github-issues.md). Ported from the
+Amends [ADR 0001](0001-podman-sandbox-for-github-issues.md). Amended by
+[ADR 0003](0003-agent-clones-and-per-box-state.md) (agent hardening, where the
+helper runs from, the #346 limitation). Ported from the
 propstack `.codex` toolkit, trimmed for this repository. Operating guide:
 [sandbox-network.md](../sandbox-network.md).
 
@@ -55,8 +57,10 @@ container had unrestricted outbound access and the host's full-scope
   that is not rootful, more or fewer than one machine, and an active connection
   that is not `ssh://root@{localhost,127.0.0.1}:<machine port>` (a mismatched
   remote engine). Native Linux is not supported.
-- **Hardening.** Agents: `--restart=no`, `--cap-drop NET_ADMIN --cap-drop NET_RAW`,
-  `no-new-privileges`, `--http-proxy=false`. Gateway: `--read-only` with a `/tmp`
+- **Hardening.** Agents: `--restart=no`, `--cap-drop ALL` with
+  `--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID`, `--pids-limit 2048`,
+  `no-new-privileges`, `--http-proxy=false` (all set by `agent_args`, which
+  `run-agent` keeps callers from overriding; amended by ADR 0003). Gateway: `--read-only` with a `/tmp`
   tmpfs, `--cap-drop ALL`, `no-new-privileges`. Only the CA certificate is
   mounted in agents (`/run/sandbox-ca.crt`); the key is mounted read-only into
   the gateway only.
@@ -82,7 +86,10 @@ container had unrestricted outbound access and the host's full-scope
   alias is needed because Ollama refuses a Host that isn't local.
 - **The helper runs from the primary checkout only.** The policy and proxy
   token are snapshotted into the state directory (mode 700, `flock`), so an
-  agent editing its worktree copy changes nothing.
+  agent editing its clone's copy changes nothing. The check is structural (the
+  script's own directory must hold a `.git` directory and not sit under
+  `.sandbox/worktrees/`), not a git call. It only catches accidental use; the
+  control is that the user runs the primary's copy (ADR 0003).
 
 ## Consequences
 
@@ -103,9 +110,10 @@ container had unrestricted outbound access and the host's full-scope
 - Gemini is not allowed (add `generativelanguage.googleapis.com` if needed).
 - macOS with one rootful `podman machine` only.
 - The host and the Podman VM administrator remain trusted.
-- Agents mount the primary checkout's git common directory read-write, so they
-  can plant hooks or `.git/config` commands that run on the host and could
-  rewrite the policy or the helper. Tracked in #346.
+- Resolved by ADR 0003 (#346): agents work in a standalone clone and the
+  primary's `.git` is not mounted, so they cannot reach the primary's hooks,
+  config, the policy or the helper through it. What remains is the clone's own
+  agent-writable config, which the host must not run git against (ADR 0003).
 
 ## Verification
 

@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Stub for bundle: the host must never run it inside an agent clone. Logs
+# "bundle<TAB>cwd<TAB>arguments" to STUB_TOOL_LOG and succeeds.
+[[ -z "${STUB_TOOL_LOG:-}" ]] || printf 'bundle\t%s\t%s\n' "$(pwd -P)" "$*" >> "$STUB_TOOL_LOG"
+exit 0

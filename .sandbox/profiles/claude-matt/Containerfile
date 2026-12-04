@@ -30,6 +30,10 @@ RUN apt-get update \
   && gh --version \
   && npm install --global "pnpm@${PNPM_VERSION}"
 
+# Boxes run without SETUID/SETGID (ADR 0003), so apt cannot drop to its _apt
+# user: an agent's `apt-get update` fails with "setgroups 0 failed".
+RUN printf 'APT::Sandbox::User "root";\n' > /etc/apt/apt.conf.d/99-sandbox-no-apt-user
+
 RUN npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
 RUN gem install rubydex --version "${RUBYDEX_VERSION}" --no-document

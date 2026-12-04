@@ -88,7 +88,7 @@ access. It is passed to agents as `GH_TOKEN`. After rotating it, run
 ## Extending the allowlist
 
 Edit `.sandbox/gateway/policy.json` in the **primary checkout** (the helper
-snapshots that copy; a worktree copy has no effect). A host is either a bare
+snapshots that copy; a clone's copy has no effect). A host is either a bare
 string (all methods, all paths) or an object with endpoint rules:
 
 ```json
@@ -176,7 +176,7 @@ All messages are prefixed `Sandbox network error:`.
 | `… exists but is not managed by sandbox-network` | A container or network with the gateway's name is not ours; remove or rename it. |
 | `… is internal` / `has DNS enabled` / `needs the option metric=200` | `podman network rm pipelines-sandbox-net`; it is recreated on the next attach. |
 | `Gateway … did not become ready` | `podman logs pipelines-sandbox-gateway` (the entrypoint exits if nono or the relay dies). |
-| `Run sandbox-network from the primary checkout` | Run the helpers from the main checkout, not a worktree. |
+| `Run sandbox-network from the primary checkout` | Run the helpers from the main checkout, not a clone. |
 
 After a VM reboot, agents are not restarted: run `attach-worktree` again. It
 reconciles the gateway and firewall before the agent starts.
