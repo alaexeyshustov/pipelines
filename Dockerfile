@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Gemfile.lock only carries x86_64-linux native gems (sqlite-vec, tailwindcss-ruby),
 # so build with: docker build --platform linux/amd64 .
-ARG RUBY_VERSION=4.0.9
+ARG RUBY_VERSION=4.0.10
 ARG NODE_VERSION=24.22.2
 
 # ── node ──────────────────────────────────────────────────────────────────────
