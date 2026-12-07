@@ -86,7 +86,7 @@ group :test do
   gem "vcr"
   gem "webmock"
   gem "capybara", "~> 3.40"
-  gem "cuprite", "~> 0.17"
+  gem "cuprite", "~> 0.21"
 end
 
 gem "view_primitives", "= 0.2.4"
