@@ -1,6 +1,11 @@
 allowBuilds:
   esbuild: true
 
+overrides:
+  # Prevent transitive downgrades into GHSA-3924-r96c-gp9w (minimatch >=11.0.6 <=11.0.9),
+  # e.g. by Dependabot's 7-day cooldown when regenerating pnpm-lock.yaml.
+  minimatch: "^11.0.10"
+
 auditConfig:
   ignoreGhsas:
     # picomatch <=4.0.7 ReDoS via single-branch repeated extglobs. No patched
