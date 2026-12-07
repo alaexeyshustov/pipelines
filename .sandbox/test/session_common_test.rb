@@ -48,6 +48,28 @@ class SessionCommonTest < Minitest::Test
     assert_equal "alt_screen_off=1 disable_mouse=\n", stdout
   end
 
+  # attach-worktree forwards the host's TERM; the image only knows the common
+  # entries, and an unknown one (xterm-ghostty, xterm-kitty) breaks ncurses tools.
+  def test_exec_claude_falls_back_to_xterm_256color_for_a_terminal_the_box_does_not_know
+    write_stub("infocmp", "exit 1\n")
+    write_stub("claude", "printf 'term=%s\\n' \"$TERM\"\n")
+
+    stdout, stderr, status = run_bash(%(export TERM=xterm-ghostty PATH="#{@workspace}:$PATH"; exec_claude))
+
+    assert status.success?, stderr
+    assert_equal "term=xterm-256color\n", stdout
+  end
+
+  def test_exec_claude_keeps_a_terminal_the_box_knows
+    write_stub("infocmp", "[[ \"$1\" == tmux-256color ]]\n")
+    write_stub("claude", "printf 'term=%s\\n' \"$TERM\"\n")
+
+    stdout, stderr, status = run_bash(%(export TERM=tmux-256color PATH="#{@workspace}:$PATH"; exec_claude))
+
+    assert status.success?, stderr
+    assert_equal "term=tmux-256color\n", stdout
+  end
+
   def test_configure_github_https_routes_ssh_remotes_through_gh
     write_stub("gh", "printf '%s\\n' \"$*\" >> \"$HOME/gh-calls\"\n")
 

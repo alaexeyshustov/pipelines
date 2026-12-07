@@ -20,9 +20,9 @@ gem install dry-cli sqlite3            # once per host Ruby
 claude setup-token                     # once per host; save to ~/.claude-container/oauth-token
 # once per host: egress CA and fine-grained GitHub PAT in ~/.config/pipelines-sandbox
 # (commands in .sandbox/docs/sandbox-network.md)
-.sandbox/bin/init-worktree 42          # clone + branch for GitHub issue #42, opens Zed
-.sandbox/bin/attach-worktree 42        # claude-matt (default)
-.sandbox/bin/attach-worktree 42 claude-omcc
+.sandbox/bin/init-worktree 42          # clone + branch for GitHub issue #42, then attaches
+.sandbox/bin/init-worktree --zed 42    # same, but opens Zed instead of attaching
+.sandbox/bin/attach-worktree 42        # claude-matt (default); inside Herdr it is detected as claude
 .sandbox/bin/recreate-worktree 42 --dry-run
 .sandbox/bin/db_helper cleanup_finished   # removes sandboxes whose issues are closed
 for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test file
@@ -42,8 +42,8 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
   `worktrees` and `sandbox_containers` tables carried over unchanged.
   `cleanup_finished` refreshes each active issue's state with `gh` and
   finishes containers whose issue is `CLOSED`.
-- **Claude-only profiles**: `claude-matt` (Matt Pocock skills, default) and
-  `claude-omcc` (oh-my-claudecode). The Codex profiles, Linear lookup,
+- **Claude-only profiles**: `claude-matt` (Matt Pocock skills, default).
+  `claude-omcc` (oh-my-claudecode) was removed later. The Codex profiles, Linear lookup,
   Datadog/pup, Postgres/Redis/Elasticsearch wiring, OMX hook and Codex memory
   sync are dropped. The app uses SQLite in `storage/`, so no host database
   services are needed.

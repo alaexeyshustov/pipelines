@@ -221,13 +221,13 @@ RSpec.describe Emails::Adapters::GmailAdapter do
               record: :none, match_requests_on: %i[method path] } do
       status = described_class.test_connection
 
-      expect(status).to match(/Gmail connection successful/)
+      expect(status).to include('Gmail connection successful')
     end
 
     it 'returns an error message when the connection fails' do
       allow(described_class).to receive(:from_env).and_raise(StandardError, 'auth failed')
 
-      expect(described_class.test_connection).to match(/Gmail connection failed/)
+      expect(described_class.test_connection).to include('Gmail connection failed')
     end
   end
 end

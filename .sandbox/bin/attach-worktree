@@ -291,6 +291,21 @@ with_op_secrets() (
   "$@"
 )
 
+# Inside a Herdr pane the pane's foreground process is podman, which hides the
+# agent from Herdr's process detection. HERDR_AGENT on the host-side command
+# names the agent, so Herdr reads its screen with that agent's rules (Herdr
+# docs, "VMs and sandbox wrappers"). Podman does not forward it into the box.
+if [[ "${HERDR_ENV:-}" == 1 && -n "${SANDBOX_HERDR_AGENT:-}" ]]; then
+  export HERDR_AGENT="$SANDBOX_HERDR_AGENT"
+fi
+
+# podman --tty sets TERM=xterm and no COLORTERM, which drops the agent's TUI to
+# 16 colours. The box gets the terminal it is launched from (bash itself
+# reports an unset TERM as dumb, which is worse than podman's default).
+terminal_env=()
+[[ "${TERM:-dumb}" == dumb ]] || terminal_env+=(--env "TERM=$TERM")
+[[ -z "${COLORTERM:-}" ]] || terminal_env+=(--env "COLORTERM=$COLORTERM")
+
 container_status_code=0
 
 printf 'Forwarding http://127.0.0.1:%s to the sandbox port 3000\n' "$host_port"
@@ -321,6 +336,7 @@ case "$container_status" in
       --env "SANDBOX_WORKTREE_NAME=$worktree_name" \
       --env "SANDBOX_HOST_PORT=$host_port" \
       --env 'BINDING=0.0.0.0' \
+      "${terminal_env[@]+"${terminal_env[@]}"}" \
       --publish "127.0.0.1:$host_port:3000" \
       "${op_secret_env[@]+"${op_secret_env[@]}"}" \
       --mount "type=bind,src=$repo_root,dst=$repo_root" \

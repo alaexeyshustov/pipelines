@@ -33,7 +33,7 @@ RSpec.describe Records::UpdateRowsTool do
       result = tool.execute(table: 'interviews', id: interview.id.to_s, data: '{"job_title":"Designer"}')
 
       expect(result[:status]).to eq('update_failed')
-      expect(result[:error]).to match(/Job title has already been taken/)
+      expect(result[:error]).to include('Job title has already been taken')
       expect(interview.reload.job_title).to eq('Developer')
     end
 
@@ -53,6 +53,6 @@ RSpec.describe Records::UpdateRowsTool do
   it 'returns an error for an unknown table' do
     result = tool.execute(table: 'unknown', id: '1', data: '{}')
     expect(result[:status]).to eq('update_failed')
-    expect(result[:error]).to match(/Unknown table/)
+    expect(result[:error]).to include('Unknown table')
   end
 end

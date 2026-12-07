@@ -87,6 +87,8 @@ group :test do
   gem "webmock"
   gem "capybara", "~> 3.40"
   gem "cuprite", "~> 0.21"
+  # Capybara.server (spec/support/capybara.rb); ferrum 0.21 no longer pulls it in.
+  gem "webrick"
 end
 
 gem "view_primitives", "= 0.2.4"
