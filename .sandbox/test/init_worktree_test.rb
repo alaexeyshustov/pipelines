@@ -189,20 +189,16 @@ class InitWorktreeTest < Minitest::Test
   end
 
   def test_reuse_runs_nothing_in_the_clone_and_writes_nothing_into_it
-    clone = create_clone("42", "STUB_GH_ISSUES" => ISSUES)
-    escape = File.join(@root, "escape")
-    FileUtils.mkdir_p(escape)
-    FileUtils.rm_rf(File.join(clone, "storage"))
-    File.symlink(escape, File.join(clone, "storage")) # where install_sandbox_files writes the dev database
-    before = tree_checksums(clone)
-    File.write(@tool_log, "")
+    assert_reuse_leaves_the_clone_alone
+  end
 
-    _, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+  # With --zed the Zed setup and window are still only for a fresh clone, and
+  # starting the agent stays with the user.
+  def test_reuse_with_zed_runs_nothing_in_the_clone_and_writes_nothing_into_it
+    assert_reuse_leaves_the_clone_alone("--zed")
 
-    assert status.success?, "init-worktree failed on reuse: #{stderr}"
-    assert_empty tool_calls_in(clone), "git, mise, bundle or zed ran in or against the clone"
-    assert_empty Dir.children(escape), "a planted symlink was followed on the host"
-    assert_equal before, tree_checksums(clone), "reuse wrote into the clone"
+    assert_empty tool_calls.select { |tool, _, _| %w[zed mise].include?(tool) }, "zed or mise ran on reuse"
+    assert_empty attach_calls, "--zed must leave starting the agent to the user"
   end
 
   def test_with_zed_opens_zed_and_prints_attach_from_the_primary
@@ -418,12 +414,30 @@ class InitWorktreeTest < Minitest::Test
     FileUtils.mkdir_p(path)
     File.write(File.join(path, "planted"), "x")
 
-    stdout, _, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+    [ [], [ "--zed" ] ].each do |options|
+      stdout, _, status = run_init_worktree(*options, "42", "STUB_GH_ISSUES" => ISSUES)
 
-    refute status.success?, "init-worktree must not adopt an unregistered path"
-    assert_equal %w[planted], Dir.children(path)
-    refute_path_exists File.join(path, ".git")
-    assert_empty tool_calls.select { |tool, _, arguments| tool == "zed" && arguments.include?(path) }, stdout
+      refute status.success?, "init-worktree #{options.join} must not adopt an unregistered path"
+      assert_equal %w[planted], Dir.children(path)
+      refute_path_exists File.join(path, ".git")
+      assert_empty tool_calls.select { |tool, _, arguments| tool == "zed" && arguments.include?(path) }, stdout
+      assert_empty attach_calls, "a refused path must not be attached"
+    end
+  end
+
+  def test_without_zed_zed_need_not_be_installed
+    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES, "PATH" => path_without_zed)
+
+    assert status.success?, "init-worktree needed zed without --zed: #{stderr}"
+    assert_equal [ [ "attach-worktree", @repo, "GH-42" ] ], attach_calls, stdout
+  end
+
+  def test_with_zed_zed_must_be_installed
+    _, stderr, status = run_init_worktree("--zed", "42", "STUB_GH_ISSUES" => ISSUES, "PATH" => path_without_zed)
+
+    refute status.success?
+    assert_includes stderr, "Required command not found: zed"
+    assert_empty tool_calls
   end
 
   def test_an_existing_path_registered_for_another_clone_is_refused
@@ -507,6 +521,34 @@ class InitWorktreeTest < Minitest::Test
       *arguments,
       chdir: chdir
     )
+  end
+
+  # Reuses a clone whose storage/ the agent replaced with a symlink out of it:
+  # nothing may run in the clone, follow the symlink, or change the clone.
+  def assert_reuse_leaves_the_clone_alone(*options)
+    clone = create_clone("42", "STUB_GH_ISSUES" => ISSUES)
+    escape = File.join(@root, "escape")
+    FileUtils.mkdir_p(escape)
+    FileUtils.rm_rf(File.join(clone, "storage"))
+    File.symlink(escape, File.join(clone, "storage")) # where install_sandbox_files writes the dev database
+    before = tree_checksums(clone)
+    File.write(@tool_log, "")
+
+    _, stderr, status = run_init_worktree(*options, "42", "STUB_GH_ISSUES" => ISSUES)
+
+    assert status.success?, "init-worktree failed on reuse: #{stderr}"
+    assert_empty tool_calls_in(clone), "git, mise, bundle or zed ran in or against the clone"
+    assert_empty Dir.children(escape), "a planted symlink was followed on the host"
+    assert_equal before, tree_checksums(clone), "reuse wrote into the clone"
+  end
+
+  # The stubs and the system PATH, minus every zed.
+  def path_without_zed
+    stubs = File.join(@root, "stubs-without-zed")
+    FileUtils.mkdir_p(stubs)
+    Dir.children(STUB_BIN).reject { _1 == "zed" }.each { File.symlink(File.join(STUB_BIN, _1), File.join(stubs, _1)) }
+    system_dirs = ENV.fetch("PATH").split(File::PATH_SEPARATOR).reject { File.exist?(File.join(_1, "zed")) }
+    [ stubs, *system_dirs ].join(File::PATH_SEPARATOR)
   end
 
   # Two empty directories outside the clone, for symlinks to aim at.

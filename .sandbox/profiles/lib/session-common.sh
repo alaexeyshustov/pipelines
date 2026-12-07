@@ -204,6 +204,13 @@ exec_claude() {
   # Up/Down keys, which page through prompt history.
   export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 
+  # attach-worktree forwards the host's TERM, but the image carries only the
+  # common terminfo entries; for one it lacks (xterm-ghostty, xterm-kitty),
+  # ncurses tools in the session fail with "unknown terminal type".
+  if [[ -n "${TERM:-}" ]] && ! infocmp "$TERM" >/dev/null 2>&1; then
+    export TERM=xterm-256color
+  fi
+
   if [[ "$ticket" =~ ^GH-([0-9]+)$ ]]; then
     exec claude --dangerously-skip-permissions \
       "Make an overview of GitHub issue #${BASH_REMATCH[1]} (use \`gh issue view ${BASH_REMATCH[1]} --comments\`)."
