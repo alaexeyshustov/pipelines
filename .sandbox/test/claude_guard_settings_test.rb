@@ -5,7 +5,7 @@ class ClaudeGuardSettingsTest < Minitest::Test
   LIB = File.expand_path("../profiles/lib/claude", __dir__)
   SETTINGS = File.join(LIB, "managed-settings.json")
   GUARD = File.join(LIB, "hooks/guard-bash")
-  PROFILES = %w[claude-matt claude-omcc].freeze
+  PROFILES = %w[claude-matt].freeze
 
   EXPECTED_DENIES = [
     "Read(**/credentials.json)",

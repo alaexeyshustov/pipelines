@@ -180,7 +180,7 @@ class InitWorktreeTest < Minitest::Test
   end
 
   def test_zed_exclude_is_written_to_the_clone_not_the_primary
-    clone = create_clone
+    clone = create_clone("--zed")
 
     exclude = File.join(clone, ".git/info/exclude")
     assert File.file?(exclude), "the clone has its own .git/info/exclude"
@@ -205,12 +205,65 @@ class InitWorktreeTest < Minitest::Test
     assert_equal before, tree_checksums(clone), "reuse wrote into the clone"
   end
 
-  def test_prints_attach_from_the_primary
+  def test_with_zed_opens_zed_and_prints_attach_from_the_primary
+    stdout, stderr, status = run_init_worktree("--zed", "42", "STUB_GH_ISSUES" => ISSUES)
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    clone = worktree_path(stdout)
+    assert_includes tool_calls, [ "zed", @repo, "-n #{clone}" ]
+    assert_includes stdout, "cd #{@repo} && #{@repo}/.sandbox/bin/attach-worktree GH-42"
+    refute_includes stdout, "cd #{clone} &&"
+    assert_empty attach_calls, "--zed must leave starting the agent to the user"
+  end
+
+  def test_zed_option_is_accepted_after_the_issue
+    stdout, stderr, status = run_init_worktree("42", "--zed", "STUB_GH_ISSUES" => ISSUES)
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    assert_includes tool_calls, [ "zed", @repo, "-n #{worktree_path(stdout)}" ]
+    assert_empty attach_calls
+  end
+
+  def test_without_zed_attaches_from_the_primary_and_leaves_zed_alone
     stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
 
     assert status.success?, "init-worktree failed: #{stderr}"
-    assert_includes stdout, "cd #{@repo} && #{@repo}/.sandbox/bin/attach-worktree GH-42"
-    refute_includes stdout, "cd #{worktree_path(stdout)} &&"
+    clone = worktree_path(stdout)
+    assert_equal [ [ "attach-worktree", @repo, "GH-42" ] ], attach_calls
+    assert_empty tool_calls.select { |tool, _, _| %w[zed mise].include?(tool) }, "zed or mise ran without --zed"
+    refute_path_exists File.join(clone, ".zed")
+    assert_equal "sqlite", File.read(File.join(clone, "storage/development.sqlite3")), "the dev database is still installed"
+  end
+
+  def test_without_zed_a_scratch_clone_is_attached_by_its_name
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    assert_equal [ [ "attach-worktree", @repo, File.basename(worktree_path(stdout)) ] ], attach_calls
+  end
+
+  def test_without_zed_an_existing_clone_is_attached
+    create_clone("42", "STUB_GH_ISSUES" => ISSUES)
+    File.write(@tool_log, "")
+
+    _, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+
+    assert status.success?, "init-worktree failed on reuse: #{stderr}"
+    assert_equal [ [ "attach-worktree", @repo, "GH-42" ] ], attach_calls
+  end
+
+  def test_the_attach_exit_status_is_init_worktrees
+    _, _, status = run_init_worktree("STUB_ATTACH_STATUS" => "7")
+
+    assert_equal 7, status.exitstatus
+  end
+
+  def test_an_unknown_option_is_refused_before_anything_runs
+    _, stderr, status = run_init_worktree("--zedd", "42", "STUB_GH_ISSUES" => ISSUES)
+
+    assert_equal 2, status.exitstatus
+    assert_match(/Usage/, stderr)
+    assert_empty tool_calls
   end
 
   def test_primary_is_resolved_from_the_script_not_the_working_directory
@@ -251,7 +304,7 @@ class InitWorktreeTest < Minitest::Test
     zed_target, storage_target = outside_targets
     publish_branch(BRANCH, ".zed" => { link: zed_target }, "storage" => { link: storage_target })
 
-    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+    stdout, stderr, status = run_init_worktree("--zed", "42", "STUB_GH_ISSUES" => ISSUES)
 
     assert status.success?, "a refused write is skipped with a warning, not a failure: #{stderr}"
     assert_nothing_written_outside(zed_target, storage_target)
@@ -265,7 +318,7 @@ class InitWorktreeTest < Minitest::Test
     git(@repo, "fetch", "-q", "origin", "#{BRANCH}:#{BRANCH}")
     git(@origin, "branch", "-q", "-D", BRANCH)
 
-    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+    stdout, stderr, status = run_init_worktree("--zed", "42", "STUB_GH_ISSUES" => ISSUES)
 
     assert status.success?, "a refused write is skipped with a warning, not a failure: #{stderr}"
     assert_nothing_written_outside(zed_target, storage_target)
@@ -289,7 +342,7 @@ class InitWorktreeTest < Minitest::Test
   def test_a_file_named_zed_in_the_branch_is_skipped_with_a_warning
     publish_branch(BRANCH, ".zed" => "not a directory\n")
 
-    stdout, stderr, status = run_init_worktree("42", "STUB_GH_ISSUES" => ISSUES)
+    stdout, stderr, status = run_init_worktree("--zed", "42", "STUB_GH_ISSUES" => ISSUES)
 
     assert status.success?, "init-worktree aborted halfway: #{stderr}"
     clone = worktree_path(stdout)
@@ -327,7 +380,7 @@ class InitWorktreeTest < Minitest::Test
   # The Ruby check reads the clone's mise config if it runs there; it has to
   # run against the primary.
   def test_mise_never_runs_in_a_fresh_clone
-    clone = create_clone
+    clone = create_clone("--zed")
 
     mise_calls = tool_calls.select { |tool, _, _| tool == "mise" }
     refute_empty mise_calls, "the fixture should exercise configure_worktree_ruby"
@@ -419,6 +472,7 @@ class InitWorktreeTest < Minitest::Test
     %w[init-worktree db_helper db_helper.rb].each do |file|
       FileUtils.cp(File.join(SANDBOX, "bin", file), File.join(@repo, ".sandbox/bin", file))
     end
+    FileUtils.cp(File.join(STUB_BIN, "attach-worktree"), File.join(@repo, ".sandbox/bin/attach-worktree"))
     File.write(File.join(@repo, "README.md"), "repo\n")
     git(@repo, "add", "-A")
     git(@repo, "commit", "-m", "init")
@@ -563,6 +617,11 @@ class InitWorktreeTest < Minitest::Test
       end
       [ entry, [ File.ftype(path), digest ] ]
     end
+  end
+
+  # [tool, cwd, arguments] for each attach-worktree run.
+  def attach_calls
+    tool_calls.select { |tool, _, _| tool == "attach-worktree" }
   end
 
   # [tool, cwd, arguments] calls the shims logged.

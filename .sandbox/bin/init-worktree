@@ -4,16 +4,18 @@ set -euo pipefail
 
 usage() {
   cat <<'USAGE'
-Usage: .sandbox/bin/init-worktree <github-issue>   (42, #42, GH-42, or an issue URL)
-       .sandbox/bin/init-worktree
+Usage: .sandbox/bin/init-worktree [--zed] <github-issue>   (42, #42, GH-42, or an issue URL)
+       .sandbox/bin/init-worktree [--zed]
 
 Creates a sandbox clone: a standalone clone of the primary checkout's GitHub
-remote with its own .git, under .sandbox/worktrees/. A new clone opens in a new
-Zed window; an existing one is only reported, and nothing is written into it.
-Its branch reaches your checkout only through GitHub (git fetch, gh pr checkout).
+remote with its own .git, under .sandbox/worktrees/. An existing clone is only
+reused, and nothing is written into it. Its branch reaches your checkout only
+through GitHub (git fetch, gh pr checkout).
 
-Start an agent from a terminal OUTSIDE the clone's Zed window, in the primary
-checkout, using:
+By default the agent then starts in this terminal (attach-worktree, default
+profile). With --zed a new clone opens in a new Zed window instead, and you
+start the agent yourself from a terminal OUTSIDE that window, in the primary
+checkout:
   .sandbox/bin/attach-worktree [issue] [profile]
 Available profiles live as directories under .sandbox/profiles/ (default: claude-matt).
 Never run git in a clone on this machine: its config and hooks belong to the agent.
@@ -25,13 +27,25 @@ fail() {
   exit 1
 }
 
-[[ $# -le 1 ]] || { usage >&2; exit 2; }
+open_zed=false
+positional=()
+for arg in "$@"; do
+  case "$arg" in
+    --zed) open_zed=true ;;
+    -h|--help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) positional+=("$arg") ;;
+  esac
+done
+[[ ${#positional[@]} -le 1 ]] || { usage >&2; exit 2; }
 
-for command in git ruby zed; do
+required_commands=(git ruby)
+[[ "$open_zed" == false ]] || required_commands+=(zed)
+for command in "${required_commands[@]}"; do
   command -v "$command" >/dev/null || fail "Required command not found: $command"
 done
 
-ticket="${1:-}"
+ticket="${positional[0]:-}"
 scratch_worktree=false
 
 if [[ -z "$ticket" ]]; then
@@ -252,11 +266,13 @@ else
   # Registration is part of making the clone: a failure above removes it.
   clone_in_progress=false
   install_sandbox_files
-  configure_worktree_ruby
-  if [[ "$zed_setup_refused" == true ]]; then
-    printf 'Warning: Zed was not opened on the clone because its .zed setup was refused; open it manually with `zed -n %q` only if you accept the risk.\n' "$worktree_path" >&2
-  else
-    zed -n "$worktree_path"
+  if [[ "$open_zed" == true ]]; then
+    configure_worktree_ruby
+    if [[ "$zed_setup_refused" == true ]]; then
+      printf 'Warning: Zed was not opened on the clone because its .zed setup was refused; open it manually with `zed -n %q` only if you accept the risk.\n' "$worktree_path" >&2
+    else
+      zed -n "$worktree_path"
+    fi
   fi
 fi
 
@@ -265,4 +281,12 @@ if [[ "$scratch_worktree" == true ]]; then
 else
   printf 'Sandbox worktree ready for %s: %s\n' "$ticket" "$worktree_path"
 fi
-printf '\nIn a terminal outside the clone'"'"'s Zed window, run:\n  cd %q && %q %q\n' "$repo_root" "$repo_root/.sandbox/bin/attach-worktree" "$container_identifier"
+attach_worktree="$repo_root/.sandbox/bin/attach-worktree"
+if [[ "$open_zed" == true ]]; then
+  printf '\nIn a terminal outside the clone'"'"'s Zed window, run:\n  cd %q && %q %q\n' "$repo_root" "$attach_worktree" "$container_identifier"
+else
+  # From the primary, as attach-worktree requires; the clone is done, so the
+  # EXIT trap has nothing left to clean up.
+  trap - EXIT
+  exec "$attach_worktree" "$container_identifier"
+fi
