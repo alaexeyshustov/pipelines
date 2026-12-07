@@ -255,10 +255,10 @@ RSpec.describe Orchestration::Executors::EmailsList do
       allow(Email::InboxSync).to receive(:call).and_raise(RuntimeError, "boom")
 
       expect { execute }.to raise_error(StandardError) do |error|
-        expect(error.message).to match(/boom/)
+        expect(error.message).to include('boom')
         json = JSON.parse(error.message[/Output: (.*)\z/m, 1])
         expect(json["providers"].keys).to eq(%w[gmail yahoo])
-        expect(json["providers"]["gmail"]["error"]).to match(/boom/)
+        expect(json["providers"]["gmail"]["error"]).to include('boom')
       end
     end
 
