@@ -6,14 +6,19 @@ Containerfiles (`/etc/claude-code/managed-settings.json`,
 the agent-writable config volume (`/root/.claude`) and merge with rtk's user
 settings, so `--dangerously-skip-permissions` does not switch them off.
 
+- Attribution: `attribution.commit` and `attribution.pr` are set to `""` so
+  Claude Code omits `Co-Authored-By` and `Generated with Claude Code` trailers.
 - Read denies: `credentials.json`, `*token.yaml`, `config/*.key`. `.env*` and
   `storage/**` are readable: worktrees get no `.env*` and keys come from the
   1Password Environment.
 - `guard-bash` blocks (exit 2): `git push --force`/`-f`, `git reset --hard`,
   `git clean -f` (not with `-n`), `git branch -D` / `--delete --force`,
   `git checkout -f`, `git checkout .` / `HEAD .`, `git restore .` / `:/`
-  (not `--staged` alone). Any `-...` git option before the subcommand is skipped,
-  and the command word is matched by basename (`/usr/bin/git`).
+  (not `--staged` alone), and `git commit` / `gh pr create|edit` whose message,
+  body, or heredoc contains a `Co-Authored-By: ... Claude` or
+  `Generated with Claude Code` line. Any `-...` git option before the
+  subcommand is skipped, and the command word is matched by basename
+  (`/usr/bin/git`).
 - It asks for confirmation on every other `git push` (including
   `--force-with-lease` and `+refspec`) and on every `gh` command that is not a
   known read. Allowlist: `issue|pr view|list|diff|status|checks`, `search`,
