@@ -394,14 +394,14 @@ RSpec.describe Emails::Adapters::YahooAdapter do
     it 'returns a success message when the connection works' do
       status = described_class.test_connection(username: 'test@yahoo.com', password: 'secret')
 
-      expect(status).to match(/Yahoo Mail connection successful/)
+      expect(status).to include('Yahoo Mail connection successful')
     end
 
     it 'returns an error message when the connection fails' do
       allow(imap).to receive(:login).and_raise(StandardError, 'auth failed')
 
       expect(described_class.test_connection(username: 'test@yahoo.com', password: 'secret'))
-        .to match(/Yahoo Mail connection failed/)
+        .to include('Yahoo Mail connection failed')
     end
   end
 

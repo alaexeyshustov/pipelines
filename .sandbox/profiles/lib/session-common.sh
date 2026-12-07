@@ -113,6 +113,19 @@ install_rbs_collection() {
   bundle exec rbs collection install --frozen
 }
 
+# Ensure Husky hooks (prepare-commit-msg, commit-msg, pre-commit) stay wired to
+# this clone's relative .husky/_ directory even when node_modules is cached and
+# `pnpm install` does not re-run `prepare: husky`.
+configure_git_hooks() {
+  [[ -d .husky ]] || return 0
+  if [[ -x node_modules/.bin/husky ]]; then
+    node_modules/.bin/husky >/dev/null
+  fi
+  if [[ -d .husky/_ ]]; then
+    git config --local core.hooksPath .husky/_
+  fi
+}
+
 install_workspace_dependencies() {
   cd -P "$SANDBOX_WORKSPACE"
   # An agent-run `pnpm add` uses the per-box store too, not the image default.
@@ -122,6 +135,7 @@ install_workspace_dependencies() {
   pnpm_config_store_dir="$npm_config_store_dir"
   install_bundle_dependencies
   install_pnpm_dependencies
+  configure_git_hooks
   install_rbs_collection
 }
 
@@ -189,6 +203,13 @@ exec_claude() {
   # blocks selection, and without it the terminal turns the scroll wheel into
   # Up/Down keys, which page through prompt history.
   export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
+
+  # attach-worktree forwards the host's TERM, but the image carries only the
+  # common terminfo entries; for one it lacks (xterm-ghostty, xterm-kitty),
+  # ncurses tools in the session fail with "unknown terminal type".
+  if [[ -n "${TERM:-}" ]] && ! infocmp "$TERM" >/dev/null 2>&1; then
+    export TERM=xterm-256color
+  fi
 
   if [[ "$ticket" =~ ^GH-([0-9]+)$ ]]; then
     exec claude --dangerously-skip-permissions \

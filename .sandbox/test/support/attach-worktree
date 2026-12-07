@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Stub for .sandbox/bin/attach-worktree, copied into a test's primary checkout:
+# records the call instead of starting a container. STUB_TOOL_LOG=<file> gets
+# "attach-worktree<TAB>cwd<TAB>arguments"; STUB_ATTACH_STATUS sets the exit status.
+[[ -z "${STUB_TOOL_LOG:-}" ]] || printf 'attach-worktree\t%s\t%s\n' "$(pwd -P)" "$*" >> "$STUB_TOOL_LOG"
+exit "${STUB_ATTACH_STATUS:-0}"

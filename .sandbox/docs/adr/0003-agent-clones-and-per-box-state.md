@@ -81,14 +81,16 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   git call, that the script's root has a `.git` directory and is not under
   `.sandbox/worktrees/`. This only catches accidental use: an agent can delete
   the check from its clone's copy. The control is that the user runs the
-  primary's copy, which the printed attach line enforces
+  primary's copy: by default `init-worktree` execs the primary's
+  `attach-worktree` itself; with `--zed` it prints the attach line
   (`cd <primary> && .sandbox/bin/attach-worktree <id>`, from a terminal outside
   the clone's Zed window).
 - **Host files only on a fresh clone, and a fresh clone is not trusted when
   its branch already exists.** `install_sandbox_files`,
   `configure_worktree_ruby` and `zed -n <clone>` run only when the clone is
-  new. On reuse `init-worktree` writes and opens nothing; it prints the clone
-  path and the attach line. But when the branch already exists (on GitHub, or
+  new, and the last two only with `--zed`. On reuse `init-worktree` writes and
+  opens nothing; it prints the clone path and attaches (with `--zed`, prints
+  the attach line). But when the branch already exists (on GitHub, or
   a legacy local one seeded from the primary) the fresh clone's checked-out
   files are agent-authored and may contain symlinks. Before each write the
   script checks that no existing component of the destination, from the clone
@@ -146,6 +148,10 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   succeed but change only the clone.
 
 ## Accepted risks and limitations
+
+Amendment (PR #383): Zed is opt-in. Without `--zed`, `init-worktree` opens no
+Zed window and writes no `.zed/`, so Findings 1 and 2 below apply only to
+`init-worktree --zed`.
 
 - **Finding 1 is narrowed, not closed.** `init-worktree` opens `zed -n <clone>`
   and the window stays open for the session. Zed's git integration (status

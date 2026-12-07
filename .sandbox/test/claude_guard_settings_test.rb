@@ -5,7 +5,7 @@ class ClaudeGuardSettingsTest < Minitest::Test
   LIB = File.expand_path("../profiles/lib/claude", __dir__)
   SETTINGS = File.join(LIB, "managed-settings.json")
   GUARD = File.join(LIB, "hooks/guard-bash")
-  PROFILES = %w[claude-matt claude-omcc].freeze
+  PROFILES = %w[claude-matt].freeze
 
   EXPECTED_DENIES = [
     "Read(**/credentials.json)",
@@ -44,6 +44,10 @@ class ClaudeGuardSettingsTest < Minitest::Test
 
   def test_denies_exactly_the_secret_reads
     assert_equal EXPECTED_DENIES.sort, settings.dig("permissions", "deny").sort
+  end
+
+  def test_disables_commit_and_pr_attribution
+    assert_equal({ "commit" => "", "pr" => "" }, settings["attribution"])
   end
 
   def test_bash_pre_tool_use_hook_runs_the_guard

@@ -561,7 +561,7 @@ class SandboxNetworkUnitTest < Minitest::Test
 
   # Without SETUID/SETGID, apt cannot drop to _apt: `apt-get update` fails with
   # "setgroups 0 failed". Each profile image keeps apt running as root instead.
-  %w[claude-matt claude-omcc].each do |profile|
+  %w[claude-matt].each do |profile|
     define_method("test_#{profile.tr("-", "_")}_image_runs_apt_without_dropping_privileges") do
       containerfile = File.read(File.join(SANDBOX_DIR, "profiles", profile, "Containerfile"))
 

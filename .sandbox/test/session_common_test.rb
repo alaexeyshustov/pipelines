@@ -48,6 +48,28 @@ class SessionCommonTest < Minitest::Test
     assert_equal "alt_screen_off=1 disable_mouse=\n", stdout
   end
 
+  # attach-worktree forwards the host's TERM; the image only knows the common
+  # entries, and an unknown one (xterm-ghostty, xterm-kitty) breaks ncurses tools.
+  def test_exec_claude_falls_back_to_xterm_256color_for_a_terminal_the_box_does_not_know
+    write_stub("infocmp", "exit 1\n")
+    write_stub("claude", "printf 'term=%s\\n' \"$TERM\"\n")
+
+    stdout, stderr, status = run_bash(%(export TERM=xterm-ghostty PATH="#{@workspace}:$PATH"; exec_claude))
+
+    assert status.success?, stderr
+    assert_equal "term=xterm-256color\n", stdout
+  end
+
+  def test_exec_claude_keeps_a_terminal_the_box_knows
+    write_stub("infocmp", "[[ \"$1\" == tmux-256color ]]\n")
+    write_stub("claude", "printf 'term=%s\\n' \"$TERM\"\n")
+
+    stdout, stderr, status = run_bash(%(export TERM=tmux-256color PATH="#{@workspace}:$PATH"; exec_claude))
+
+    assert status.success?, stderr
+    assert_equal "term=tmux-256color\n", stdout
+  end
+
   def test_configure_github_https_routes_ssh_remotes_through_gh
     write_stub("gh", "printf '%s\\n' \"$*\" >> \"$HOME/gh-calls\"\n")
 
@@ -139,6 +161,44 @@ class SessionCommonTest < Minitest::Test
     assert status.success?, stderr
     assert_equal "#{store}|#{store}\n", stdout, "both store-dir variables must be exported"
     assert_equal [ "#{store}|#{store}" ], File.readlines(File.join(@workspace, "pnpm-env"), chomp: true), "pnpm did not see both variables"
+  end
+
+  def test_configure_git_hooks_runs_husky_and_rewires_relative_hooks_path
+    FileUtils.mkdir_p(File.join(@workspace, ".husky/_"))
+    FileUtils.mkdir_p(File.join(@workspace, "node_modules/.bin"))
+    Open3.capture3("git", "init", "-q", chdir: @workspace)
+    Open3.capture3("git", "config", "--local", "core.hooksPath", "/host/only/path/.husky/_", chdir: @workspace)
+    husky_log = File.join(@workspace, "husky.log")
+    husky_bin = File.join(@workspace, "node_modules/.bin/husky")
+    File.write(husky_bin, "#!/usr/bin/env bash\necho ran >> #{husky_log}\n")
+    File.chmod(0o755, husky_bin)
+
+    _, stderr, status = run_bash("configure_git_hooks")
+
+    assert status.success?, stderr
+    assert_equal "ran\n", File.read(husky_log)
+    hooks_path, = Open3.capture2("git", "config", "--local", "--get", "core.hooksPath", chdir: @workspace)
+    assert_equal ".husky/_", hooks_path.strip
+  end
+
+  def test_install_workspace_dependencies_configures_hooks_even_with_cached_node_modules
+    FileUtils.mkdir_p(File.join(@workspace, ".husky/_"))
+    FileUtils.mkdir_p(File.join(@workspace, "node_modules"))
+    File.write(File.join(@workspace, "package.json"), "{}\n")
+    Open3.capture3("git", "init", "-q", chdir: @workspace)
+    fingerprint, = run_bash("dependency_fingerprint package.json pnpm-lock.yaml .npmrc")
+    File.write(File.join(@workspace, "node_modules/.pipelines-pnpm-lock.sha256"), fingerprint)
+
+    _, stderr, status = run_bash(<<~SH)
+      export SANDBOX_WORKSPACE="#{@workspace}"
+      install_bundle_dependencies() { :; }
+      install_rbs_collection() { :; }
+      install_workspace_dependencies
+    SH
+
+    assert status.success?, stderr
+    hooks_path, = Open3.capture2("git", "config", "--local", "--get", "core.hooksPath", chdir: @workspace)
+    assert_equal ".husky/_", hooks_path.strip
   end
 
   def test_configure_sandbox_ca_refuses_without_the_certificate

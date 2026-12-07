@@ -384,7 +384,7 @@ RSpec.describe Orchestration::PipelineRunner do
         described_class.new(pipeline_run).run
         action_run = Orchestration::ActionRun.last
         expect(action_run.status).to eq("failed")
-        expect(action_run.error).to match(/emails/)
+        expect(action_run.error).to include('emails')
       end
 
       it 'marks the pipeline_run as failed' do
@@ -592,7 +592,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
         aggregate_failures do
           expect(action_run.status).to eq("failed")
-          expect(action_run.error).to match(/Invalid model output/)
+          expect(action_run.error).to include('Invalid model output')
           expect(action_run.error_details["category"]).to eq("invalid_model_output")
           expect(action_run.error_details["raw_response_excerpt"]).to eq("I need more information.")
           expect(action_run.finished_at).not_to be_nil
@@ -671,7 +671,7 @@ RSpec.describe Orchestration::PipelineRunner do
         action_run = Orchestration::ActionRun.last
 
         expect(action_run.status).to eq("failed")
-        expect(action_run.error).to match(/must be an array/)
+        expect(action_run.error).to include('must be an array')
         expect(action_run.error_details).to include("category" => "invalid_model_output")
       end
     end
@@ -873,7 +873,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
         store_run = Orchestration::ActionRun.last
         expect(store_run.status).to eq("failed")
-        expect(store_run.error).to match(/additionalProperties/)
+        expect(store_run.error).to include('additionalProperties')
       end
     end
 
@@ -952,7 +952,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
         store_run = Orchestration::ActionRun.last
         expect(store_run.status).to eq("failed")
-        expect(store_run.error).to match(/array schema missing items/)
+        expect(store_run.error).to include('array schema missing items')
       end
     end
 
@@ -1032,7 +1032,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
         store_run = Orchestration::ActionRun.last
         expect(store_run.status).to eq("failed")
-        expect(store_run.error).to match(/schema must have a 'type' key/)
+        expect(store_run.error).to include("schema must have a 'type' key")
       end
     end
 
@@ -1099,7 +1099,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
         store_run = Orchestration::ActionRun.last
         expect(store_run.status).to eq("failed")
-        expect(store_run.error).to match(/data\.result must be an object/)
+        expect(store_run.error).to include('data.result must be an object')
       end
     end
 
