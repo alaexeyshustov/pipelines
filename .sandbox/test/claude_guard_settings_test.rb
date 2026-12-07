@@ -46,6 +46,10 @@ class ClaudeGuardSettingsTest < Minitest::Test
     assert_equal EXPECTED_DENIES.sort, settings.dig("permissions", "deny").sort
   end
 
+  def test_disables_commit_and_pr_attribution
+    assert_equal({ "commit" => "", "pr" => "" }, settings["attribution"])
+  end
+
   def test_bash_pre_tool_use_hook_runs_the_guard
     commands = bash_hooks.flat_map { |entry| entry.fetch("hooks").map { |hook| hook["command"] } }
 
