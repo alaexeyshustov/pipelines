@@ -396,6 +396,36 @@ class GuardBashTest < Minitest::Test
     assert_outcome :allow, run_payload(JSON.generate(tool_name: "Bash")), "no tool_input"
   end
 
+  ATTRIBUTION_BLOCKED = [
+    "git commit -m \"Fix bug\n\nCo-Authored-By: Claude <noreply@anthropic.com>\"",
+    "git commit -m 'Fix bug' -m 'Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>'",
+    "git commit -m \"$(cat <<'EOF'\nFix bug\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n)\"",
+    "git commit -F - <<'EOF'\nFix bug\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF",
+    "git commit -m \"Fix bug\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\"",
+    "git commit -m \"Fix bug\n\nCo-Authored-By: Assistant <noreply@anthropic.com>\"",
+    "gh pr create --title Fix --body \"Summary\n\nCo-Authored-By: Claude <noreply@anthropic.com>\"",
+    "gh pr create --title Fix --body \"$(cat <<'EOF'\nSummary\n\n🤖 Generated with [Claude Code](https://claude.com/claude-code)\nEOF\n)\"",
+    "gh pr edit 369 --body-file - <<'EOF'\nSummary\n\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF"
+  ].freeze
+
+  ATTRIBUTION_ALLOWED = [
+    "git commit -m 'Strip Co-Authored-By: Claude trailers from commits'",
+    "git commit -m \"Fix bug\n\nCo-Authored-By: Jane Doe <jane@example.com>\"",
+    "echo 'Co-Authored-By: Claude <noreply@anthropic.com>'"
+  ].freeze
+
+  ATTRIBUTION_BLOCKED.each_with_index do |command, index|
+    define_method("test_attribution_blocks_#{index}") do
+      assert_outcome :block, run_guard(command), command
+    end
+  end
+
+  ATTRIBUTION_ALLOWED.each_with_index do |command, index|
+    define_method("test_attribution_allows_#{index}") do
+      assert_outcome :allow, run_guard(command), command
+    end
+  end
+
   private
 
   def assert_outcome(outcome, result, label)
