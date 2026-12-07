@@ -141,6 +141,44 @@ class SessionCommonTest < Minitest::Test
     assert_equal [ "#{store}|#{store}" ], File.readlines(File.join(@workspace, "pnpm-env"), chomp: true), "pnpm did not see both variables"
   end
 
+  def test_configure_git_hooks_runs_husky_and_rewires_relative_hooks_path
+    FileUtils.mkdir_p(File.join(@workspace, ".husky/_"))
+    FileUtils.mkdir_p(File.join(@workspace, "node_modules/.bin"))
+    Open3.capture3("git", "init", "-q", chdir: @workspace)
+    Open3.capture3("git", "config", "--local", "core.hooksPath", "/host/only/path/.husky/_", chdir: @workspace)
+    husky_log = File.join(@workspace, "husky.log")
+    husky_bin = File.join(@workspace, "node_modules/.bin/husky")
+    File.write(husky_bin, "#!/usr/bin/env bash\necho ran >> #{husky_log}\n")
+    File.chmod(0o755, husky_bin)
+
+    _, stderr, status = run_bash("configure_git_hooks")
+
+    assert status.success?, stderr
+    assert_equal "ran\n", File.read(husky_log)
+    hooks_path, = Open3.capture2("git", "config", "--local", "--get", "core.hooksPath", chdir: @workspace)
+    assert_equal ".husky/_", hooks_path.strip
+  end
+
+  def test_install_workspace_dependencies_configures_hooks_even_with_cached_node_modules
+    FileUtils.mkdir_p(File.join(@workspace, ".husky/_"))
+    FileUtils.mkdir_p(File.join(@workspace, "node_modules"))
+    File.write(File.join(@workspace, "package.json"), "{}\n")
+    Open3.capture3("git", "init", "-q", chdir: @workspace)
+    fingerprint, = run_bash("dependency_fingerprint package.json pnpm-lock.yaml .npmrc")
+    File.write(File.join(@workspace, "node_modules/.pipelines-pnpm-lock.sha256"), fingerprint)
+
+    _, stderr, status = run_bash(<<~SH)
+      export SANDBOX_WORKSPACE="#{@workspace}"
+      install_bundle_dependencies() { :; }
+      install_rbs_collection() { :; }
+      install_workspace_dependencies
+    SH
+
+    assert status.success?, stderr
+    hooks_path, = Open3.capture2("git", "config", "--local", "--get", "core.hooksPath", chdir: @workspace)
+    assert_equal ".husky/_", hooks_path.strip
+  end
+
   def test_configure_sandbox_ca_refuses_without_the_certificate
     environment = ca_environment(cert: File.join(@workspace, "missing.crt"))
     _, stderr, status = run_bash("#{environment}\nconfigure_sandbox_ca")
