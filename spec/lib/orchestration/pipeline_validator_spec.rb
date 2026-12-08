@@ -219,10 +219,6 @@ RSpec.describe Orchestration::PipelineValidator do
                input_mapping: { "key" => "plain_string_value" })
       end
 
-      it 'does not raise' do
-        expect { validator.validate }.not_to raise_error
-      end
-
       it 'returns no errors for the malformed entry' do
         expect(validator.validate.first.errors).to be_empty
       end

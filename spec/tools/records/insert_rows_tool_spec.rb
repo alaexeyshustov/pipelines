@@ -74,4 +74,43 @@ RSpec.describe Records::InsertRowsTool do
     expect(result[:status]).to eq('insert_failed')
     expect(result[:error]).to include('Unknown table')
   end
+
+  describe '#extract_scope_columns' do
+    def scope_columns(scope_opt) = tool.send(:extract_scope_columns, scope_opt)
+
+    it 'returns an empty list when there is no scope' do
+      expect(scope_columns(nil)).to eq([])
+    end
+
+    it 'wraps a single symbol scope as a string' do
+      expect(scope_columns(:company)).to eq([ 'company' ])
+    end
+
+    it 'wraps a single string scope' do
+      expect(scope_columns('company')).to eq([ 'company' ])
+    end
+
+    it 'converts every symbol and string of an array scope to strings, in order' do
+      expect(scope_columns([ :company, 'job_title', :status ])).to eq(%w[company job_title status])
+    end
+
+    it 'drops array entries that are neither strings nor symbols' do
+      expect(scope_columns([ :company, 1, nil, [ :nested ], 'job_title' ])).to eq(%w[company job_title])
+    end
+
+    it 'accepts String subclasses in an array scope' do
+      column = stub_const('ColumnName', Class.new(String)).new('company')
+
+      expect(scope_columns([ column ])).to eq([ 'company' ])
+    end
+
+    it 'returns an empty list for an empty array' do
+      expect(scope_columns([])).to eq([])
+    end
+
+    it 'ignores scopes of other types' do
+      expect(scope_columns(1)).to eq([])
+      expect(scope_columns({ company: 1 })).to eq([])
+    end
+  end
 end

@@ -86,3 +86,27 @@ matcher:
     - Orchestration::SchemaBuildersController*
     - Orchestration::StepActionsController*
     - Orchestration::StepsController*
+    # View components: UI presentation layer, same rationale as the controllers above.
+    # Several have no spec of their own, so mutant falls back to every Orchestration
+    # spec (~1,200) per mutation, which dominated full-run time (GH #260).
+    - Interviews::StatusBadgeComponent*
+    - Orchestration::ActionRunComponent*
+    - Orchestration::AgentToolsComponent*
+    - Orchestration::InputMappingComponent*
+    - Orchestration::MappingEntryComponent*
+    - Orchestration::NewMappingEntryComponent*
+    - Orchestration::NewStepComponent*
+    - Orchestration::RunDetailCardComponent*
+    - Orchestration::RunStatusBadgeComponent*
+    - Orchestration::SchemaBuilderComponent*
+    - Orchestration::StepActionEditorComponent*
+    - Orchestration::StepComponent*
+    - Orchestration::StepRunComponent*
+    - Orchestration::StepsListComponent*
+    - Orchestration::StepsRunListComponent*
+    - Tags::TagCardComponent*
+    - Tags::TaggingsComponent*
+    # Mutations that drop the retry guard loop forever, each pass writing "IMAP connection
+    # lost" to stderr; the flood makes mutant 0.16 crash (Util.max_one SizeError in
+    # Parallel::Connection::Reader#error) and abort the whole run (GH #260).
+    - Emails::Adapters::ImapSession#with_lock

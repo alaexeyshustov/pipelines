@@ -5,6 +5,8 @@ RSpec.describe Emails::Adapters::GmailAdapter do
 
   subject(:adapter) { described_class.from_env }
 
+  let(:messages_url) { "#{GmailHelpers::GMAIL_BASE_URL}/messages" }
+
   before { setup_gmail }
   after  { teardown_gmail }
 
@@ -31,8 +33,9 @@ RSpec.describe Emails::Adapters::GmailAdapter do
         before_date:  Date.new(2026, 3, 31)
       )
 
-      expect(messages).to be_an(Array)
       expect(messages.first).to include(id: 'msg1')
+      expect(a_request(:get, messages_url).with(query: hash_including('q' => 'after:2026/01/01 before:2026/03/31')))
+        .to have_been_made.once
     end
 
     it 'filters by label_ids when label is given',
@@ -40,8 +43,8 @@ RSpec.describe Emails::Adapters::GmailAdapter do
               record: :none, match_requests_on: %i[method path] } do
       messages = adapter.list_messages(max_results: 1, label: 'INBOX')
 
-      expect(messages).to be_an(Array)
       expect(messages.first).to include(id: 'msg1')
+      expect(a_request(:get, messages_url).with(query: hash_including('labelIds' => 'INBOX'))).to have_been_made.once
     end
   end
 
@@ -66,8 +69,8 @@ RSpec.describe Emails::Adapters::GmailAdapter do
               record: :none, match_requests_on: %i[method path] } do
       messages = adapter.search_messages('from:hr@company.com', max_results: 1)
 
-      expect(messages).to be_an(Array)
       expect(messages.first).to include(id: 'msg1')
+      expect(a_request(:get, messages_url).with(query: hash_including('q' => 'from:hr@company.com'))).to have_been_made.once
     end
   end
 
@@ -228,6 +231,57 @@ RSpec.describe Emails::Adapters::GmailAdapter do
       allow(described_class).to receive(:from_env).and_raise(StandardError, 'auth failed')
 
       expect(described_class.test_connection).to include('Gmail connection failed')
+    end
+  end
+
+  describe 'delegation to the readers' do
+    let(:json) { { 'Content-Type' => 'application/json' } }
+    let(:base_url) { GmailHelpers::GMAIL_BASE_URL }
+
+    it '#attachments lists the attachment metadata of the message' do
+      payload = { filename: 'cv.pdf', mimeType: 'application/pdf', body: { attachmentId: 'att1', size: 12 } }
+      stub_request(:get, %r{#{base_url}/messages/msg1\?format=full})
+        .to_return(status: 200, headers: json, body: { id: 'msg1', payload: payload }.to_json)
+
+      expect(adapter.attachments('msg1')).to eq([ { id: 'att1', filename: 'cv.pdf', mime_type: 'application/pdf', size: 12 } ])
+    end
+
+    it '#attachment returns the decoded attachment bytes' do
+      stub_request(:get, "#{base_url}/messages/msg1/attachments/att1")
+        .to_return(status: 200, headers: json, body: { size: 5, data: Base64.urlsafe_encode64('%PDF-') }.to_json)
+
+      expect(adapter.attachment('msg1', 'att1')).to eq('%PDF-')
+    end
+
+    it '#inbox_message_ids_since returns the ids added to INBOX since the history id' do
+      body = { history: [ { id: '1', messagesAdded: [ { message: { id: 'a' } } ] } ] }
+      stub_request(:get, "#{base_url}/history").with(query: hash_including('startHistoryId' => '100'))
+        .to_return(status: 200, headers: json, body: body.to_json)
+
+      expect(adapter.inbox_message_ids_since('100')).to eq(%w[a])
+    end
+
+    it '#inbox_message_ids_after returns the ids received in the window' do
+      from = Time.utc(2026, 1, 5)
+      stub_request(:get, "#{base_url}/messages").with(query: hash_including('q' => "after:#{from.to_i} before:#{from.to_i + 60}"))
+        .to_return(status: 200, headers: json, body: { messages: [ { id: 'a' } ] }.to_json)
+
+      expect(adapter.inbox_message_ids_after(from, before: from + 60)).to eq(%w[a])
+    end
+
+    it '#fetch_message returns the full message' do
+      payload = { mimeType: 'text/plain', headers: [ { name: 'Date', value: 'Mon, 5 Jan 2026 12:30:00 +0000' } ],
+                  body: { data: Base64.urlsafe_encode64('hello') } }
+      stub_request(:get, %r{#{base_url}/messages/m1\?format=full})
+        .to_return(status: 200, headers: json, body: { id: 'm1', payload: payload }.to_json)
+
+      expect(adapter.fetch_message('m1')).to include(id: 'm1', provider: 'gmail', body: 'hello')
+    end
+
+    it '#fetch_message raises when the message does not exist' do
+      allow(adapter.instance_variable_get(:@service)).to receive(:get_user_message).and_return(nil)
+
+      expect { adapter.fetch_message('m1') }.to raise_error(RuntimeError, 'Message not found: m1')
     end
   end
 end

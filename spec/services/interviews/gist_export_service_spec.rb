@@ -124,5 +124,34 @@ RSpec.describe Interviews::GistExportService do
         expect(result.message).to eq("GitHub API error (502)")
       end
     end
+
+    context "when uploading the selected interviews" do
+      let(:csv) { Interviews::CsvExportService.call(ids: [ interview.id ]).csv }
+
+      before do
+        create(:interview, company: "Bystander Inc")
+        stub_env(token: "secret-token", gist_id: "abc123")
+        stub_request(:get, "https://api.github.com/gists/abc123")
+          .to_return(status: 200, body: { public: false }.to_json)
+        stub_request(:patch, "https://api.github.com/gists/abc123")
+          .to_return(status: 200, body: { html_url: "https://gist.github.com/abc123" }.to_json)
+      end
+
+      it "patches the gist file interviews.csv with the CSV of only the selected ids" do
+        expect(csv).not_to include("Bystander Inc")
+
+        described_class.call(ids: [ interview.id ])
+
+        expect(WebMock).to have_requested(:patch, "https://api.github.com/gists/abc123")
+          .with(body: { files: { "interviews.csv" => { content: csv } } }.to_json)
+      end
+
+      it "authenticates with the configured token" do
+        described_class.call(ids: [ interview.id ])
+
+        expect(WebMock).to have_requested(:patch, "https://api.github.com/gists/abc123")
+          .with(headers: { "Authorization" => "Bearer secret-token" })
+      end
+    end
   end
 end
