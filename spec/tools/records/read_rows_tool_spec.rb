@@ -26,7 +26,7 @@ RSpec.describe Records::ReadRowsTool do
     it 'returns an error for an unknown column_name' do
       result = tool.execute(table: 'interviews', column_name: 'nonexistent', column_value: 'x')
       expect(result).to include(:error)
-      expect(result[:error]).to match(/Unknown column/)
+      expect(result[:error]).to include('Unknown column')
     end
 
     it 'returns an error for a column_name that tries to inject SQL' do

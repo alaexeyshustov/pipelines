@@ -85,7 +85,7 @@ RSpec.describe Emails::AddLabelsTool do
     it 'still returns the label-policy error for an in-scope id' do
       result = tool.execute(provider: 'gmail', message_id: 'msg1', label_ids: [ 'TRASH' ])
 
-      expect(result).to include(error: match(/Labels not allowed/))
+      expect(result).to include(error: include('Labels not allowed'))
       expect(Emails).not_to have_received(:modify_labels)
     end
   end

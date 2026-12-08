@@ -1,15 +1,28 @@
 #!/usr/bin/env ruby
 
-require "fileutils"
+# Pass-through to the real git that logs each call. STUB_TOOL_LOG=<file> gets
+# one line per call: "<tool>\t<cwd>\t<arguments>" (see log_tool in the other
+# shims). Tests read it to prove the host never runs git inside an agent clone.
 
-worktree_path = ENV["STUB_GIT_WORKTREE_PATH"]
+require "shellwords"
 
-if ARGV == [ "worktree", "list", "--porcelain" ] && worktree_path
-  puts "worktree #{worktree_path}"
-elsif ARGV == [ "worktree", "remove", "--force", worktree_path ]
-  FileUtils.remove_entry(worktree_path)
-elsif ARGV == [ "worktree", "prune" ] && worktree_path
-  nil
-else
-  exec "/usr/bin/git", *ARGV
+if (log = ENV["STUB_TOOL_LOG"])
+  File.open(log, "a") { _1.puts [ "git", File.realpath(Dir.pwd), ARGV.shelljoin ].join("\t") }
 end
+
+# STUB_GIT_FAIL=<regexp> fails any call whose arguments match it, to simulate
+# a clone that breaks partway.
+if (pattern = ENV["STUB_GIT_FAIL"]) && ARGV.join(" ").match?(Regexp.new(pattern))
+  warn "stubbed git failure: git #{ARGV.join(" ")}"
+  exit 1
+end
+
+# STUB_GIT_CLONE_COLLIDES=1: another run creates the destination of `git clone`
+# right before it runs, so the real clone fails on a non-empty directory.
+if ENV["STUB_GIT_CLONE_COLLIDES"] && ARGV.first == "clone"
+  require "fileutils"
+  FileUtils.mkdir_p(ARGV.last)
+  File.write(File.join(ARGV.last, "marker"), "another run\n")
+end
+
+exec "/usr/bin/git", *ARGV

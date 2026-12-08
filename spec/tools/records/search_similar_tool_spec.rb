@@ -91,12 +91,12 @@ RSpec.describe Records::SearchSimilarTool do
 
     it 'returns an error for an unknown table' do
       result = tool.execute(table: 'unknown', column: 'company', value: 'Google')
-      expect(result[:error]).to match(/Unknown table/)
+      expect(result[:error]).to include('Unknown table')
     end
 
     it 'returns an error for an unknown column' do
       result = tool.execute(table: 'interviews', column: 'nonexistent', value: 'Google')
-      expect(result[:error]).to match(/Unknown column/)
+      expect(result[:error]).to include('Unknown column')
     end
   end
 end

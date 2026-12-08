@@ -24,6 +24,7 @@ install_image_skills() {
   done
 }
 
+seed_claude_home
 install_image_skills
 install_workspace_dependencies
 configure_rtk

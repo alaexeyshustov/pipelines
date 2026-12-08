@@ -1,12 +1,17 @@
 ---
-status: accepted
+status: accepted, amended by 0003
 ---
 
 # Podman sandbox per GitHub issue, Claude Code profiles only
 
-Ported from the propstack `.codex` toolkit: one Git worktree per issue under
-`.sandbox/worktrees/`, and one Podman container per (worktree, profile) running
-Claude Code with `--dangerously-skip-permissions` against that worktree.
+> **Amended by [ADR 0003](0003-agent-clones-and-per-box-state.md):** the
+> mechanism is one standalone clone per issue, not a Git worktree, and the
+> Claude home is per box. The "Helpers always resolve the primary" bullet and
+> the Usage lines below are updated; the rest stands.
+
+Ported from the propstack `.codex` toolkit: one standalone clone per issue
+under `.sandbox/worktrees/`, and one Podman container per (clone, profile)
+running Claude Code with `--dangerously-skip-permissions` against that clone.
 
 ## Usage
 
@@ -15,9 +20,9 @@ gem install dry-cli sqlite3            # once per host Ruby
 claude setup-token                     # once per host; save to ~/.claude-container/oauth-token
 # once per host: egress CA and fine-grained GitHub PAT in ~/.config/pipelines-sandbox
 # (commands in .sandbox/docs/sandbox-network.md)
-.sandbox/bin/init-worktree 42          # worktree + branch for GitHub issue #42, opens Zed
-.sandbox/bin/attach-worktree 42        # claude-matt (default)
-.sandbox/bin/attach-worktree 42 claude-omcc
+.sandbox/bin/init-worktree 42          # clone + branch for GitHub issue #42, then attaches
+.sandbox/bin/init-worktree --zed 42    # same, but opens Zed instead of attaching
+.sandbox/bin/attach-worktree 42        # claude-matt (default); inside Herdr it is detected as claude
 .sandbox/bin/recreate-worktree 42 --dry-run
 .sandbox/bin/db_helper cleanup_finished   # removes sandboxes whose issues are closed
 for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test file
@@ -30,23 +35,24 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
 - **Branch names are derived deterministically**, not by an LLM: label → type
   (`bug` → `fix`, `refactor` → `refactor`, `documentation`/`chore` → `chore`,
   otherwise `feat`) plus `gh-<number>-<title slug>` (slug ≤ 50 chars). The
-  worktree is named after the branch without its type prefix.
+  clone is named after the branch without its type prefix.
 - **Own SQLite registry** at `.sandbox/bin/sandbox.sqlite` (gitignored, not
   shared with propstack): `issues` caches number/title/state/branch (the
   branch stays stable even if the title is edited later), plus the
   `worktrees` and `sandbox_containers` tables carried over unchanged.
   `cleanup_finished` refreshes each active issue's state with `gh` and
   finishes containers whose issue is `CLOSED`.
-- **Claude-only profiles**: `claude-matt` (Matt Pocock skills, default) and
-  `claude-omcc` (oh-my-claudecode). The Codex profiles, Linear lookup,
+- **Claude-only profiles**: `claude-matt` (Matt Pocock skills, default).
+  `claude-omcc` (oh-my-claudecode) was removed later. The Codex profiles, Linear lookup,
   Datadog/pup, Postgres/Redis/Elasticsearch wiring, OMX hook and Codex memory
   sync are dropped. The app uses SQLite in `storage/`, so no host database
   services are needed.
 - **`.sandbox/` is tracked in this repository** (propstack kept `.codex` as a
-  separate nested repo). Helpers always resolve the primary checkout through
-  the Git common directory, so they are not copied into worktrees; instead
-  `init-worktree` copies the untracked files listed in `.worktreeinclude`
-  (dev databases), skipping `node_modules`, which lives on a per-container
+  separate nested repo). Helpers always run from the primary checkout, found
+  from the script's own path (a structural check, no git). Because
+  `.sandbox` is tracked, a clone has its own copies, which must never be run
+  (the structural primary check refuses them). `init-worktree` copies the
+  untracked files listed in `.worktreeinclude` (dev databases), skipping `node_modules`, which lives on a per-container
   volume, and the secrets (`.env`, `.env.*`, `credentials.json`,
   `*token.yaml`). A basename filter in `init-worktree` enforces this;
   `.worktreeinclude` stays as is because Claude Code's host worktrees still
@@ -66,8 +72,9 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
   and the Read denies apply. The limits are pattern matching only; see
   `profiles/lib/claude/README.md`. The real control is keeping secrets out of
   the mount.
-- `CLAUDE_CONFIG_DIR=/root/.claude` keeps `.claude.json` on the profile's
-  home volume, so onboarding and session history survive container rebuilds.
+- `CLAUDE_CONFIG_DIR=/root/.claude` keeps `.claude.json` on the box's own
+  home volume (`<container>-home`), which `recreate-worktree` removes, so
+  nothing an agent plants there reaches another box (ADR 0003).
 - **Containers run as `linux/amd64`** (Rosetta on Apple Silicon). sqlite-vec
   publishes its Linux ARM gem as `arm64-linux`, which Linux Ruby
   (`aarch64-linux`) never selects, so the app cannot `bundle install` on
@@ -88,7 +95,7 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
 
 ## Consequences
 
-- Worktrees are branched from `origin/main`; until `.sandbox/` is merged
+- Clones are branched from `origin/main`; until `.sandbox/` is merged
   there, run the helpers from the primary checkout (as `init-worktree`
   prints).
 - Adding a profile is still just a `profiles/<name>/` directory with a

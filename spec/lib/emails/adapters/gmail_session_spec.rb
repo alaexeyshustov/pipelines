@@ -120,7 +120,7 @@ RSpec.describe Emails::Adapters::GmailSession do
               record: :none, match_requests_on: %i[method path] } do
       status = described_class.test_connection
 
-      expect(status).to match(/Gmail connection successful/)
+      expect(status).to include('Gmail connection successful')
     end
 
     it 'probes the profile once with the already authorized adapter' do
@@ -128,14 +128,14 @@ RSpec.describe Emails::Adapters::GmailSession do
                 .to_return(status: 200, headers: { 'Content-Type' => 'application/json' },
                            body: { emailAddress: 'me@gmail.com', historyId: '1' }.to_json)
 
-      expect(described_class.test_connection).to match(/Gmail connection successful/)
+      expect(described_class.test_connection).to include('Gmail connection successful')
       expect(profile).to have_been_requested.once
     end
 
     it 'returns an error message when the connection fails' do
       allow(described_class).to receive(:from_env).and_raise(StandardError, 'auth failed')
 
-      expect(described_class.test_connection).to match(/Gmail connection failed/)
+      expect(described_class.test_connection).to include('Gmail connection failed')
     end
   end
 

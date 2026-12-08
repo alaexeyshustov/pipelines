@@ -25,6 +25,10 @@ gems:
   # gem version the collection covers; loading both duplicates declarations.
   - name: ruby_llm
     ignore: true
+  # cuprite 0.21 bundles sigs that reference Ferrum and Capybara::Driver, which
+  # have no RBS → NoSuperclassFoundError. Test-only; nothing in sig/ uses it.
+  - name: cuprite
+    ignore: true
 #  - name: activerecord
 #    ignore: true
 #  - name: activestorage

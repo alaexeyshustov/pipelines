@@ -1,0 +1,125 @@
+name: Dependabot ArchSpec facts
+
+# Every bundler bump makes archspec_facts/rails.yml stale (it digests
+# Gemfile.lock), and Dependabot can't run `archspec reflect` itself. This
+# regenerates the facts and pushes them to the Dependabot branch.
+#
+# The write credential never meets the PR's code: `reflect` installs the bumped
+# gems and boots Rails with a read-only token; `commit` runs no PR code and only
+# commits the facts artifact.
+#
+# The push uses ARCHSPEC_FACTS_TOKEN, a Dependabot secret holding a fine-grained
+# PAT (this repository only, Contents: read and write). A GITHUB_TOKEN push
+# would not trigger CI on the new commit.
+#
+# Once this commit is on the branch, Dependabot no longer rebases the PR. On a
+# conflict, comment `@dependabot recreate`; the fresh branch runs this again.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - Gemfile
+      - Gemfile.lock
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-archspec-facts-${{ github.head_ref }}
+  cancel-in-progress: true
+
+jobs:
+  reflect:
+    name: Reflect ArchSpec facts
+    # Only Dependabot's own pushes: those are the runs that get Dependabot
+    # secrets, and our push back (by the PAT owner) doesn't loop.
+    if: github.actor == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/bundler/')
+    runs-on: ubuntu-latest
+    env:
+      RAILS_ENV: test
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
+        with:
+          ruby-version: .ruby-version
+          bundler-cache: true
+
+      # The rails producer boots the app, which reads the settings table.
+      - name: Set up database
+        run: bundle exec rails db:schema:load
+
+      - name: Reflect facts
+        run: bundle exec archspec reflect --environment test
+
+      - name: Detect changes
+        id: diff
+        run: |
+          if git diff --quiet -- archspec_facts; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload facts
+        if: steps.diff.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: archspec-facts
+          path: archspec_facts/
+          if-no-files-found: error
+          retention-days: 1
+
+  commit:
+    name: Commit ArchSpec facts
+    needs: reflect
+    if: needs.reflect.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require push token
+        env:
+          TOKEN: ${{ secrets.ARCHSPEC_FACTS_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::Dependabot secret ARCHSPEC_FACTS_TOKEN is not set; see the header of this workflow."
+            exit 1
+          fi
+
+      # The exact commit `reflect` ran on: a non-force push of it fails if
+      # Dependabot moved the branch in the meantime.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          token: ${{ secrets.ARCHSPEC_FACTS_TOKEN }}
+
+      - name: Download facts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: archspec-facts
+          path: archspec_facts
+
+      - name: Commit and push
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          changed="$( { git diff --name-only; git ls-files --others --exclude-standard; } | sort -u)"
+          if [ -z "$changed" ]; then
+            echo "Facts already up to date."
+            exit 0
+          fi
+          if printf '%s\n' "$changed" | grep -v '^archspec_facts/'; then
+            echo "::error::The facts artifact changed files outside archspec_facts/ (listed above)."
+            exit 1
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add archspec_facts
+          git commit -m "Refresh ArchSpec facts"
+          git push origin "HEAD:refs/heads/${BRANCH}"

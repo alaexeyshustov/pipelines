@@ -72,7 +72,7 @@ RSpec.describe Records::InsertRowsTool do
   it 'returns an error for an unknown table' do
     result = tool.execute(table: 'unknown', data: '[]')
     expect(result[:status]).to eq('insert_failed')
-    expect(result[:error]).to match(/Unknown table/)
+    expect(result[:error]).to include('Unknown table')
   end
 
   describe '#extract_scope_columns' do

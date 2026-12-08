@@ -6,14 +6,19 @@ Containerfiles (`/etc/claude-code/managed-settings.json`,
 the agent-writable config volume (`/root/.claude`) and merge with rtk's user
 settings, so `--dangerously-skip-permissions` does not switch them off.
 
+- Attribution: `attribution.commit` and `attribution.pr` are set to `""` so
+  Claude Code omits `Co-Authored-By` and `Generated with Claude Code` trailers.
 - Read denies: `credentials.json`, `*token.yaml`, `config/*.key`. `.env*` and
   `storage/**` are readable: worktrees get no `.env*` and keys come from the
   1Password Environment.
 - `guard-bash` blocks (exit 2): `git push --force`/`-f`, `git reset --hard`,
   `git clean -f` (not with `-n`), `git branch -D` / `--delete --force`,
   `git checkout -f`, `git checkout .` / `HEAD .`, `git restore .` / `:/`
-  (not `--staged` alone). Any `-...` git option before the subcommand is skipped,
-  and the command word is matched by basename (`/usr/bin/git`).
+  (not `--staged` alone), and `git commit` / `gh pr create|edit` whose message,
+  body, or heredoc contains a `Co-Authored-By: ... Claude` or
+  `Generated with Claude Code` line. Any `-...` git option before the
+  subcommand is skipped, and the command word is matched by basename
+  (`/usr/bin/git`).
 - It asks for confirmation on every other `git push` (including
   `--force-with-lease` and `+refspec`) and on every `gh` command that is not a
   known read. Allowlist: `issue|pr view|list|diff|status|checks`, `search`,
@@ -41,7 +46,8 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Not handled: `| sh` / `| bash` (a script piped into a shell), `bash <<<`
   here-strings, `bash <(...)` process substitution, `find -exec` with anything
   but a bare `git`/`gh` word (`-exec sh -c`), scripts written to disk and then
-  run, `ruby -e`, `cat`, `curl` with `GH_TOKEN`, aliases and shell functions,
+  run, `ruby -e`, `cat`, `curl` with `GH_TOKEN` (the gateway policy and the
+  PAT's scope are what limit it), aliases and shell functions,
   variable-built commands (`$cmd push`), `$'\x70ush'` escapes, commands
   split across string concatenation, and escaped backticks nested in a
   backtick substitution inside double quotes
@@ -55,6 +61,8 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Over-asking is kept on purpose: a quoted mention of `git push` or a GitHub
   write inside an argument (an `rg`/`grep` pattern, a commit message) asks
   through the text scan, because the guard cannot tell it from a nested command.
+- Git aliases, hooks and config an agent plants affect only the box's own
+  standalone clone, not the primary checkout (ADR 0003).
 - Root in the container can edit `/etc/claude-code`.
 - The real control is keeping secrets out of the mount: `init-worktree` skips
   `.env*`, `credentials.json` and `*token.yaml`, and secrets arrive through

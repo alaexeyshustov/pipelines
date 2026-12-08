@@ -63,9 +63,17 @@ install_bundle_dependencies() {
   printf '%s\n' "$fingerprint" > "$marker_path"
 }
 
+# pnpm's store lives inside the box's own node_modules volume: nothing is
+# shared between boxes, and it is removed with the box's dependency volumes.
+pnpm_store_dir() {
+  printf '%s/node_modules/.pnpm-store' "$PWD"
+}
+
 install_pnpm_dependencies() {
   local marker_path="node_modules/.pipelines-pnpm-lock.sha256"
   local fingerprint
+  local store_dir
+  store_dir="$(pnpm_store_dir)"
   fingerprint="$(dependency_fingerprint package.json pnpm-lock.yaml .npmrc)"
 
   if [[ -d node_modules && -f "$marker_path" && "$(<"$marker_path")" == "$fingerprint" ]]; then
@@ -74,7 +82,7 @@ install_pnpm_dependencies() {
   fi
 
   local install_log="/tmp/pnpm-install.log"
-  if pnpm install --frozen-lockfile --fetch-retries 0 --store-dir /pnpm/store >"$install_log" 2>&1; then
+  if pnpm install --frozen-lockfile --fetch-retries 0 --store-dir "$store_dir" >"$install_log" 2>&1; then
     printf '%s\n' "$fingerprint" > "$marker_path"
     return
   fi
@@ -84,17 +92,17 @@ install_pnpm_dependencies() {
     # A package was republished at the same version. Clear the stale registry
     # metadata before recording the checksum currently served by the registry.
     printf 'Pruning stale pnpm metadata and refreshing pnpm-lock.yaml\n' >&2
-    pnpm store prune --store-dir /pnpm/store
-    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --update-checksums --fetch-retries 0 --store-dir /pnpm/store
+    pnpm store prune --store-dir "$store_dir"
+    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --update-checksums --fetch-retries 0 --store-dir "$store_dir"
   elif grep -q 'ERR_PNPM_OUTDATED_LOCKFILE' "$install_log"; then
     printf 'Refreshing pnpm-lock.yaml to match package.json\n' >&2
-    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --fetch-retries 0 --store-dir /pnpm/store
+    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --fetch-retries 0 --store-dir "$store_dir"
   else
     return 1
   fi
 
   fingerprint="$(dependency_fingerprint package.json pnpm-lock.yaml .npmrc)"
-  pnpm install --frozen-lockfile --fetch-retries 0 --store-dir /pnpm/store
+  pnpm install --frozen-lockfile --fetch-retries 0 --store-dir "$store_dir"
   printf '%s\n' "$fingerprint" > "$marker_path"
 }
 
@@ -105,17 +113,36 @@ install_rbs_collection() {
   bundle exec rbs collection install --frozen
 }
 
+# Ensure Husky hooks (prepare-commit-msg, commit-msg, pre-commit) stay wired to
+# this clone's relative .husky/_ directory even when node_modules is cached and
+# `pnpm install` does not re-run `prepare: husky`.
+configure_git_hooks() {
+  [[ -d .husky ]] || return 0
+  if [[ -x node_modules/.bin/husky ]]; then
+    node_modules/.bin/husky >/dev/null
+  fi
+  if [[ -d .husky/_ ]]; then
+    git config --local core.hooksPath .husky/_
+  fi
+}
+
 install_workspace_dependencies() {
-  cd "$SANDBOX_WORKSPACE"
+  cd -P "$SANDBOX_WORKSPACE"
+  # An agent-run `pnpm add` uses the per-box store too, not the image default.
+  # pnpm 11 may read only the pnpm_config_ spelling, so both are exported.
+  export npm_config_store_dir pnpm_config_store_dir
+  npm_config_store_dir="$(pnpm_store_dir)"
+  pnpm_config_store_dir="$npm_config_store_dir"
   install_bundle_dependencies
   install_pnpm_dependencies
+  configure_git_hooks
   install_rbs_collection
 }
 
 # The container has no SSH key, so the SSH remote (git@github.com:...) cannot
 # fetch or push. Rewrite it to HTTPS authenticated by the host's gh token.
-# Global (container-only) config: the repository config is shared with the
-# host through the mounted common directory and must stay untouched.
+# Global (container-only) config; the rewrite covers every SSH remote URL the
+# clone was made with, so it is the single owner of it.
 configure_github_https() {
   if [[ -z "${GH_TOKEN:-}" ]]; then
     printf 'No GH_TOKEN; git cannot reach GitHub from this sandbox.\n' >&2
@@ -135,6 +162,17 @@ configure_rtk() {
   mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
   rtk init -g --auto-patch --no-trust-filters >/dev/null \
     || printf 'rtk init failed; continuing without the rtk hook.\n' >&2
+}
+
+# Each box has its own home volume, and Claude Code needs .claude.json to skip
+# its interactive onboarding. Written only when missing, so the box's own
+# history and trust decisions are never overwritten.
+seed_claude_home() {
+  local config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  local seed="$config_dir/.claude.json"
+
+  mkdir -p "$config_dir"
+  [[ -e "$seed" ]] || printf '{"hasCompletedOnboarding":true}\n' > "$seed"
 }
 
 # Claude Code authentication is a long-lived OAuth token from a one-time
@@ -165,6 +203,13 @@ exec_claude() {
   # blocks selection, and without it the terminal turns the scroll wheel into
   # Up/Down keys, which page through prompt history.
   export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
+
+  # attach-worktree forwards the host's TERM, but the image carries only the
+  # common terminfo entries; for one it lacks (xterm-ghostty, xterm-kitty),
+  # ncurses tools in the session fail with "unknown terminal type".
+  if [[ -n "${TERM:-}" ]] && ! infocmp "$TERM" >/dev/null 2>&1; then
+    export TERM=xterm-256color
+  fi
 
   if [[ "$ticket" =~ ^GH-([0-9]+)$ ]]; then
     exec claude --dangerously-skip-permissions \
