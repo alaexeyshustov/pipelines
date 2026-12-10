@@ -18,7 +18,7 @@ module Orchestration
       end
 
       def execute
-        classify(Document, @document_ids)
+        classify(DocumentRepository, @document_ids)
       end
     end
   end

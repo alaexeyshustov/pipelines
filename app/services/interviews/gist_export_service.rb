@@ -18,10 +18,10 @@ module Interviews
       return Result.new(ok: false, message: "GIST_ID is not configured.") if gist_id.blank?
 
       csv_content = Interviews::CsvExportService.call(ids: @ids).csv
-      GistUploader.call(csv_content, token:, gist_id:, filename: "interviews.csv")
+      error = GistUploader.call(csv_content, token:, gist_id:, filename: "interviews.csv").error
+      return Result.new(ok: false, message: error.message) if error
+
       Result.new(ok: true, message: "Interviews exported to gist #{gist_id}.")
-    rescue GistUploader::ApiError => e
-      Result.new(ok: false, message: e.message)
     end
   end
 end

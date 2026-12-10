@@ -1,0 +1,12 @@
+module EmailRepository
+  AWAITING_CLASSIFICATION: Array[String]
+
+  def self.last_synced_at_by_provider: () -> Hash[String, Time]
+  def self.backlog_ids: (Array[String] providers) -> Array[Integer]
+  def self.awaiting_classification: (Array[Integer] ids) -> Array[Email]
+  def self.untagged_ids: (Array[Integer] ids) -> Array[Integer]
+  def self.unembedded_tagged_among: (Array[Integer] ids) -> Array[Email]
+  def self.tagged_without_documents: (Array[Integer] ids) -> Array[Email]
+
+  private def self.unembedded_tagged: () -> ActiveRecord::Relation
+end

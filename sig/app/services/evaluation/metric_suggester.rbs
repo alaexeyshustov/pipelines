@@ -14,9 +14,12 @@ module Evaluation
     type entry = Hash[String, json_object_value]
 
     class Result < Data
-      attr_reader metrics: Array[suggestion]
+      include ServiceResult
 
-      def self.new: (metrics: Array[suggestion]) -> instance
+      attr_reader metrics: Array[suggestion]?
+      attr_reader error: Error?
+
+      def self.new: (metrics: Array[suggestion]?, error: Error?) -> instance
     end
 
     def self.call: (agent_name: String, ?model: String?) -> Result
@@ -29,6 +32,7 @@ module Evaluation
 
     private
 
+    def failure: (String message) -> Result
     def query_llm: (String prompt) -> RubyLLM::Message
     def agent_system_prompt: () -> String?
     def build_metric: (entry entry) -> suggestion?

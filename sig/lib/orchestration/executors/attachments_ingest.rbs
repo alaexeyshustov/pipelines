@@ -17,11 +17,7 @@ module Orchestration
       private
 
       def ingest: (Email email, Array[Integer] document_ids, Array[json_object] failed) -> void
-      def skipped_ids: () -> Array[Integer]
-      def eligible: () -> ActiveRecord::Relation
-      def unprocessed: () -> ActiveRecord::Relation
-      def existing_document_ids: () -> Array[Integer]
-      def unfinished_document_ids: () -> Array[Integer]
+      def all_document_ids: (Array[Integer] new_ids) -> Array[Integer]
     end
   end
 end

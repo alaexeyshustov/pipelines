@@ -22,8 +22,8 @@ class Document
     def supported_attachments: () -> Array[resolved_attachment]
     def ingest_one: (resolved_attachment attachment) -> [Integer?, String?]
     def with_resolved_type: (Emails::attachment attachment) -> resolved_attachment
-    def document_id: (resolved_attachment attachment) -> Integer
-    def extract_text: (String data, resolved_attachment attachment) -> String
+    def failed: (resolved_attachment attachment, StandardError error) -> [nil, String]
+    def document_id: (resolved_attachment attachment) -> (Integer | StandardError)
     def ingest: (resolved_attachment attachment, String checksum, String text) -> Document
   end
 end

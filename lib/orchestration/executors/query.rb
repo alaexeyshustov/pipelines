@@ -28,7 +28,7 @@ module Orchestration
       def execute
         model   = self.class.resolve_model(@table)
         validate_columns(model)
-        records = model.where(@column_name => @column_values).to_a # : Array[ApplicationRecord]
+        records = ApplicationRepository.where_in(model, @column_name, @column_values)
         rows    = records.map do |record|
           attrs = record.attributes # : Hash[String, untyped]
           @columns ? attrs.slice(*@columns) : attrs

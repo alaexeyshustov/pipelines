@@ -48,7 +48,7 @@ RSpec.describe Email::InboxSync do
 
         result = sync
 
-        expect(result.mode.to_s).to eq("incremental")
+        expect(result).to have_attributes(mode: "incremental", success?: true, error: nil)
         expect(result.counts).to include("fetched" => 2, "stored" => 1, "duplicates" => 1, "failed" => 0)
         expect(result.email_ids).to eq([ Email.find_by!(provider_message_id: "w1").id ])
       end
@@ -104,16 +104,15 @@ RSpec.describe Email::InboxSync do
       it "does not advance the cursor when the provider raises" do
         allow(adapter).to receive(:inbox_message_ids_since).and_raise(Google::Apis::ServerError.new("boom"))
 
-        expect { sync }.to raise_error(Email::InboxSync::Failure, /ServerError.*boom/)
+        expect(sync).to be_failure
         expect(cursor.history_id).to eq("100")
       end
 
-      it "reports the mode and the cause in the failure" do
+      it "returns the provider error with the mode that was attempted, and no counts or ids" do
         allow(adapter).to receive(:inbox_message_ids_since).and_raise(Google::Apis::ServerError.new("boom"))
 
-        expect { sync }.to raise_error(Email::InboxSync::Failure) do |error|
-          expect([ error.mode, error.cause ]).to match([ "incremental", an_instance_of(Google::Apis::ServerError) ])
-        end
+        expect(sync).to have_attributes(mode: "incremental", counts: nil, email_ids: nil,
+                                        error: an_instance_of(Google::Apis::ServerError).and(having_attributes(message: "boom")))
       end
 
       it "beats the heartbeat for every listed message" do
@@ -340,7 +339,7 @@ RSpec.describe Email::InboxSync do
     it "does not store a cursor when the first run aborts" do
       allow(adapter).to receive(:inbox_message_ids_after).and_raise(Google::Apis::ServerError.new("boom"))
 
-      expect { sync }.to raise_error(Email::InboxSync::Failure) { |error| expect(error.mode).to eq("window") }
+      expect(sync).to have_attributes(mode: "window", error: an_instance_of(Google::Apis::ServerError))
       expect(Email::SyncCursor.count).to eq(0)
     end
   end
@@ -413,6 +412,22 @@ RSpec.describe Email::InboxSync do
       expect(yahoo_cursor_row).to have_attributes(uid_validity: 777, last_uid: 20)
     end
 
+    it "reads the mailbox STATUS before listing a window, so mail arriving meanwhile is read next time" do
+      yahoo_sync
+
+      expect(adapter).to have_received(:inbox_status).ordered
+      expect(adapter).to have_received(:inbox_uids_since).ordered
+    end
+
+    it "reads the mailbox STATUS before listing incrementally" do
+      yahoo_cursor
+
+      yahoo_sync
+
+      expect(adapter).to have_received(:inbox_status).ordered
+      expect(adapter).to have_received(:inbox_uids_after).ordered
+    end
+
     it "rescans [W, now] and resets the cursor when UIDVALIDITY changed", :aggregate_failures do
       yahoo_cursor(uid_validity: 111)
 
@@ -447,14 +462,16 @@ RSpec.describe Email::InboxSync do
   end
 
   describe "errors" do
-    it "rejects providers it cannot sync" do
-      expect { sync(provider: "aol") }.to raise_error(ArgumentError, /aol/)
+    it "returns an ArgumentError failure, with no mode, for a provider it cannot sync" do
+      expect(sync(provider: "aol")).to have_attributes(
+        mode: nil, error: an_instance_of(ArgumentError).and(having_attributes(message: "Unsupported email provider: aol"))
+      )
     end
 
-    it "lets Emails::NotConfigured through, for the caller to report as skipped" do
+    it "returns Emails::NotConfigured as the failure, for the caller to report as skipped" do
       stub_unconfigured_adapter("gmail")
 
-      expect { sync }.to raise_error(Emails::NotConfigured)
+      expect(sync).to have_attributes(mode: nil, error: an_instance_of(Emails::NotConfigured))
     end
   end
 end

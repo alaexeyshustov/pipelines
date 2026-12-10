@@ -24,8 +24,9 @@ class DocumentsController < ApplicationController
 
   def send_original(document)
     file = Document::Download.call(document)
-    send_data file.data, filename: file.filename, type: file.mime_type, disposition: "attachment"
-  rescue StandardError => error
+    error = file.error
+    return send_data(file.data, filename: file.filename, type: file.mime_type, disposition: "attachment") unless error
+
     Rails.logger.error("[DocumentsController] download of document #{document.id} failed: #{error.class}: #{error.message}")
     redirect_to document_path(document), alert: "Could not fetch the original file."
   end

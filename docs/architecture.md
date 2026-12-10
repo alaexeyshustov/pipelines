@@ -34,6 +34,7 @@ The system follows a pipeline-based architecture where data flows through severa
 ### Directory Structure
 - `lib/orchestration/agents/`: specialized AI agent implementations (`lib/orchestration/executors/` holds executable steps).
 - `app/models/orchestration/`: models for managing the pipeline workflow.
+- `app/repositories/`: the persistence layer; the queries and writes of `lib/orchestration` (ADR 0019).
 - `app/models/evaluation/`, `app/services/evaluation/`, `lib/evaluation/`: evaluation logic to ensure agent quality. See [evals.md](evals.md).
 - `app/services/tags/`, `app/forms/tags/`, `app/components/tags/`: tagging of emails and documents. `Tags::Classifier` classifies with `RubyLLM::Judge` (decisions API, one multi-label call plus one choice per kept tag; never creates tags; keeps manual taggings). `Tags::Classify` runs it for one email or document and records the outcome in `classification_status`. See the taggings table in [schemas.md](schemas.md).
 - Drive ingestion: `Document::SyncDriveJob` (run by the `Orchestration::Executors::DriveDocumentsSync` pipeline step, seeded as "Drive Documents Sync", nightly) scans the folders in `Setting "drive_folder_ids"` (ids or URLs, comma/whitespace separated) via `Emails::Adapters::DriveFileFetcher` (drive.readonly token in `DRIVE_TOKEN_PATH`, default `drive_token.yaml`).
@@ -44,7 +45,7 @@ The system follows a pipeline-based architecture where data flows through severa
 - `lib/emails/`: provider-specific email fetching logic. See [connectors.md](docs/connectors.md) for details.
 
 ## Dependency rules
-Layer order and subsystem boundaries are declared in [Archspec.rb](../Archspec.rb) and enforced by `bundle exec archspec check` (CI and pre-commit). Layers, top to bottom: interface, application, tools, domain, infra; orchestration must not use evaluation. Known violations are baselined in `archspec_todo.yml` (shrink it, never grow it). See [ADR 0011](adr/0011-archspec-layers.md).
+Layer order and subsystem boundaries are declared in [Archspec.rb](../Archspec.rb) and enforced by `bundle exec archspec check` (CI and pre-commit). Layers, top to bottom: interface, application, tools, persistence, domain, infra; orchestration must not use evaluation. `lib/orchestration` reads and writes records only through `app/repositories` (the persistence layer), and services return failures in their `Result` instead of raising ([ADR 0019](adr/0019-persistence-layer-and-service-results.md)). Known violations are baselined in `archspec_todo.yml` (shrink it, never grow it). See [ADR 0011](adr/0011-archspec-layers.md).
 
 ## Authentication
 The whole app, including the `/jobs` and `/monitoring` engines, is behind a login (default deny). `ApplicationController` includes the `Authentication` concern; only `sessions#new` and `sessions#create` (and `/up`) are open. One user, created by `bin/rails users:upsert` from `ADMIN_EMAIL` and `ADMIN_PASSWORD`; no sign-up, no password reset. `spec/requests/route_authentication_spec.rb` walks every route to prove it. See [ADR 0017](adr/0017-authentication-default-deny.md).

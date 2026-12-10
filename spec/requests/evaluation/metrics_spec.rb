@@ -169,7 +169,7 @@ RSpec.describe "Evaluation::Metrics" do
     end
 
     before do
-      allow(Evaluation::MetricSuggester).to receive(:call).and_return(Evaluation::MetricSuggester::Result.new(metrics: suggestions))
+      allow(Evaluation::MetricSuggester).to receive(:call).and_return(Evaluation::MetricSuggester::Result.new(metrics: suggestions, error: nil))
     end
 
     it "renders suggestions partial with the suggestions" do
@@ -191,10 +191,10 @@ RSpec.describe "Evaluation::Metrics" do
       expect(Evaluation::MetricSuggester).to have_received(:call).with(agent_name: "Emails::ClassifyAgent")
     end
 
-    context "when MetricSuggester raises an error" do
+    context "when MetricSuggester returns a failure" do
       before do
-        allow(Evaluation::MetricSuggester).to receive(:call)
-          .and_raise(Evaluation::MetricSuggester::Error, "LLM unavailable")
+        error = Evaluation::MetricSuggester::Error.new("LLM unavailable")
+        allow(Evaluation::MetricSuggester).to receive(:call).and_return(Evaluation::MetricSuggester::Result.new(metrics: nil, error:))
       end
 
       it "returns 422 with JSON error" do

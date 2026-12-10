@@ -5,7 +5,8 @@
 #
 # Returns early, with no LLM call, for a Document that is already classified, so duplicates queued by a slow queue are
 # no-ops. RubyLLM already retries HTTP-level failures, so a RubyLLM::Error is final for this run (the Document is
-# marked failed); transport errors (ApplicationJob::TRANSPORT_ERRORS, re-raised by the service) get one outer retry.
+# marked failed); a transport error (ApplicationJob::TRANSPORT_ERRORS, returned by the service) is re-raised here to get
+# one outer retry.
 class Document::TagJob < ApplicationJob
   queue_as :default
 
@@ -19,7 +20,10 @@ class Document::TagJob < ApplicationJob
   end
 
   def perform(document_id, force: false)
-    result = Tags::Classify.call(Document.find(document_id), force:)
-    Rails.logger.error("[Document::TagJob] tagging document #{document_id} failed: #{result.error}") if result.status == "failed"
+    error = Tags::Classify.call(Document.find(document_id), force:).error
+    return unless error
+    raise error if TRANSPORT_ERRORS.any? { |transport| error.is_a?(transport) }
+
+    Rails.logger.error("[Document::TagJob] tagging document #{document_id} failed: #{error.message}")
   end
 end

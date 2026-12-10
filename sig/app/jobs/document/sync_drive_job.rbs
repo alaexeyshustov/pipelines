@@ -26,6 +26,7 @@ class Document
     def store: (Hash[Symbol, String | Hash[Symbol, String?]?] attributes, Document? document) -> void
     def sync: (Emails::Adapters::DriveFileFetcher fetcher, Emails::Adapters::DriveFileFetcher::Entry entry, Document? document, Hash[String, Document] gone) -> void
     def process: (Emails::Adapters::DriveFileFetcher fetcher, Document::DriveEntry drive_entry, Document? document, Hash[String, Document] gone) -> void
+    def extract_text: (Emails::Adapters::DriveFileFetcher::File file, String filename) -> String
     def warn_empty: (Array[String] folder_ids) -> void
     def delete_missing: (Hash[String, Document] gone, Array[String] empty_folder_ids) -> void
   end

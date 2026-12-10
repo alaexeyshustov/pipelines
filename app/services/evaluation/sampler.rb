@@ -1,11 +1,12 @@
 module Evaluation
   # Runs the agent under test through a native RubyLLM::Evaluation (evaluator disabled:
   # sampling only) and persists the captured evidence as an Evaluation::Sample.
-  # Write tools are replaced by a sentinel so sampling never mutates data.
+  # Write tools are replaced by a sentinel so sampling never mutates data. A failed trial (the agent run raised) is
+  # returned as the Result's error, with no sample stored.
   class Sampler
     WRITE_BLOCKED_SENTINEL = "[write tool blocked during sampling]".freeze
 
-    Result = Data.define(:sample)
+    Result = Data.define(:sample, :error) { include ServiceResult }
 
     def self.call(experiment:, dataset_sample:, prompt:)
       new(experiment: experiment, dataset_sample: dataset_sample, prompt: prompt).call
@@ -21,9 +22,9 @@ module Evaluation
       test_case = Evaluation::DatasetCases.for_sample(@dataset_sample)
       trial     = task_class.run(dataset: [ test_case ]).trials.first # : RubyLLM::Evaluation::Trial
       error     = trial.error
-      raise error if error
+      return Result.new(sample: nil, error:) if error
 
-      Result.new(sample: persist_sample(trial))
+      Result.new(sample: persist_sample(trial), error: nil)
     end
 
     private

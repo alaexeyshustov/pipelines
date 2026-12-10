@@ -1,0 +1,19 @@
+module RuboCop
+  module Cop
+    module App
+      class NoActiveRecordInOrchestration < ::RuboCop::Cop::Base
+        MSG: String
+        METHODS: Array[Symbol]
+        RESTRICT_ON_SEND: Array[Symbol]
+
+        def on_send: (::RuboCop::Cop::_Node node) -> void
+
+        private
+
+        def orchestration_file?: () -> bool
+        def chained_into_flagged_call?: (::RuboCop::Cop::_Node node) -> bool
+        def chain_contains?: (::RuboCop::Cop::_Node outer, ::RuboCop::Cop::_Node node) -> bool
+      end
+    end
+  end
+end

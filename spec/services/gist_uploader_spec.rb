@@ -15,11 +15,11 @@ RSpec.describe GistUploader do
       expect(uploader).to be_a(described_class)
     end
 
-    it 'raises InvalidGistId when GIST_ID is not hex' do
+    it 'returns an InvalidGistId failure from #call when GIST_ID is not hex' do
       allow(ENV).to receive(:fetch).with('GITHUB_TOKEN').and_return(token)
       allow(ENV).to receive(:[]).with('GIST_ID').and_return('../user')
 
-      expect { described_class.from_env(filename: filename) }.to raise_error(GistUploader::InvalidGistId)
+      expect(described_class.from_env(filename: filename).call(content).error).to be_a(GistUploader::InvalidGistId)
     end
 
     it 'raises KeyError when GITHUB_TOKEN is absent' do
@@ -105,9 +105,10 @@ RSpec.describe GistUploader do
           .to_return(status: 200, body: { public: true }.to_json)
       end
 
-      it 'raises ApiError and never sends the PATCH' do
-        expect { uploader.call(content) }
-          .to raise_error(GistUploader::ApiError, 'Refusing to update public gist')
+      it 'returns an ApiError failure and never sends the PATCH' do
+        result = uploader.call(content)
+        expect(result).to have_attributes(failure?: true, url: nil)
+        expect(result.error).to be_a(GistUploader::ApiError).and have_attributes(message: 'Refusing to update public gist')
         expect(WebMock).not_to have_requested(:patch, "https://api.github.com/gists/abc123")
       end
     end
@@ -129,9 +130,9 @@ RSpec.describe GistUploader do
 
     context 'when gist_id is invalid' do
       [ '../user', "abc\n123", 'a' * 65, 'abcxyz', 'abc/123' ].each do |bad_id|
-        it "raises InvalidGistId for #{bad_id.inspect} without any request" do
-          expect { described_class.new(token: token, gist_id: bad_id, filename: filename) }
-            .to raise_error(GistUploader::InvalidGistId)
+        it "returns an InvalidGistId failure for #{bad_id.inspect} without any request" do
+          result = described_class.call(content, token: token, gist_id: bad_id, filename: filename)
+          expect(result.error).to be_a(GistUploader::InvalidGistId).and have_attributes(message: 'Invalid gist ID')
           expect(WebMock).not_to have_requested(:any, /api\.github\.com/)
         end
       end
@@ -141,7 +142,11 @@ RSpec.describe GistUploader do
       end
 
       it 'accepts a 64-char hex id' do
-        expect { described_class.new(token: token, gist_id: 'a' * 64, filename: filename) }.not_to raise_error
+        id = 'a' * 64
+        stub_request(:get, "https://api.github.com/gists/#{id}").to_return(status: 200, body: { public: false }.to_json)
+        stub_request(:patch, "https://api.github.com/gists/#{id}").to_return(status: 200, body: { html_url: html_url }.to_json)
+
+        expect(described_class.call(content, token: token, gist_id: id, filename: filename)).to be_success
       end
     end
 
@@ -172,7 +177,7 @@ RSpec.describe GistUploader do
       end
 
       it 'POSTs a new gist and returns html_url' do
-        expect(uploader.call(content).url).to eq(html_url)
+        expect(uploader.call(content)).to have_attributes(url: html_url, error: nil, success?: true)
       end
 
       it 'sends the API version header and makes no GET' do
@@ -201,9 +206,8 @@ RSpec.describe GistUploader do
           )
       end
 
-      it 'raises ApiError with the status code and message' do
-        expect { uploader.call(content) }
-          .to raise_error(GistUploader::ApiError, /401.*Bad credentials/)
+      it 'returns an ApiError failure with the status code and message' do
+        expect(uploader.call(content).error).to be_a(GistUploader::ApiError).and have_attributes(message: '401 Bad credentials')
       end
     end
 
@@ -215,9 +219,28 @@ RSpec.describe GistUploader do
           .to_return(status: 502, body: '<html>Bad Gateway</html>', headers: { 'Content-Type' => 'text/html' })
       end
 
-      it 'raises ApiError with the status code' do
-        expect { uploader.call(content) }
-          .to raise_error(GistUploader::ApiError, 'GitHub API error (502)')
+      it 'returns an ApiError failure with the status code' do
+        expect(uploader.call(content).error).to be_a(GistUploader::ApiError).and have_attributes(message: 'GitHub API error (502)')
+      end
+    end
+
+    context 'when the API returns JSON that is not an object' do
+      subject(:uploader) { described_class.new(token: token, gist_id: nil, filename: filename) }
+
+      before { stub_request(:post, "https://api.github.com/gists").to_return(status: 201, body: '[]') }
+
+      it 'returns an ApiError failure' do
+        expect(uploader.call(content).error).to be_a(GistUploader::ApiError).and have_attributes(message: 'Unexpected GitHub response payload')
+      end
+    end
+
+    context 'when the connection fails' do
+      subject(:uploader) { described_class.new(token: token, gist_id: nil, filename: filename) }
+
+      before { stub_request(:post, "https://api.github.com/gists").to_timeout }
+
+      it 'returns the network error as the failure' do
+        expect(uploader.call(content)).to have_attributes(failure?: true, url: nil, error: an_instance_of(Net::OpenTimeout))
       end
     end
   end

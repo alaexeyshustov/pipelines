@@ -18,6 +18,8 @@ module RuboCop
       def method_name: () -> Symbol
       def receiver: () -> _Node?
       def arguments: () -> Array[_Node]
+      def first_argument: () -> _Node?
+      def method?: (Symbol) -> bool
       def children: () -> Array[_Node]
       def body: () -> _Node?
       def each_ancestor: (Symbol) -> Enumerator[_Node, void]

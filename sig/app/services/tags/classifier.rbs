@@ -1,10 +1,15 @@
 module Tags
   class Classifier
-    class Result
-      attr_reader taggings: Array[Tagging]
+    class Result < Data
+      include ServiceResult
 
-      def self.new: (taggings: Array[Tagging]) -> instance
+      attr_reader taggings: Array[Tagging]?
+      attr_reader error: StandardError?
+
+      def self.new: (taggings: Array[Tagging]?, error: StandardError?) -> instance
     end
+
+    ERRORS: Array[singleton(StandardError)]
 
     MAX_CHARS: Integer
     NO_SUBTAG: String

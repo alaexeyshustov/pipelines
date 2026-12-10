@@ -11,6 +11,7 @@ architecture :layered, layers: {
   application: %w[app/services/**/*.rb app/forms/**/*.rb app/jobs/**/*.rb
                   lib/orchestration/**/*.rb lib/evaluation/**/*.rb lib/tasks/**/*.rake],
   tools:       "app/tools/**/*.rb",
+  persistence: "app/repositories/**/*.rb",
   domain:      "app/models/**/*.rb",
   infra:       %w[lib/emails/**/*.rb lib/embeddings/**/*.rb]
 }
@@ -19,8 +20,19 @@ architecture :ruby_conventions
 # Layers cannot separate sibling subsystems, so add component rules.
 component(:evaluation, in: %w[lib/evaluation/**/*.rb app/models/evaluation/**/*.rb
                               app/services/evaluation/**/*.rb])
-component(:orchestration, in: %w[lib/orchestration/**/*.rb app/models/orchestration/**/*.rb])
+component(:orchestration, in: %w[lib/orchestration/**/*.rb app/models/orchestration/**/*.rb
+                                 app/repositories/orchestration/**/*.rb])
   .cannot_use(:evaluation)
+
+# Orchestration reads and writes records through the persistence layer (app/repositories), never ActiveRecord itself
+# (GH #230). ArchSpec resolves only constant receivers (`Email.where`); App/NoActiveRecordInOrchestration covers calls
+# on records, relations and associations (`run.update!`).
+component(:orchestration_runtime, in: "lib/orchestration/**/*.rb")
+  .cannot_call(:where, :find_by, :find_by!, :find, :find_each, :exists?, :pluck, :ids, :includes, :joins, :order,
+               :group, :maximum, :create, :create!, :insert_all, :upsert_all, :update_all, :delete_all, :destroy_all,
+               :find_or_create_by, :find_or_create_by!, :transaction, receiver: "ActiveRecord::Base",
+               because: "orchestration goes through app/repositories")
+  .cannot_reference_constants("ActiveRecord", because: "orchestration goes through app/repositories")
 
 # Don't admit :orchestration/:evaluation in the layer allowlists: since archspec
 # 1.2, a target passes when any component that owns it is allowed, so that would

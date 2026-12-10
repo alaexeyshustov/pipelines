@@ -86,8 +86,16 @@ class Document::SyncDriveJob < ApplicationJob
     checksum = Digest::SHA256.hexdigest(file.data)
     return if known_bytes?(checksum, drive_entry, document, gone)
 
-    text = Document::TextExtractor.call(data: file.data, mime_type: file.mime_type, filename: entry.name).text
-    store(drive_entry.attributes(file, text, checksum), document)
+    store(drive_entry.attributes(file, extract_text(file, entry.name), checksum), document)
+  end
+
+  # A failed extraction is raised, so the caller counts and logs the file as failed.
+  def extract_text(file, filename)
+    extraction = Document::TextExtractor.call(data: file.data, mime_type: file.mime_type, filename:)
+    error = extraction.error
+    raise error if error
+
+    extraction.text.to_s
   end
 
   # Bytes that already exist as another Document are not extracted again. When that Document belongs to a Drive file

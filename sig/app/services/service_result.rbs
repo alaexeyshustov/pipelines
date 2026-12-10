@@ -1,0 +1,8 @@
+module ServiceResult : ServiceResult::_WithError
+  interface _WithError
+    def error: () -> StandardError?
+  end
+
+  def success?: () -> bool
+  def failure?: () -> bool
+end

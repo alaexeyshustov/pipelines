@@ -1,10 +1,12 @@
 module Tags
   class Classify
-    class Result
-      attr_reader status: String
-      attr_reader error: String?
+    class Result < Data
+      include ServiceResult
 
-      def self.new: (status: String, error: String?) -> instance
+      attr_reader status: String
+      attr_reader error: StandardError?
+
+      def self.new: (status: String, error: StandardError?) -> instance
     end
 
     @item: Email | Document
