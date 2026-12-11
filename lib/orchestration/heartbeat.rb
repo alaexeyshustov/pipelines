@@ -5,6 +5,8 @@ module Orchestration
     INTERVAL = 1.minute
 
     # Stamps +heartbeat_at+ of the current run at most once per INTERVAL (no query otherwise); does nothing outside a run.
+    # A worker that no longer owns the run (its claim token changed) skips the stamp silently: raising here would be
+    # swallowed by ActionExecutor, and PipelineRunner notices the takeover at the next step boundary.
     def self.beat
       run = Current.pipeline_run
       return unless run
@@ -12,7 +14,7 @@ module Orchestration
       last = run.heartbeat_at
       return if last && last > INTERVAL.ago # steep:ignore
 
-      run.update_columns(heartbeat_at: Time.current)
+      run.owned_update(run.claim_token, heartbeat_at: Time.current)
     end
   end
 end

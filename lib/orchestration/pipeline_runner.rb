@@ -2,6 +2,12 @@ module Orchestration
   class PipelineRunner
     include SteepHacks
 
+    # Another worker holds the run; the job retries once the claim could have gone stale.
+    class Busy < StandardError; end
+
+    # This worker's claim was taken over (it looked dead to the others); it must stop without writing the run.
+    class Superseded < StandardError; end
+
     # `prompt_resolver:` accepts the PromptResolver port as a class/factory (the
     # default) or an already-built instance. Resolver classes MUST be
     # instance-based (respond to `.new`, and the instance to `#call`) rather than
@@ -10,17 +16,28 @@ module Orchestration
     # deviates from the house `.call`-singleton service convention.
     def initialize(pipeline_run, prompt_resolver: Orchestration.prompt_resolver)
       @pipeline_run = pipeline_run
+      @step_action_runs = StepActionRuns.new(pipeline_run)
       @prompt_resolver = prompt_resolver.respond_to?(:new) ? prompt_resolver.new : prompt_resolver # steep:ignore
       raise ArgumentError, "prompt_resolver must respond to #call" unless @prompt_resolver.respond_to?(:call) # steep:ignore
     end
 
     def run
-      @pipeline_run.update!(status: "running", started_at: Time.current, heartbeat_at: Time.current)
-      previous_outputs = build_initial_outputs
-      process_steps(previous_outputs)
+      @claim_token = PipelineRun.claim(@pipeline_run.id)
+      return skip_unclaimed unless @claim_token
+
+      @pipeline_run.reload
+      process_steps(build_initial_outputs)
     end
 
     private
+
+    # A finished run is a no-op; a live one is busy; a stale one that another run of the pipeline blocks is dropped.
+    def skip_unclaimed
+      @pipeline_run.reload
+      return if PipelineRun::TERMINAL_STATUSES.include?(@pipeline_run.status)
+
+      raise Busy, "pipeline run #{@pipeline_run.id} is being processed" unless @pipeline_run.stale?
+    end
 
     def build_initial_outputs
       initial_input = @pipeline_run.initial_input
@@ -29,28 +46,39 @@ module Orchestration
 
     def process_steps(previous_outputs)
       steps = @pipeline_run.pipeline.enabled_steps.includes(step_actions: { action: :agent }).to_a # : Array[Step]
-      completed = steps.each do |step|
+      finished = steps.all? { |step| process_step(step, previous_outputs) }
+      write_owned!(status: "completed", finished_at: Time.current) if finished
+    end
+
+    # False when the step failed. A step finished by an earlier attempt is not executed again; its outputs still
+    # feed the later steps.
+    def process_step(step, previous_outputs)
+      action_runs = @step_action_runs.prepare(step)
+      unless action_runs.all? { |ar| ar.status == "completed" }
         beat
-        action_runs = run_step(step, previous_outputs)
+        action_runs = run_step(action_runs, previous_outputs)
         beat
-        break if handle_step_failure(action_runs)
-        accumulate_step_outputs(action_runs, previous_outputs)
+        return false if handle_step_failure(action_runs)
       end
-      @pipeline_run.update!(status: "completed", finished_at: Time.current) if completed
+      accumulate_step_outputs(action_runs, previous_outputs)
+      true
     end
 
     # Tells the run it is alive; an in-progress run without a recent beat is stale (PipelineRun.blocking).
     def beat
-      @pipeline_run.update_columns(heartbeat_at: Time.current)
+      write_owned!(heartbeat_at: Time.current)
+    end
+
+    # Writes only while this worker still owns the run; otherwise it was taken over and must not touch it any more.
+    def write_owned!(attributes)
+      raise Superseded, "pipeline run #{@pipeline_run.id} was taken over" unless @pipeline_run.owned_update(@claim_token, attributes)
     end
 
     def handle_step_failure(action_runs)
       failed_run = action_runs.find { |ar| ar.status == "failed" }
       return false unless failed_run
 
-      @pipeline_run.update!(status: "failed", error: failed_run.error, finished_at: Time.current)
-      # Equivalent mutant: dropping this `true` is undetectable. ActiveRecord::Persistence#update!
-      # returns true on success (raising otherwise), so the explicit result is redundant.
+      write_owned!(status: "failed", error: failed_run.error, finished_at: Time.current)
       true
     end
 
@@ -60,8 +88,8 @@ module Orchestration
       end
     end
 
-    def run_step(step, previous_outputs)
-      action_runs = prepare_action_runs(step, previous_outputs)
+    def run_step(action_runs, previous_outputs)
+      action_runs.each { |ar| @step_action_runs.resolve_input(ar, previous_outputs) if ar.status == "pending" }
       unless action_runs.any? { |ar| ar.status == "failed" }
         runnable = action_runs.select { |ar| ar.status == "pending" }
         run_actions_in_parallel(runnable) if runnable.any?
@@ -74,29 +102,6 @@ module Orchestration
     def reload_action_runs(action_runs)
       fresh = ActionRun.where(id: action_runs.map(&:id)).includes(:step_action).index_by(&:id)
       action_runs.map { |ar| fresh.fetch(ar.id) }
-    end
-
-    def prepare_action_runs(step, previous_outputs)
-      step.step_actions.to_a.map do |step_action|
-        action_run = create_action_run(step_action)
-        resolve_action_input(action_run, step_action, previous_outputs)
-        action_run
-      end # : Array[ActionRun]
-    end
-
-    def create_action_run(step_action)
-      empty_input = empty_object # : json_object
-      @pipeline_run.action_runs.create!(step_action: step_action, status: "pending", input: empty_input) # : ActionRun
-    end
-
-    def resolve_action_input(action_run, step_action, previous_outputs)
-      resolved = InputMappingResolver.new(
-        input_mapping: step_action.input_mapping || empty_object,
-        previous_outputs: previous_outputs
-      ).resolve
-      action_run.update!(input: resolved)
-    rescue InputMappingResolver::UnknownOutputKey, InputMappingResolver::MissingPath => e
-      action_run.update!(status: "failed", error: e.message, finished_at: Time.current)
     end
 
     def run_actions_in_parallel(action_runs)

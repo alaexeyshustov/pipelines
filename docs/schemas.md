@@ -333,6 +333,7 @@ A single execution of a pipeline.
 | heartbeat_at | DATETIME | YES | — | Last sign of life: set by `PipelineRunner` around each step and by the per-item executor loops (`Orchestration::Heartbeat`, at most once a minute) |
 | finished_at | DATETIME | YES | — | |
 | error | TEXT | YES | — | Set on failure |
+| claim_token | STRING | YES | — | Token of the worker that owns the run (`PipelineRun.claim`); only that worker's writes land (`#owned_update`). See [Resuming a run](orchestration.md#resuming-a-run) |
 | created_at | DATETIME | NO | — | |
 | updated_at | DATETIME | NO | — | |
 
@@ -368,7 +369,7 @@ A single execution of an action within a pipeline run.
 | created_at | DATETIME | NO | — | |
 | updated_at | DATETIME | NO | — | |
 
-**Indexes:** `status`
+**Indexes:** `[pipeline_run_id, step_action_id]` (unique: a resumed run reuses its row per step action), `status`, `step_action_id`, `chat_id`
 
 **Model constants:**
 ```ruby

@@ -115,7 +115,11 @@ Rails.application.routes.draw do
       collection do
         get :export_all
       end
-      resources :pipeline_runs, only: [ :index, :show ]
+      resources :pipeline_runs, only: [ :index, :show ] do
+        member do
+          post :resume
+        end
+      end
       resources :steps, only: [ :create, :update, :destroy ] do
         member do
           patch :move_up
