@@ -53,5 +53,58 @@ RSpec.describe Orchestration::Heartbeat do
 
       expect(count).to eq(0)
     end
+
+    context "when the run is owned by a claim token (GH #185)" do
+      before do
+        run.update_columns(claim_token: "mine", heartbeat_at: nil)
+        Orchestration::Current.pipeline_run = run
+      end
+
+      it "stamps heartbeat_at while the stored token still matches" do
+        freeze_time do
+          described_class.beat
+
+          expect(Orchestration::PipelineRun.find(run.id).heartbeat_at).to eq(Time.current)
+        end
+      end
+
+      it "silently skips the stamp, without raising, once another worker has taken the run over" do
+        Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "theirs")
+
+        expect { described_class.beat }.not_to raise_error
+        expect(Orchestration::PipelineRun.find(run.id).heartbeat_at).to be_nil
+      end
+    end
+
+    context "when neither side has a claim token (a run that predates claiming)" do
+      before { Orchestration::Current.pipeline_run = run }
+
+      it "stamps the heartbeat, nil matching nil" do
+        run.update_columns(claim_token: nil, heartbeat_at: nil)
+
+        freeze_time do
+          described_class.beat
+
+          expect(Orchestration::PipelineRun.find(run.id).heartbeat_at).to eq(Time.current)
+        end
+      end
+
+      it "skips the stamp when the stored token is set but the current run holds none" do
+        run.update_columns(claim_token: nil, heartbeat_at: nil)
+        Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "theirs")
+
+        described_class.beat
+
+        expect(Orchestration::PipelineRun.find(run.id).heartbeat_at).to be_nil
+      end
+
+      it "does not touch other runs" do
+        other = create(:orchestration_pipeline_run, status: "running", heartbeat_at: nil)
+
+        described_class.beat
+
+        expect(other.reload.heartbeat_at).to be_nil
+      end
+    end
   end
 end

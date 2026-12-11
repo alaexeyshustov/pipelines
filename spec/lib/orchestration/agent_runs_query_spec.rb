@@ -7,7 +7,7 @@ RSpec.describe Orchestration::AgentRunsQuery do
   let(:step_action) { create(:orchestration_step_action, action: action) }
   let(:pipeline_run) { create(:orchestration_pipeline_run, pipeline: step_action.step.pipeline) }
 
-  def build_action_run(status: "completed", chat: create(:chat), step_action: self.step_action)
+  def build_action_run(status: "completed", chat: create(:chat), step_action: self.step_action, pipeline_run: self.pipeline_run)
     create(:orchestration_action_run,
            step_action: step_action,
            pipeline_run: pipeline_run,
@@ -78,7 +78,7 @@ RSpec.describe Orchestration::AgentRunsQuery do
     end
 
     it "respects the limit" do
-      3.times { build_action_run }
+      3.times { build_action_run(pipeline_run: create(:orchestration_pipeline_run, pipeline: step_action.step.pipeline)) }
       runs = described_class.completed_with_chat(agent_name: agent_name, limit: 2)
 
       expect(runs.size).to eq(2)

@@ -10,7 +10,6 @@ RSpec.describe "evaluation:seed_dataset" do # rubocop:disable RSpec/DescribeClas
     action = create(:orchestration_action, kind: :agent, agent: orchestration_agent)
     create(:orchestration_step_action, action: action)
   end
-  let(:pipeline_run) { create(:orchestration_pipeline_run, pipeline: step_action.step.pipeline) }
 
   before do
     Rails.application.load_tasks if Rake::Task.task_defined?("evaluation:seed_dataset") == false
@@ -21,7 +20,7 @@ RSpec.describe "evaluation:seed_dataset" do # rubocop:disable RSpec/DescribeClas
   def create_completed_action_run
     create(:orchestration_action_run,
            step_action: step_action,
-           pipeline_run: pipeline_run,
+           pipeline_run: create(:orchestration_pipeline_run, pipeline: step_action.step.pipeline),
            status: "completed",
            chat: create(:chat),
            input: { "emails" => [ { "id" => "1", "subject" => "Job offer" } ] })

@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS "ar_internal_metadata" ("key" varchar NOT NULL PRIMAR
 CREATE TABLE IF NOT EXISTS "interviews" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "company" varchar NOT NULL, "job_title" varchar NOT NULL, "status" varchar DEFAULT 'pending_reply', "applied_at" date, "rejected_at" date, "first_interview_at" date, "second_interview_at" date, "third_interview_at" date, "fourth_interview_at" date, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_interviews_on_company_and_job_title" ON "interviews" ("company", "job_title") /*application='ApplicationPipeline'*/;
 CREATE TABLE IF NOT EXISTS "ruby_llm_models" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "model_id" varchar NOT NULL, "name" varchar NOT NULL, "provider" varchar NOT NULL, "family" varchar, "model_created_at" datetime(6), "context_window" integer, "max_output_tokens" integer, "knowledge_cutoff" date, "modalities" json DEFAULT '{}', "capabilities" json DEFAULT '[]', "pricing" json DEFAULT '{}', "metadata" json DEFAULT '{}', "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "unlisted_at" datetime(6) /*application='ApplicationPipeline'*/);
-CREATE TABLE IF NOT EXISTS "orchestration_pipeline_runs" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "pipeline_id" integer NOT NULL, "status" varchar DEFAULT 'pending' NOT NULL, "triggered_by" varchar, "started_at" datetime(6), "finished_at" datetime(6), "error" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "initial_input" json /*application='ApplicationPipeline'*/, "heartbeat_at" datetime(6), CONSTRAINT "fk_rails_7774d88070"
+CREATE TABLE IF NOT EXISTS "orchestration_pipeline_runs" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "pipeline_id" integer NOT NULL, "status" varchar DEFAULT 'pending' NOT NULL, "triggered_by" varchar, "started_at" datetime(6), "finished_at" datetime(6), "error" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "initial_input" json /*application='ApplicationPipeline'*/, "heartbeat_at" datetime(6), "claim_token" varchar, CONSTRAINT "fk_rails_7774d88070"
 FOREIGN KEY ("pipeline_id")
   REFERENCES "orchestration_pipelines" ("id")
 );
@@ -46,7 +46,6 @@ CREATE INDEX "index_orchestration_steps_on_pipeline_id" ON "orchestration_steps"
 CREATE INDEX "index_orchestration_action_runs_on_chat_id" ON "orchestration_action_runs" ("chat_id") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_orchestration_action_runs_on_status" ON "orchestration_action_runs" ("status") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_orchestration_action_runs_on_step_action_id" ON "orchestration_action_runs" ("step_action_id") /*application='ApplicationPipeline'*/;
-CREATE INDEX "index_orchestration_action_runs_on_pipeline_run_id" ON "orchestration_action_runs" ("pipeline_run_id") /*application='ApplicationPipeline'*/;
 CREATE TABLE IF NOT EXISTS "settings" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "key" varchar NOT NULL, "value" varchar NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_settings_on_key" ON "settings" ("key") /*application='ApplicationPipeline'*/;
 CREATE TABLE IF NOT EXISTS "evaluation_dataset_samples" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "dataset_id" integer NOT NULL, "input" json NOT NULL, "expected_tool_calls" json, "source_run_id" integer, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, CONSTRAINT "fk_rails_7b805cc745"
@@ -235,7 +234,10 @@ FOREIGN KEY ("user_id")
 CREATE INDEX "index_sessions_on_user_id" ON "sessions" ("user_id") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_emails_on_provider_and_classification_status" ON "emails" ("provider", "classification_status");
 CREATE INDEX "index_documents_on_classification_status" ON "documents" ("classification_status");
+CREATE UNIQUE INDEX "idx_on_pipeline_run_id_step_action_id_bea49a9b0c" ON "orchestration_action_runs" ("pipeline_run_id", "step_action_id");
 INSERT INTO "schema_migrations" (version) VALUES
+('20261201090100'),
+('20261201090000'),
 ('20261124090100'),
 ('20261124090000'),
 ('20261119090000'),
