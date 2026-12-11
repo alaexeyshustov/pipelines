@@ -73,6 +73,11 @@ RSpec.describe Document::TextExtractor do
     expect(unsupported(data: "not a zip", mime_type: described_class::DOCX, filename: "a.docx").message).to start_with("Unreadable docx: ")
   end
 
+  it "raises a missing-file error outside docx extraction instead of calling it an unreadable docx" do
+    allow(RubyLLM).to receive(:ocr).and_raise(Errno::ENOENT, "tmp")
+    expect { described_class.call(data: "%PDF-1.4", mime_type: "application/pdf", filename: "cv.pdf") }.to raise_error(Errno::ENOENT)
+  end
+
   it "returns a docx without word/document.xml as an Unsupported failure" do
     data = Zip::OutputStream.write_buffer { |zip| zip.put_next_entry("other.xml"); zip.write("<x/>") }.string
     expect(unsupported(data:, mime_type: described_class::DOCX, filename: "a.docx").message).to eq("Unreadable docx: no word/document.xml")

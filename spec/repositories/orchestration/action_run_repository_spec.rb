@@ -58,6 +58,7 @@ RSpec.describe Orchestration::ActionRunRepository do
     chat = create(:chat)
     updated_at = action_run.updated_at
     snapshot = { model: "gpt", prompt: "p", tools: [ "T" ], output_schema: nil }
+    travel 1.minute
 
     described_class.record_agent(action_run, chat_id: chat.id, agent_snapshot: snapshot)
 

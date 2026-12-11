@@ -27,6 +27,24 @@ RSpec.describe RuboCop::Cop::App::NoActiveRecordInOrchestration, :config do
     RUBY
   end
 
+  it "registers an offense for safe-navigation calls, once per chain" do
+    expect_offense(<<~RUBY, file)
+      action_run&.update!(status: "failed")
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{message}
+      step&.step_actions&.pluck(:output_key)
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{message}
+      run.action_runs&.where(status: "pending")&.update_all(status: "failed")
+      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ #{message}
+    RUBY
+  end
+
+  it "registers an offense for group" do
+    expect_offense(<<~RUBY, file)
+      relation.group(:status).count
+      ^^^^^^^^^^^^^^^^^^^^^^^ #{message}
+    RUBY
+  end
+
   it "registers an offense for a query chained on a scope of a model constant" do
     expect_offense(<<~RUBY, file)
       Email.tagged.where(id: ids).ids

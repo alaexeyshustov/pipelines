@@ -9,7 +9,7 @@ module RuboCop
       class NoActiveRecordInOrchestration < Base
         MSG = "Orchestration reads and writes records through a repository (app/repositories), not ActiveRecord.".freeze
         METHODS = %i[
-          where find_by find_by! pluck pick ids exists? includes preload eager_load joins left_joins order reorder
+          where find_by find_by! pluck pick ids exists? includes preload eager_load joins left_joins order reorder group
           find_each find_in_batches in_batches maximum minimum
           create create! update! update_column update_columns update_all save save! destroy destroy! destroy_all
           delete_all insert_all upsert_all touch increment! decrement! toggle! reload lock! with_lock transaction
@@ -27,6 +27,7 @@ module RuboCop
 
           add_offense(node)
         end
+        alias on_csend on_send
 
         private
 
@@ -37,12 +38,12 @@ module RuboCop
 
         # The outermost flagged call of a chain reports the whole expression once.
         def chained_into_flagged_call?(node)
-          node.each_ancestor(:send).any? { |ancestor| METHODS.include?(ancestor.method_name) && chain_contains?(ancestor, node) }
+          node.each_ancestor(:call).any? { |ancestor| METHODS.include?(ancestor.method_name) && chain_contains?(ancestor, node) }
         end
 
         def chain_contains?(outer, node)
           current = outer.receiver
-          current = current.receiver while current&.send_type? && !current.equal?(node)
+          current = current.receiver while current&.call_type? && !current.equal?(node)
           current.equal?(node)
         end
       end

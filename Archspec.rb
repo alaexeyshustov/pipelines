@@ -28,9 +28,12 @@ component(:orchestration, in: %w[lib/orchestration/**/*.rb app/models/orchestrat
 # (GH #230). ArchSpec resolves only constant receivers (`Email.where`); App/NoActiveRecordInOrchestration covers calls
 # on records, relations and associations (`run.update!`).
 component(:orchestration_runtime, in: "lib/orchestration/**/*.rb")
-  .cannot_call(:where, :find_by, :find_by!, :find, :find_each, :exists?, :pluck, :ids, :includes, :joins, :order,
-               :group, :maximum, :create, :create!, :insert_all, :upsert_all, :update_all, :delete_all, :destroy_all,
-               :find_or_create_by, :find_or_create_by!, :transaction, receiver: "ActiveRecord::Base",
+  .cannot_call(:all, :where, :find_by, :find_by!, :find, :first, :last, :take, :find_each, :find_in_batches,
+               :in_batches, :exists?, :count, :pluck, :pick, :ids, :maximum, :minimum, :select, :distinct, :limit,
+               :includes, :preload, :eager_load, :joins, :left_joins, :order, :reorder, :group,
+               :create, :create!, :update, :destroy, :delete, :insert_all, :upsert_all, :update_all, :delete_all,
+               :destroy_all, :find_or_create_by, :find_or_create_by!, :find_or_initialize_by, :transaction,
+               receiver: "ActiveRecord::Base",
                because: "orchestration goes through app/repositories")
   .cannot_reference_constants("ActiveRecord", because: "orchestration goes through app/repositories")
 

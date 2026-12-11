@@ -1,7 +1,7 @@
 module EmailRepository
   AWAITING_CLASSIFICATION: Array[String]
 
-  def self.last_synced_at_by_provider: () -> Hash[String, Time]
+  def self.last_synced_at_by_provider: () -> Hash[String, Time?]
   def self.backlog_ids: (Array[String] providers) -> Array[Integer]
   def self.awaiting_classification: (Array[Integer] ids) -> Array[Email]
   def self.untagged_ids: (Array[Integer] ids) -> Array[Integer]

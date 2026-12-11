@@ -2,7 +2,8 @@
 module EmailRepository
   AWAITING_CLASSIFICATION = %w[pending failed].freeze
 
-  # The last sync per provider ("gmail" => Time); a provider never synced is missing.
+  # The last sync per provider ("gmail" => Time); a provider never synced is missing, and one whose cursors carry no
+  # last_synced_at (a first window run that failed) maps to nil.
   def self.last_synced_at_by_provider = Email::SyncCursor.group(:provider).maximum(:last_synced_at)
 
   # Ids of the pending and failed emails of +providers+ and of every tagged email without an embedding for the current

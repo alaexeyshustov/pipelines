@@ -243,5 +243,16 @@ RSpec.describe GistUploader do
         expect(uploader.call(content)).to have_attributes(failure?: true, url: nil, error: an_instance_of(Net::OpenTimeout))
       end
     end
+
+    context 'when the response is malformed HTTP' do
+      subject(:uploader) { described_class.new(token: token, gist_id: nil, filename: filename) }
+
+      [ Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError, Net::ProtocolError ].each do |error_class|
+        it "returns #{error_class} as the failure" do
+          stub_request(:post, "https://api.github.com/gists").to_raise(error_class)
+          expect(uploader.call(content)).to have_attributes(failure?: true, url: nil, error: an_instance_of(error_class))
+        end
+      end
+    end
   end
 end

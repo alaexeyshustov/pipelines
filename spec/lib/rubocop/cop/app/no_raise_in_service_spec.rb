@@ -32,10 +32,30 @@ RSpec.describe RuboCop::Cop::App::NoRaiseInService, :config do
     RUBY
   end
 
+  it "registers an offense for raise on Kernel or self" do
+    expect_offense(<<~RUBY, file)
+      Kernel.raise Invalid
+      ^^^^^^^^^^^^^^^^^^^^ #{message}
+      ::Kernel.raise Invalid
+      ^^^^^^^^^^^^^^^^^^^^^^ #{message}
+      self.raise Invalid
+      ^^^^^^^^^^^^^^^^^^ #{message}
+    RUBY
+  end
+
   it "registers no offense for ActiveRecord::Rollback" do
     expect_no_offenses(<<~RUBY, file)
       raise ActiveRecord::Rollback
       raise(::ActiveRecord::Rollback) if errors.any?
+      raise ActiveRecord::Rollback.new
+      Kernel.raise ActiveRecord::Rollback
+    RUBY
+  end
+
+  it "registers no offense for a raise inside a transaction block with numbered or it parameters" do
+    expect_no_offenses(<<~RUBY, file)
+      Interview.transaction { raise Invalid if _1 }
+      Interview.transaction { raise Invalid if it }
     RUBY
   end
 

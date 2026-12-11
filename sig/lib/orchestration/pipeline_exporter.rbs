@@ -2,7 +2,6 @@ module Orchestration
   class PipelineExporter
     FORMAT: String
     SCHEMA_VERSION: Integer
-    PRELOAD: { steps: { step_actions: { action: Symbol } } }
 
     @pipelines: Array[Pipeline]
 

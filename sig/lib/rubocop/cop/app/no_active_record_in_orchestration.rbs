@@ -7,6 +7,7 @@ module RuboCop
         RESTRICT_ON_SEND: Array[Symbol]
 
         def on_send: (::RuboCop::Cop::_Node node) -> void
+        alias on_csend on_send
 
         private
 

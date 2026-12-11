@@ -25,7 +25,8 @@ RSpec.describe Orchestration::PipelineRunRepository do
 
   it ".beat stamps heartbeat_at alone, leaving updated_at" do
     updated_at = run.updated_at
+    travel 1.minute
     described_class.beat(run)
-    expect(run.reload).to have_attributes(heartbeat_at: now, updated_at:)
+    expect(run.reload).to have_attributes(heartbeat_at: now + 1.minute, updated_at:)
   end
 end

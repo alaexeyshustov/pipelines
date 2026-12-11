@@ -10,6 +10,7 @@ module RuboCop
         private
 
         def service_file?: () -> bool
+        def kernel_raise?: (::RuboCop::Cop::_Node? receiver) -> bool
         def rollback?: (::RuboCop::Cop::_Node node) -> bool
         def inside_transaction?: (::RuboCop::Cop::_Node node) -> bool
       end

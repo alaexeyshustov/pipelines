@@ -6,8 +6,12 @@ class GistUploader
   API_VERSION = "2022-11-28".freeze
   GIST_ID_FORMAT = /\A[a-f0-9]{1,64}\z/i
 
-  # Network failures rescued at the +call+ boundary and returned as the Result's error.
-  NETWORK_ERRORS = [ IOError, SystemCallError, SocketError, Timeout::Error, OpenSSL::SSL::SSLError ].freeze
+  # Network failures and malformed HTTP responses, rescued at the +call+ boundary and returned as the Result's error.
+  # Net::HTTPBadResponse and Net::HTTPHeaderSyntaxError are not Net::ProtocolErrors, so each is listed.
+  NETWORK_ERRORS = [
+    IOError, SystemCallError, SocketError, Timeout::Error, OpenSSL::SSL::SSLError,
+    Net::ProtocolError, Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError
+  ].freeze
 
   Result = Data.define(:url, :error) { include ServiceResult }
 

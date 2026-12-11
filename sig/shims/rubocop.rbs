@@ -34,6 +34,7 @@ module RuboCop
       def hash_type?: () -> bool
       def sym_type?: () -> bool
       def send_type?: () -> bool
+      def call_type?: () -> bool
       def const_type?: () -> bool
       def class_type?: () -> bool
       def begin_type?: () -> bool

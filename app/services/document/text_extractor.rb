@@ -37,8 +37,6 @@ class Document::TextExtractor
 
     text = extract
     text.is_a?(Unsupported) ? failure(text) : Result.new(text:, error: nil)
-  rescue Zip::Error, Errno::ENOENT => error
-    failure(Unsupported.new("Unreadable docx: #{error.message}"))
   rescue *OCR_ERRORS => error
     failure(error)
   end
@@ -68,6 +66,8 @@ class Document::TextExtractor
     return xml if xml.is_a?(Unsupported)
 
     Nokogiri::XML(xml).xpath("//w:p", WORD_NS).map { |paragraph| paragraph_text(paragraph) }.reject(&:empty?).join("\n\n")
+  rescue Zip::Error, Errno::ENOENT => error
+    Unsupported.new("Unreadable docx: #{error.message}")
   end
 
   # word/document.xml, or Unsupported when it is missing or too large. Zip::Error for a file that is no zip.
