@@ -6,7 +6,14 @@ class GistUploader
   API_VERSION = "2022-11-28".freeze
   GIST_ID_FORMAT = /\A[a-f0-9]{1,64}\z/i
 
-  Result = Data.define(:url)
+  # Network failures and malformed HTTP responses, rescued at the +call+ boundary and returned as the Result's error.
+  # Net::HTTPBadResponse and Net::HTTPHeaderSyntaxError are not Net::ProtocolErrors, so each is listed.
+  NETWORK_ERRORS = [
+    IOError, SystemCallError, SocketError, Timeout::Error, OpenSSL::SSL::SSLError,
+    Net::ProtocolError, Net::HTTPBadResponse, Net::HTTPHeaderSyntaxError
+  ].freeze
+
+  Result = Data.define(:url, :error) { include ServiceResult }
 
   class ApiError < StandardError; end
   class InvalidGistId < ApiError; end
@@ -17,49 +24,58 @@ class GistUploader
     @token    = token
     @gist_id  = gist_id.presence
     @filename = filename
-    validate_id
   end
 
   def self.from_env(filename:)
     new(token: ENV.fetch("GITHUB_TOKEN"), gist_id: ENV["GIST_ID"], filename: filename)
   end
 
+  # Result with the gist's html_url, or with an ApiError (InvalidGistId, a GitHub error, a public gist) or a network
+  # error and no url.
   def call(content)
-    body = { files: { @filename => { content: content } } }
-    response =
-      if @gist_id
-        ensure_secret!
-        request(:patch, "/gists/#{@gist_id}", body)
-      else
-        request(:post, "/gists", body.merge(description: "Job interviews tracker", public: false))
-      end
+    error = invalid_id_error || public_gist_error
+    return failure(error) if error
 
-    html_url = response["html_url"]
-    Result.new(url: html_url&.to_s)
+    response = write(content)
+    response.is_a?(ApiError) ? failure(response) : Result.new(url: response["html_url"]&.to_s, error: nil)
+  rescue *NETWORK_ERRORS => error
+    failure(error)
   end
 
   private
 
-  def validate_id
+  def failure(error) = Result.new(url: nil, error:)
+
+  def invalid_id_error
     id = @gist_id
-    return if id.nil? || GIST_ID_FORMAT.match?(id)
-
-    raise InvalidGistId, "Invalid gist ID"
+    InvalidGistId.new("Invalid gist ID") unless id.nil? || GIST_ID_FORMAT.match?(id)
   end
 
-  def ensure_secret!
-    raise ApiError, "Refusing to update public gist" if request(:get, "/gists/#{@gist_id}")["public"] == true
+  # Never overwrite a public gist: an ApiError when the gist is public or cannot be read, nil otherwise.
+  def public_gist_error
+    return unless @gist_id
+
+    gist = request(:get, "/gists/#{@gist_id}")
+    return gist if gist.is_a?(ApiError)
+
+    ApiError.new("Refusing to update public gist") if gist["public"] == true
   end
 
+  def write(content)
+    body = { files: { @filename => { content: content } } }
+    return request(:patch, "/gists/#{@gist_id}", body) if @gist_id
+
+    request(:post, "/gists", body.merge(description: "Job interviews tracker", public: false))
+  end
+
+  # The response object, or an ApiError for a failed or unreadable response.
   def request(method, path, body = nil)
-    uri  = URI("#{GITHUB_API}#{path}")
-    http = build_http_client(uri)
-    req  = build_http_request(method, uri, body)
-
-    res  = http.request(req)
+    uri = URI("#{GITHUB_API}#{path}")
+    res = build_http_client(uri).request(build_http_request(method, uri, body))
     data = parse_body(res)
-    raise ApiError, "Unexpected GitHub response payload" unless data.is_a?(Hash)
-    raise ApiError, "#{res.code} #{data['message']}" unless res.is_a?(Net::HTTPSuccess)
+    return ApiError.new("GitHub API error (#{res.code})") if data.nil?
+    return ApiError.new("Unexpected GitHub response payload") unless data.is_a?(Hash)
+    return ApiError.new("#{res.code} #{data['message']}") unless res.is_a?(Net::HTTPSuccess)
 
     data
   end
@@ -67,7 +83,7 @@ class GistUploader
   def parse_body(res)
     JSON.parse(res.body.to_s)
   rescue JSON::ParserError
-    raise ApiError, "GitHub API error (#{res.code})"
+    nil
   end
 
   def build_http_client(uri)

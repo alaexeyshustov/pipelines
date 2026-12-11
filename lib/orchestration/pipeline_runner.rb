@@ -15,7 +15,7 @@ module Orchestration
     end
 
     def run
-      @pipeline_run.update!(status: "running", started_at: Time.current, heartbeat_at: Time.current)
+      PipelineRunRepository.mark_running(@pipeline_run)
       previous_outputs = build_initial_outputs
       process_steps(previous_outputs)
     end
@@ -28,7 +28,7 @@ module Orchestration
     end
 
     def process_steps(previous_outputs)
-      steps = @pipeline_run.pipeline.enabled_steps.includes(step_actions: { action: :agent }).to_a # : Array[Step]
+      steps = PipelineRepository.enabled_steps(@pipeline_run.pipeline)
       completed = steps.each do |step|
         beat
         action_runs = run_step(step, previous_outputs)
@@ -36,21 +36,21 @@ module Orchestration
         break if handle_step_failure(action_runs)
         accumulate_step_outputs(action_runs, previous_outputs)
       end
-      @pipeline_run.update!(status: "completed", finished_at: Time.current) if completed
+      PipelineRunRepository.mark_completed(@pipeline_run) if completed
     end
 
     # Tells the run it is alive; an in-progress run without a recent beat is stale (PipelineRun.blocking).
     def beat
-      @pipeline_run.update_columns(heartbeat_at: Time.current)
+      PipelineRunRepository.beat(@pipeline_run)
     end
 
     def handle_step_failure(action_runs)
       failed_run = action_runs.find { |ar| ar.status == "failed" }
       return false unless failed_run
 
-      @pipeline_run.update!(status: "failed", error: failed_run.error, finished_at: Time.current)
-      # Equivalent mutant: dropping this `true` is undetectable. ActiveRecord::Persistence#update!
-      # returns true on success (raising otherwise), so the explicit result is redundant.
+      PipelineRunRepository.mark_failed(@pipeline_run, failed_run.error)
+      # Equivalent mutant: dropping this `true` is undetectable. mark_failed returns update!'s
+      # true on success (raising otherwise), so the explicit result is redundant.
       true
     end
 
@@ -66,27 +66,15 @@ module Orchestration
         runnable = action_runs.select { |ar| ar.status == "pending" }
         run_actions_in_parallel(runnable) if runnable.any?
       end
-      reload_action_runs(action_runs)
-    end
-
-    # One query for the step's fresh statuses and outputs, instead of a
-    # `reload` per action run.
-    def reload_action_runs(action_runs)
-      fresh = ActionRun.where(id: action_runs.map(&:id)).includes(:step_action).index_by(&:id)
-      action_runs.map { |ar| fresh.fetch(ar.id) }
+      ActionRunRepository.reload_all(action_runs)
     end
 
     def prepare_action_runs(step, previous_outputs)
       step.step_actions.to_a.map do |step_action|
-        action_run = create_action_run(step_action)
+        action_run = ActionRunRepository.create_pending(@pipeline_run, step_action)
         resolve_action_input(action_run, step_action, previous_outputs)
         action_run
       end # : Array[ActionRun]
-    end
-
-    def create_action_run(step_action)
-      empty_input = empty_object # : json_object
-      @pipeline_run.action_runs.create!(step_action: step_action, status: "pending", input: empty_input) # : ActionRun
     end
 
     def resolve_action_input(action_run, step_action, previous_outputs)
@@ -94,9 +82,9 @@ module Orchestration
         input_mapping: step_action.input_mapping || empty_object,
         previous_outputs: previous_outputs
       ).resolve
-      action_run.update!(input: resolved)
+      ActionRunRepository.assign_input(action_run, resolved)
     rescue InputMappingResolver::UnknownOutputKey, InputMappingResolver::MissingPath => e
-      action_run.update!(status: "failed", error: e.message, finished_at: Time.current)
+      ActionRunRepository.mark_failed(action_run, e.message)
     end
 
     def run_actions_in_parallel(action_runs)

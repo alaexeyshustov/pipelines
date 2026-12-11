@@ -1,0 +1,5 @@
+module Orchestration
+  module ActionRepository
+    def self.first_for_agent: (Agent agent) -> Action?
+  end
+end

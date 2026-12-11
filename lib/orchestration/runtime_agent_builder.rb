@@ -46,7 +46,7 @@ module Orchestration
     end
 
     def runtime_chat
-      @chat || Chat.create!
+      @chat || ChatRepository.create
     end
   end
 end

@@ -1,0 +1,11 @@
+module DocumentRepository
+  AWAITING_CLASSIFICATION: Array[String]
+
+  def self.awaiting_classification: (Array[Integer] ids) -> Array[Document]
+  def self.untagged_ids: (Array[Integer] ids) -> Array[Integer]
+  def self.unembedded_tagged_among: (Array[Integer] ids) -> Array[Document]
+  def self.attachment_ids_of_tagged: (Array[Integer] email_ids) -> Array[Integer]
+  def self.unfinished_attachment_ids: () -> Array[Integer]
+
+  private def self.unembedded_tagged: () -> ActiveRecord::Relation
+end

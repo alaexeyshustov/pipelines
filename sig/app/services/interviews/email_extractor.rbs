@@ -1,10 +1,15 @@
 module Interviews
   class EmailExtractor
-    class Result
-      attr_reader interview: Interview?
+    class Result < Data
+      include ServiceResult
 
-      def self.new: (interview: Interview?) -> instance
+      attr_reader interview: Interview?
+      attr_reader error: StandardError?
+
+      def self.new: (interview: Interview?, error: StandardError?) -> instance
     end
+
+    ERRORS: Array[singleton(StandardError)]
 
     TAG: String
     INSTRUCTIONS: String

@@ -2,11 +2,15 @@ class GistUploader
   GITHUB_API: String
   API_VERSION: String
   GIST_ID_FORMAT: Regexp
+  NETWORK_ERRORS: Array[singleton(StandardError)]
 
   class Result < Data
-    attr_reader url: String?
+    include ServiceResult
 
-    def self.new: (url: String?) -> instance
+    attr_reader url: String?
+    attr_reader error: StandardError?
+
+    def self.new: (url: String?, error: StandardError?) -> instance
   end
 
   class ApiError < StandardError
@@ -27,10 +31,12 @@ class GistUploader
 
   private
 
-  def validate_id: () -> void
-  def ensure_secret!: () -> void
-  def request: (Symbol method, String path, ?_ToJson? body) -> json_object
-  def parse_body: (Net::HTTPResponse res) -> json_object_value
+  def failure: (StandardError error) -> Result
+  def invalid_id_error: () -> InvalidGistId?
+  def public_gist_error: () -> ApiError?
+  def write: (String content) -> (json_object | ApiError)
+  def request: (Symbol method, String path, ?_ToJson? body) -> (json_object | ApiError)
+  def parse_body: (Net::HTTPResponse res) -> json_object_value?
   def build_http_client: (URI::Generic uri) -> Net::HTTP
   def build_http_request: (Symbol method, URI::Generic uri, _ToJson? body) -> (Net::HTTP::Get | Net::HTTP::Post | Net::HTTP::Patch)
 end

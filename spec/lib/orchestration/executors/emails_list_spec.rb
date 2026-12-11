@@ -14,7 +14,15 @@ RSpec.describe Orchestration::Executors::EmailsList do
   end
 
   def sync_result(mode: "incremental", email_ids: [], counts: self.counts)
-    Email::InboxSync::Result.new(mode:, counts:, email_ids:)
+    Email::InboxSync::Result.new(mode:, counts:, email_ids:, error: nil)
+  end
+
+  def sync_failure(error, mode: nil) = Email::InboxSync::Result.new(mode:, counts: nil, email_ids: nil, error:)
+
+  def stub_failure(error, provider: nil, mode: nil)
+    stub = allow(Email::InboxSync).to receive(:call)
+    stub = stub.with(hash_including(provider:)) if provider
+    stub.and_return(sync_failure(error, mode:))
   end
 
   def stub_sync(provider, result = sync_result, date_from: nil, date_to: nil)
@@ -213,7 +221,7 @@ RSpec.describe Orchestration::Executors::EmailsList do
 
   describe "provider failures" do
     it "reports a provider without credentials as skipped and still reads the other" do
-      allow(Email::InboxSync).to receive(:call).with(hash_including(provider: "gmail")).and_raise(Emails::NotConfigured, "no creds")
+      stub_failure(Emails::NotConfigured.new("no creds"), provider: "gmail")
       stub_sync("yahoo", sync_result(email_ids: [ create(:email, provider: "yahoo").id ]))
 
       output = execute
@@ -224,7 +232,7 @@ RSpec.describe Orchestration::Executors::EmailsList do
     end
 
     it "reports any other error per provider with the message and does not fail the step while another provider worked", :aggregate_failures do
-      allow(Email::InboxSync).to receive(:call).with(hash_including(provider: "gmail")).and_raise(Google::Apis::ServerError, "gmail down")
+      stub_failure(Google::Apis::ServerError.new("gmail down"), provider: "gmail")
       stub_sync("yahoo")
 
       output = execute
@@ -235,8 +243,7 @@ RSpec.describe Orchestration::Executors::EmailsList do
     end
 
     it "reports the mode that was attempted when the sync got as far as picking one", :aggregate_failures do
-      failure = Email::InboxSync::Failure.new(Google::Apis::ServerError.new("gmail down"), "rescan_window")
-      allow(Email::InboxSync).to receive(:call).with(hash_including(provider: "gmail")).and_raise(failure)
+      stub_failure(Google::Apis::ServerError.new("gmail down"), provider: "gmail", mode: "rescan_window")
       stub_sync("yahoo")
 
       entry = execute["providers"]["gmail"]
@@ -245,14 +252,14 @@ RSpec.describe Orchestration::Executors::EmailsList do
     end
 
     it "raises when one provider was skipped and the other failed, since none worked" do
-      allow(Email::InboxSync).to receive(:call).with(hash_including(provider: "gmail")).and_raise(Emails::NotConfigured)
-      allow(Email::InboxSync).to receive(:call).with(hash_including(provider: "yahoo")).and_raise(RuntimeError, "imap down")
+      stub_failure(Emails::NotConfigured.new, provider: "gmail")
+      stub_failure(RuntimeError.new("imap down"), provider: "yahoo")
 
       expect { execute }.to raise_error(StandardError, /imap down/)
     end
 
     it "raises when every requested provider failed, with the per-provider JSON in the message", :aggregate_failures do
-      allow(Email::InboxSync).to receive(:call).and_raise(RuntimeError, "boom")
+      stub_failure(RuntimeError.new("boom"))
 
       expect { execute }.to raise_error(StandardError) do |error|
         expect(error.message).to include('boom')
@@ -263,13 +270,13 @@ RSpec.describe Orchestration::Executors::EmailsList do
     end
 
     it "raises when every requested provider was skipped for lack of credentials" do
-      allow(Email::InboxSync).to receive(:call).and_raise(Emails::NotConfigured)
+      stub_failure(Emails::NotConfigured.new)
 
       expect { execute }.to raise_error(StandardError, /Output: .*skipped/m)
     end
 
     it "raises when the only requested provider failed" do
-      allow(Email::InboxSync).to receive(:call).and_raise(RuntimeError, "boom")
+      stub_failure(RuntimeError.new("boom"))
 
       expect { described_class.call(providers: %w[yahoo]) }.to raise_error(StandardError, /Output: /)
     end

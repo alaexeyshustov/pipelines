@@ -3,6 +3,13 @@ require "rails_helper"
 RSpec.describe Document::TextExtractor do
   def extract(**) = described_class.call(**).text
 
+  # The Unsupported error of a failed extraction (its text is nil).
+  def unsupported(**)
+    result = described_class.call(**)
+    expect(result).to have_attributes(failure?: true, text: nil, error: an_instance_of(Document::TextExtractor::Unsupported))
+    result.error
+  end
+
   def stub_ocr(pages: [ { "index" => 0, "markdown" => "# Page one" }, { "index" => 1, "markdown" => "Page two" } ])
     stub_request(:post, "https://api.mistral.ai/v1/ocr").to_return(
       status: 200, headers: { "Content-Type" => "application/json" },
@@ -48,9 +55,32 @@ RSpec.describe Document::TextExtractor do
     expect(extract(data: "just text", mime_type: "text/plain", filename: "n.txt")).to eq("just text")
   end
 
-  it "raises Unsupported for other types" do
-    expect { extract(data: "x", mime_type: "application/zip", filename: "a.zip") }
-      .to raise_error(Document::TextExtractor::Unsupported)
+  it "returns an Unsupported failure for other types" do
+    expect(unsupported(data: "x", mime_type: "application/zip", filename: "a.zip").message).to eq('Cannot extract text from "application/zip"')
+  end
+
+  it "has no error on success" do
+    expect(described_class.call(data: "x", mime_type: "text/plain", filename: "n.txt")).to have_attributes(success?: true, error: nil)
+  end
+
+  it "returns an OCR provider error as the failure" do
+    stub_request(:post, "https://api.mistral.ai/v1/ocr").to_return(status: 400, body: { message: "bad" }.to_json)
+    result = described_class.call(data: "%PDF-1.4", mime_type: "application/pdf", filename: "cv.pdf")
+    expect(result).to have_attributes(text: nil, error: a_kind_of(RubyLLM::Error))
+  end
+
+  it "returns an unreadable docx as an Unsupported failure" do
+    expect(unsupported(data: "not a zip", mime_type: described_class::DOCX, filename: "a.docx").message).to start_with("Unreadable docx: ")
+  end
+
+  it "raises a missing-file error outside docx extraction instead of calling it an unreadable docx" do
+    allow(RubyLLM).to receive(:ocr).and_raise(Errno::ENOENT, "tmp")
+    expect { described_class.call(data: "%PDF-1.4", mime_type: "application/pdf", filename: "cv.pdf") }.to raise_error(Errno::ENOENT)
+  end
+
+  it "returns a docx without word/document.xml as an Unsupported failure" do
+    data = Zip::OutputStream.write_buffer { |zip| zip.put_next_entry("other.xml"); zip.write("<x/>") }.string
+    expect(unsupported(data:, mime_type: described_class::DOCX, filename: "a.docx").message).to eq("Unreadable docx: no word/document.xml")
   end
 
   it "infers a generic application/octet-stream type from the filename" do
@@ -61,14 +91,12 @@ RSpec.describe Document::TextExtractor do
   end
 
   it "stays unsupported when a generic type has no recognisable extension" do
-    expect { extract(data: "x", mime_type: "application/octet-stream", filename: "blob") }
-      .to raise_error(Document::TextExtractor::Unsupported)
+    expect(unsupported(data: "x", mime_type: "application/octet-stream", filename: "blob").message).to start_with("Cannot extract text from")
   end
 
   it "does not send unsupported image formats (svg, heic) to OCR" do
     stub = stub_ocr
-    expect { extract(data: "<svg/>", mime_type: "image/svg+xml", filename: "a.svg") }
-      .to raise_error(Document::TextExtractor::Unsupported)
+    unsupported(data: "<svg/>", mime_type: "image/svg+xml", filename: "a.svg")
     expect(stub).not_to have_been_requested
   end
 
@@ -81,15 +109,14 @@ RSpec.describe Document::TextExtractor do
   it "refuses files above the OCR size limit without calling OCR" do
     stub = stub_ocr
     stub_const("#{described_class}::MAX_OCR_BYTES", 4)
-    expect { extract(data: "%PDF-1.4", mime_type: "application/pdf", filename: "big.pdf") }
-      .to raise_error(Document::TextExtractor::Unsupported, /too large/)
+    expect(unsupported(data: "%PDF-1.4", mime_type: "application/pdf", filename: "big.pdf").message).to eq("File too large to OCR (8 bytes)")
     expect(stub).not_to have_been_requested
   end
 
   it "refuses a docx whose word/document.xml declares a size above the limit" do
     stub_const("#{described_class}::MAX_DOCX_XML_BYTES", 10)
-    expect { extract(data: docx([ "Hello World, long enough" ]), mime_type: described_class::DOCX, filename: "a.docx") }
-      .to raise_error(Document::TextExtractor::Unsupported, /too large/)
+    expect(unsupported(data: docx([ "Hello World, long enough" ]), mime_type: described_class::DOCX, filename: "a.docx").message)
+      .to match(/\Adocx text too large \(\d+ bytes\)\z/)
   end
 
   # Rewrites the uncompressed-size field of the local file header and the central directory entry.
@@ -106,8 +133,8 @@ RSpec.describe Document::TextExtractor do
     xml = %(<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>#{'<w:p/>' * 2000}</w:body></w:document>)
     data = Zip::OutputStream.write_buffer { |zip| zip.put_next_entry("word/document.xml"); zip.write(xml) }.string
 
-    expect { extract(data: with_forged_docx_size(data, 10), mime_type: described_class::DOCX, filename: "a.docx") }
-      .to raise_error(Document::TextExtractor::Unsupported, /too large/)
+    expect(unsupported(data: with_forged_docx_size(data, 10), mime_type: described_class::DOCX, filename: "a.docx").message)
+      .to eq("docx text too large (over 1000 bytes)")
   end
 
   it "separates text across line breaks, tabs and paragraphs in docx" do

@@ -18,7 +18,7 @@ module Orchestration
       end
 
       def execute
-        classify(Email, @email_ids)
+        classify(EmailRepository, @email_ids)
       end
     end
   end

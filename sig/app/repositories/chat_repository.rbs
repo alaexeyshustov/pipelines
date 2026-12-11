@@ -1,0 +1,3 @@
+module ChatRepository
+  def self.create: () -> Chat
+end

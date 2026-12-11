@@ -5,9 +5,11 @@
 #   (skipped when no kept tag has subtags). A tag whose answer is "none" gets no subtag. Nothing is ever created.
 # - Writes +source: llm+ taggings (confidence = tag probability). Re-tagging replaces the item's previous llm
 #   taggings; +source: manual+ taggings are never changed, and a tag that has one is not judged at all.
-# - Provider errors (RubyLLM::Error) propagate before anything is written, so earlier taggings survive.
+# - Provider and transport errors (RubyLLM::Error, ApplicationJob::TRANSPORT_ERRORS) are returned as the Result's
+#   error, with nil taggings; they happen before anything is written, so earlier taggings survive.
 class Tags::Classifier
-  Result = Data.define(:taggings)
+  Result = Data.define(:taggings, :error) { include ServiceResult }
+  ERRORS = [ RubyLLM::Error, *ApplicationJob::TRANSPORT_ERRORS ].freeze
 
   MAX_CHARS = 4_000
   NO_SUBTAG = "none_of_the_above".freeze
@@ -22,12 +24,14 @@ class Tags::Classifier
 
   def call
     tags = candidate_tags
-    return Result.new(taggings: replace_llm_taggings([])) if tags.empty?
+    return Result.new(taggings: replace_llm_taggings([]), error: nil) if tags.empty?
 
     kept_tags = kept(tags)
     subtags = subtags_for(kept_tags.map(&:first))
     assignments = kept_tags.map { |tag, probability| [ tag, probability, subtags[tag] ] } # : Array[[Tag, Float, Subtag?]]
-    Result.new(taggings: replace_llm_taggings(assignments))
+    Result.new(taggings: replace_llm_taggings(assignments), error: nil)
+  rescue *ERRORS => error
+    Result.new(taggings: nil, error:)
   end
 
   private

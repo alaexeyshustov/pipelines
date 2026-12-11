@@ -60,8 +60,22 @@ RSpec.describe Document::Download do
     expect(yahoo).to have_received(:attachment).with("77:101", "2")
   end
 
-  it "raises for an unsupported source_ref" do
-    document = create(:document, source_ref: { "provider" => "outlook" })
-    expect { described_class.call(document) }.to raise_error(described_class::Unsupported)
+  it "returns an Unsupported failure for an unsupported source_ref" do
+    result = described_class.call(create(:document, source_ref: { "provider" => "outlook" }))
+    expect(result).to have_attributes(failure?: true, data: nil, filename: nil, mime_type: nil)
+    expect(result.error).to be_a(described_class::Unsupported).and have_attributes(message: 'Cannot download from "outlook"')
+  end
+
+  it "returns a source error as the failure" do
+    stub_request(:get, %r{attachments/att_1}).to_return(status: 500, body: "{}")
+    result = described_class.call(create(:document, title: "offer.pdf"))
+    expect(result).to have_attributes(failure?: true, data: nil, error: a_kind_of(StandardError))
+  end
+
+  it "has no error on success" do
+    stub_request(:get, %r{attachments/att_1}).to_return(
+      status: 200, headers: { "Content-Type" => "application/json" }, body: { data: Base64.urlsafe_encode64("x") }.to_json
+    )
+    expect(described_class.call(create(:document, title: "offer.pdf"))).to have_attributes(success?: true, error: nil)
   end
 end

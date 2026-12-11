@@ -15,8 +15,6 @@ module Orchestration
       def execute: () -> output
 
       private
-
-      def unembedded: () -> ActiveRecord::Relation
     end
   end
 end

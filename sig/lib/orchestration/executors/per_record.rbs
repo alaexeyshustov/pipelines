@@ -6,7 +6,8 @@ module Orchestration
 
       private
 
-      def each_record: [R < ActiveRecord::Base] (ActiveRecord::Relation scope, Array[Integer] ids, Array[json_object] failed) { (R record) -> void } -> void
+      def each_record: [R < ActiveRecord::Base] (Array[R] records, Array[Integer] ids, Array[json_object] failed) { (R record) -> void } -> void
+      def in_order: [R < ActiveRecord::Base] (Array[R] records, Array[Integer] ids) -> Array[R]
       def failure: (Integer id, String message) -> json_object
     end
   end

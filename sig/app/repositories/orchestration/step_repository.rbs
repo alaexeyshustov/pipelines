@@ -1,0 +1,6 @@
+module Orchestration
+  module StepRepository
+    def self.output_keys: (Step step) -> Array[String]
+    def self.update_input_mapping: (StepAction step_action, json_object input_mapping) -> true
+  end
+end

@@ -1,0 +1,19 @@
+module RuboCop
+  module Cop
+    module App
+      class NoRaiseInService < ::RuboCop::Cop::Base
+        MSG: String
+        RESTRICT_ON_SEND: Array[Symbol]
+
+        def on_send: (::RuboCop::Cop::_Node node) -> void
+
+        private
+
+        def service_file?: () -> bool
+        def kernel_raise?: (::RuboCop::Cop::_Node? receiver) -> bool
+        def rollback?: (::RuboCop::Cop::_Node node) -> bool
+        def inside_transaction?: (::RuboCop::Cop::_Node node) -> bool
+      end
+    end
+  end
+end

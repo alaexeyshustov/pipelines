@@ -1,0 +1,13 @@
+module Orchestration
+  module ActionRunRepository
+    type agent_snapshot = { model: String?, prompt: String?, tools: Array[String], output_schema: json_object? }
+
+    def self.create_pending: (PipelineRun pipeline_run, StepAction step_action) -> ActionRun
+    def self.reload_all: (Array[ActionRun] action_runs) -> Array[ActionRun]
+    def self.assign_input: (ActionRun action_run, json_object input) -> true
+    def self.mark_running: (ActionRun action_run) -> true
+    def self.mark_completed: (ActionRun action_run, json_object_value output) -> true
+    def self.mark_failed: (ActionRun action_run, String error, ?details: json_object?) -> true
+    def self.record_agent: (ActionRun action_run, chat_id: (Integer | String)?, agent_snapshot: agent_snapshot) -> bool
+  end
+end

@@ -1,0 +1,8 @@
+module Orchestration
+  module PipelineRunRepository
+    def self.mark_running: (PipelineRun run) -> true
+    def self.mark_completed: (PipelineRun run) -> true
+    def self.mark_failed: (PipelineRun run, String? error) -> true
+    def self.beat: (PipelineRun run) -> bool
+  end
+end

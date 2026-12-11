@@ -19,7 +19,7 @@ Prosopite.ignore_queries = [
 
 Prosopite.allow_stack_paths = [
   # Steps run in sequence, each needing the previous step's outputs.
-  /PipelineRunner#reload_action_runs/,
+  /ActionRunRepository\.reload_all/,
   # Each action gets its own chat; RubyLLM loads it when instructions are set.
   /RuntimeAgentBuilder#apply_prompt/,
   # One lookup per agent in a step; the resolver caches it for the run.

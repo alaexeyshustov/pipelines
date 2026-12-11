@@ -12,7 +12,7 @@ module Orchestration
       last = run.heartbeat_at
       return if last && last > INTERVAL.ago # steep:ignore
 
-      run.update_columns(heartbeat_at: Time.current)
+      PipelineRunRepository.beat(run)
     end
   end
 end

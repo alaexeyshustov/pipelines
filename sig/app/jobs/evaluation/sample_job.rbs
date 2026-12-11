@@ -8,6 +8,7 @@ module Evaluation
     private
 
     def run_sample: (Evaluation::Experiment experiment, Evaluation::DatasetSample dataset_sample) -> void
+    def new_sample: (Evaluation::Experiment experiment, Evaluation::DatasetSample dataset_sample) -> Evaluation::Sample
     def grade: (Evaluation::Experiment experiment, Evaluation::DatasetSample dataset_sample, Evaluation::Sample sample) -> void
     def finish_slot: (Evaluation::Experiment experiment) -> void
   end

@@ -18,7 +18,7 @@ RSpec.shared_examples "a classify executor" do |factory:, key:|
     untagged = create(factory, classification_status: "failed")
     broken = create(factory, classification_status: "pending")
     outcomes.merge!(tagged.id => classified("tagged"), untagged.id => classified("untagged"),
-                    broken.id => classified("failed", error: "RubyLLM::Error: overloaded"))
+                    broken.id => classified("failed", error: RubyLLM::Error.new("overloaded")))
 
     expect(execute(tagged, untagged, broken)).to eq(
       "tagged" => [ tagged.id ], "untagged" => [ untagged.id ],

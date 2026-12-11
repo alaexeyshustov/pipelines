@@ -16,7 +16,7 @@ module Orchestration
     private
 
     def unique_key(base)
-      taken     = @step.step_actions.pluck(:output_key)
+      taken     = StepRepository.output_keys(@step)
       candidate = base
       suffix    = 2
       while taken.include?(candidate)

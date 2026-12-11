@@ -30,11 +30,12 @@ module Evaluation
     end
 
     def generate
-      suggestions = Evaluation::MetricSuggester.call(agent_name: params[:agent_name]).metrics
+      result = Evaluation::MetricSuggester.call(agent_name: params[:agent_name])
+      error = result.error
+      return render json: { error: error.message }, status: :unprocessable_content if error
+
       render partial: "evaluation/metrics/suggestions",
-             locals: { suggestions: suggestions, agent_name: params[:agent_name] }
-    rescue Evaluation::MetricSuggester::Error => e
-      render json: { error: e.message }, status: :unprocessable_content
+             locals: { suggestions: result.metrics, agent_name: params[:agent_name] }
     end
 
     private

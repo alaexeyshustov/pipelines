@@ -1,0 +1,30 @@
+module Orchestration
+  # The ActionRuns of a pipeline run (PipelineRunner, ActionExecutor).
+  module ActionRunRepository
+    def self.create_pending(pipeline_run, step_action)
+      input = {} # : json_object
+      pipeline_run.action_runs.create!(step_action:, status: "pending", input:)
+    end
+
+    # The same runs, in the same order, with fresh status and output and their step actions loaded, in one query.
+    def self.reload_all(action_runs)
+      fresh = ActionRun.where(id: action_runs.map(&:id)).includes(:step_action).index_by(&:id)
+      action_runs.map { |action_run| fresh.fetch(action_run.id) }
+    end
+
+    def self.assign_input(action_run, input) = action_run.update!(input:)
+
+    def self.mark_running(action_run) = action_run.update!(status: "running", started_at: Time.current)
+
+    def self.mark_completed(action_run, output)
+      action_run.update!(status: "completed", output:, error: nil, error_details: nil, finished_at: Time.current)
+    end
+
+    def self.mark_failed(action_run, error, details: nil)
+      action_run.update!(status: "failed", error:, error_details: details, finished_at: Time.current)
+    end
+
+    # Records the agent's chat and configuration before it runs, without validations or callbacks.
+    def self.record_agent(action_run, chat_id:, agent_snapshot:) = action_run.update_columns(chat_id:, agent_snapshot:)
+  end
+end
