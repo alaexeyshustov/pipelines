@@ -25,6 +25,30 @@ RSpec.describe Orchestration::ActionRun do
     end
   end
 
+  describe 'uniqueness per (pipeline_run, step_action) (GH #185)' do
+    let(:pipeline_run) { create(:orchestration_pipeline_run) }
+    let(:step_action) { create(:orchestration_step_action) }
+
+    it 'rejects a second row for the same pipeline run and step action at the database level' do
+      create(:orchestration_action_run, pipeline_run: pipeline_run, step_action: step_action)
+
+      expect { create(:orchestration_action_run, pipeline_run: pipeline_run, step_action: step_action) }
+        .to raise_error(ActiveRecord::RecordNotUnique)
+    end
+
+    it 'allows the same step action in another pipeline run' do
+      create(:orchestration_action_run, pipeline_run: pipeline_run, step_action: step_action)
+
+      expect { create(:orchestration_action_run, step_action: step_action) }.not_to raise_error
+    end
+
+    it 'allows another step action in the same pipeline run' do
+      create(:orchestration_action_run, pipeline_run: pipeline_run, step_action: step_action)
+
+      expect { create(:orchestration_action_run, pipeline_run: pipeline_run) }.not_to raise_error
+    end
+  end
+
   describe '#ground_truth' do
     it 'returns the full output value' do
       action_run = create(:orchestration_action_run, output: { 'classification' => 'offer' })

@@ -1,4 +1,4 @@
-# ADR 0019: Persistence layer for orchestration, result-returning services
+# ADR 0020: Persistence layer for orchestration, result-returning services
 
 ## Status
 Accepted (GH #230; follow-up to #211, where Carton was not adopted)

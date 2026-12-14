@@ -6,6 +6,18 @@
     label: @run.status.capitalize,
     variant: Orchestration::RunStatusBadgeComponent::STATUS_VARIANTS.fetch(@run.status.to_s, :neutral)
   ) %>
+  <% if @run.resumable? %>
+    <% if @run.stale? %>
+      <% header.with_action(type: :dialog, label: "Resume",
+                            dialog_title: "Resume run ##{@run.id}? It has shown no sign of life for over #{Orchestration::PipelineRun::STALE_AFTER.inspect}; completed actions are kept, the rest run again.",
+                            url: resume_orchestration_pipeline_pipeline_run_path(@pipeline, @run),
+                            method: :post, confirm_label: "Resume", variant: :primary) %>
+    <% else %>
+      <% header.with_action(type: :button, label: "Resume",
+                            url: resume_orchestration_pipeline_pipeline_run_path(@pipeline, @run),
+                            method: :post, variant: :primary) %>
+    <% end %>
+  <% end %>
   <% header.with_action(type: :link, label: "Run History",
                         url: orchestration_pipeline_pipeline_runs_path(@pipeline),
                         variant: :ghost) %>

@@ -5,7 +5,7 @@ paths:
 
 # Services (`app/services`)
 
-Services never raise (ADR 0019, enforced by `App/NoRaiseInService`). A service that can fail returns a `Data.define` Result with an `error` member and `include ServiceResult`:
+Services never raise (ADR 0020, enforced by `App/NoRaiseInService`). A service that can fail returns a `Data.define` Result with an `error` member and `include ServiceResult`:
 
 ```ruby
 Result = Data.define(:url, :error) { include ServiceResult }

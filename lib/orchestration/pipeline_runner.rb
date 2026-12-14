@@ -2,6 +2,12 @@ module Orchestration
   class PipelineRunner
     include SteepHacks
 
+    # Another worker holds the run; the job retries once the claim could have gone stale.
+    class Busy < StandardError; end
+
+    # This worker's claim was taken over (it looked dead to the others); it must stop without writing the run.
+    class Superseded < StandardError; end
+
     # `prompt_resolver:` accepts the PromptResolver port as a class/factory (the
     # default) or an already-built instance. Resolver classes MUST be
     # instance-based (respond to `.new`, and the instance to `#call`) rather than
@@ -10,17 +16,28 @@ module Orchestration
     # deviates from the house `.call`-singleton service convention.
     def initialize(pipeline_run, prompt_resolver: Orchestration.prompt_resolver)
       @pipeline_run = pipeline_run
+      @step_action_runs = StepActionRuns.new(pipeline_run)
       @prompt_resolver = prompt_resolver.respond_to?(:new) ? prompt_resolver.new : prompt_resolver # steep:ignore
       raise ArgumentError, "prompt_resolver must respond to #call" unless @prompt_resolver.respond_to?(:call) # steep:ignore
     end
 
     def run
-      PipelineRunRepository.mark_running(@pipeline_run)
-      previous_outputs = build_initial_outputs
-      process_steps(previous_outputs)
+      @claim_token = PipelineRunRepository.claim(@pipeline_run)
+      return skip_unclaimed unless @claim_token
+
+      PipelineRunRepository.reload(@pipeline_run)
+      process_steps(build_initial_outputs)
     end
 
     private
+
+    # A finished run is a no-op; a live one is busy; a stale one that another run of the pipeline blocks is dropped.
+    def skip_unclaimed
+      PipelineRunRepository.reload(@pipeline_run)
+      return if PipelineRun::TERMINAL_STATUSES.include?(@pipeline_run.status)
+
+      raise Busy, "pipeline run #{@pipeline_run.id} is being processed" unless @pipeline_run.stale?
+    end
 
     def build_initial_outputs
       initial_input = @pipeline_run.initial_input
@@ -29,28 +46,40 @@ module Orchestration
 
     def process_steps(previous_outputs)
       steps = PipelineRepository.enabled_steps(@pipeline_run.pipeline)
-      completed = steps.each do |step|
+      finished = steps.all? { |step| process_step(step, previous_outputs) }
+      ensure_owned!(PipelineRunRepository.mark_completed(@pipeline_run, @claim_token)) if finished
+    end
+
+    # False when the step failed. A step finished by an earlier attempt is not executed again; its outputs still
+    # feed the later steps.
+    def process_step(step, previous_outputs)
+      action_runs = @step_action_runs.prepare(step)
+      unless action_runs.all? { |ar| ar.status == "completed" }
         beat
-        action_runs = run_step(step, previous_outputs)
+        action_runs = run_step(action_runs, previous_outputs)
         beat
-        break if handle_step_failure(action_runs)
-        accumulate_step_outputs(action_runs, previous_outputs)
+        return false if handle_step_failure(action_runs)
       end
-      PipelineRunRepository.mark_completed(@pipeline_run) if completed
+      accumulate_step_outputs(action_runs, previous_outputs)
+      true
     end
 
     # Tells the run it is alive; an in-progress run without a recent beat is stale (PipelineRun.blocking).
     def beat
-      PipelineRunRepository.beat(@pipeline_run)
+      ensure_owned!(PipelineRunRepository.beat(@pipeline_run, @claim_token))
+    end
+
+    # A run write applies only while this worker still owns the run; otherwise it was taken over and must not touch
+    # it any more.
+    def ensure_owned!(written)
+      raise Superseded, "pipeline run #{@pipeline_run.id} was taken over" unless written
     end
 
     def handle_step_failure(action_runs)
       failed_run = action_runs.find { |ar| ar.status == "failed" }
       return false unless failed_run
 
-      PipelineRunRepository.mark_failed(@pipeline_run, failed_run.error)
-      # Equivalent mutant: dropping this `true` is undetectable. mark_failed returns update!'s
-      # true on success (raising otherwise), so the explicit result is redundant.
+      ensure_owned!(PipelineRunRepository.mark_failed(@pipeline_run, @claim_token, failed_run.error))
       true
     end
 
@@ -60,31 +89,13 @@ module Orchestration
       end
     end
 
-    def run_step(step, previous_outputs)
-      action_runs = prepare_action_runs(step, previous_outputs)
+    def run_step(action_runs, previous_outputs)
+      action_runs.each { |ar| @step_action_runs.resolve_input(ar, previous_outputs) if ar.status == "pending" }
       unless action_runs.any? { |ar| ar.status == "failed" }
         runnable = action_runs.select { |ar| ar.status == "pending" }
         run_actions_in_parallel(runnable) if runnable.any?
       end
       ActionRunRepository.reload_all(action_runs)
-    end
-
-    def prepare_action_runs(step, previous_outputs)
-      step.step_actions.to_a.map do |step_action|
-        action_run = ActionRunRepository.create_pending(@pipeline_run, step_action)
-        resolve_action_input(action_run, step_action, previous_outputs)
-        action_run
-      end # : Array[ActionRun]
-    end
-
-    def resolve_action_input(action_run, step_action, previous_outputs)
-      resolved = InputMappingResolver.new(
-        input_mapping: step_action.input_mapping || empty_object,
-        previous_outputs: previous_outputs
-      ).resolve
-      ActionRunRepository.assign_input(action_run, resolved)
-    rescue InputMappingResolver::UnknownOutputKey, InputMappingResolver::MissingPath => e
-      ActionRunRepository.mark_failed(action_run, e.message)
     end
 
     def run_actions_in_parallel(action_runs)

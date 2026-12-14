@@ -15,6 +15,18 @@ RSpec.describe Orchestration::ActionRunRepository do
     expect(created.reload).to have_attributes(pipeline_run:, step_action:, status: "pending", input: {})
   end
 
+  it ".reset puts a run back to pending and empty" do
+    chat = create(:chat)
+    action_run.update!(status: "failed", input: { "a" => 1 }, output: { "b" => 2 }, error: "boom",
+                       error_details: { "category" => "x" }, chat:, agent_snapshot: { "model" => "m" },
+                       started_at: now, finished_at: now)
+
+    described_class.reset(action_run)
+
+    expect(action_run.reload).to have_attributes(status: "pending", input: {}, output: nil, error: nil, error_details: nil,
+                                                 chat_id: nil, agent_snapshot: nil, started_at: nil, finished_at: nil)
+  end
+
   it ".reload_all returns fresh copies in the given order, with their step actions loaded" do
     first, second = create_list(:orchestration_action_run, 2, pipeline_run:)
     Orchestration::ActionRun.where(id: second.id).update_all(status: "completed")

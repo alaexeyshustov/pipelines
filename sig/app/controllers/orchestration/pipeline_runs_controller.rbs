@@ -8,9 +8,11 @@ module Orchestration
 
     def index: () -> void
     def show: () -> void
+    def resume: () -> void
 
     private
 
     def set_pipeline: () -> void
+    def set_run: () -> void
   end
 end

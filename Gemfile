@@ -9,7 +9,7 @@ gem "aasm", "~> 6.0"
 gem "view_component", "~> 4.6"
 
 # LLM
-gem "ruby_llm", "~> 2.2.2"
+gem "ruby_llm", "~> 2.2.3"
 gem "schematist"
 gem "ruby_llm-monitoring"
 
@@ -75,7 +75,7 @@ group :development do
   gem "steep", "~> 2.1", require: false
   gem "rbs_rails", "~> 0.13.1"
   # 0.x is an evaluation trial upstream; pin exactly and regenerate .rigor-baseline.yml on bump (GH #171).
-  gem "rigortype", "0.4.8", require: false
+  gem "rigortype", "0.4.9", require: false
   gem "ruby-lsp"
 end
 

@@ -2,7 +2,10 @@ module Orchestration
   module ActionRunRepository
     type agent_snapshot = { model: String?, prompt: String?, tools: Array[String], output_schema: json_object? }
 
+    RESET_ATTRIBUTES: Hash[Symbol, String?]
+
     def self.create_pending: (PipelineRun pipeline_run, StepAction step_action) -> ActionRun
+    def self.reset: (ActionRun action_run) -> true
     def self.reload_all: (Array[ActionRun] action_runs) -> Array[ActionRun]
     def self.assign_input: (ActionRun action_run, json_object input) -> true
     def self.mark_running: (ActionRun action_run) -> true

@@ -1,5 +1,6 @@
 module Orchestration
   class PipelineRun < ApplicationRecord
+    type owned_attributes = Hash[Symbol, String | Time | ActiveSupport::TimeWithZone | nil]
     type relation = _Relation[PipelineRun, Integer]
 
     class ActiveRecord_Associations_CollectionProxy < ::ActiveRecord::Associations::CollectionProxy
@@ -9,6 +10,9 @@ module Orchestration
       def recent_first: () -> PipelineRun::relation
       def in_progress: () -> PipelineRun::relation
       def blocking: () -> PipelineRun::relation
+      def stale: () -> PipelineRun::relation
+      def resumable: () -> PipelineRun::relation
+      def claimable: () -> PipelineRun::relation
     end
 
     STATUSES: Array[String]
@@ -16,12 +20,26 @@ module Orchestration
     TERMINAL_STATUSES: Array[String]
     TRIGGERED_BY: Array[String]
     STALE_AFTER: ActiveSupport::Duration
+    LAST_SIGN_OF_LIFE_SQL: String
 
     def self.table_name: () -> String
     def self.recent_first: () -> relation
     def self.in_progress: () -> relation
     def self.blocking: () -> relation
+    def self.stale: () -> relation
+    def self.resumable: () -> relation
+    def self.claimable: () -> relation
+    def self.unblocked_sql: () -> String
+    def self.claim: (Integer id) -> String?
 
+    def owned_update: (String? token, owned_attributes attributes) -> bool
+    def stale?: () -> bool
+    def resumable?: () -> bool
+    def resume: () -> bool
+
+    def pipeline_id: () -> Integer
+    def claim_token: () -> String?
+    def claim_token=: (String?) -> String?
     def status: () -> String?
     def status=: (String?) -> String?
     def triggered_by: () -> String?
@@ -40,5 +58,10 @@ module Orchestration
     def pipeline: () -> Pipeline
     def pipeline=: (Pipeline) -> Pipeline
     def action_runs: () -> ActionRun::ActiveRecord_Associations_CollectionProxy
+
+    private
+
+    def reset_for_resume: () -> bool
+    def resume_refusal: () -> String
   end
 end

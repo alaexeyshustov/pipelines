@@ -1,9 +1,20 @@
 module Orchestration
   # The ActionRuns of a pipeline run (PipelineRunner, ActionExecutor).
   module ActionRunRepository
+    RESET_ATTRIBUTES = {
+      status: "pending", output: nil, error: nil, error_details: nil, chat_id: nil, agent_snapshot: nil,
+      started_at: nil, finished_at: nil
+    }.freeze
+
     def self.create_pending(pipeline_run, step_action)
       input = {} # : json_object
       pipeline_run.action_runs.create!(step_action:, status: "pending", input:)
+    end
+
+    # Puts a run back to pending and empty in place, for a resumed pipeline run to execute it again.
+    def self.reset(action_run)
+      input = {} # : json_object
+      action_run.update!(**RESET_ATTRIBUTES, input:)
     end
 
     # The same runs, in the same order, with fresh status and output and their step actions loaded, in one query.

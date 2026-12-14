@@ -84,4 +84,68 @@ RSpec.describe "Pipeline run flow", :js do
     click_link "Run History"
     expect(page).to have_content("Completed", wait: 5)
   end
+
+  # GH #185: resuming an interrupted run from the run page (system specs run jobs inline).
+  describe "resuming a run" do
+    let(:step_two) { create(:orchestration_step, pipeline: pipeline, name: "summarize", position: 2) }
+    let(:second_step_action) do
+      create(:orchestration_step_action, step: step_two, position: 1, output_key: "summary",
+             action: create(:orchestration_action, agent: classify_agent_record))
+    end
+    let(:first_step_action) { Orchestration::StepAction.find_by!(step: step) }
+    let(:completed_at) { Time.zone.local(2026, 3, 1, 10, 0, 5) }
+
+    def open_run_page(run)
+      visit orchestration_pipeline_pipeline_run_path(pipeline, run)
+    end
+
+    it "shows Resume for a failed run, and clicking it finishes only the unfinished step", :aggregate_failures do # rubocop:disable RSpec/ExampleLength
+      second_step_action
+      run = create(:orchestration_pipeline_run, pipeline: pipeline, status: "failed", error: "boom",
+                   started_at: 1.hour.ago, finished_at: 50.minutes.ago)
+      done = create(:orchestration_action_run, pipeline_run: run, step_action: first_step_action, status: "completed",
+                    output: { "results" => [] }, started_at: Time.zone.local(2026, 3, 1, 10), finished_at: completed_at)
+      failed = create(:orchestration_action_run, pipeline_run: run, step_action: second_step_action, status: "failed",
+                      error: "boom", finished_at: 50.minutes.ago)
+      mistral_stub = stub_mistral_classification
+
+      open_run_page(run)
+      click_button "Resume"
+
+      expect(page).to have_content("Completed", wait: 5)
+      expect(run.reload).to have_attributes(status: "completed", error: nil)
+      expect(mistral_stub).to have_been_requested.times(1)
+      expect(done.reload).to have_attributes(status: "completed", finished_at: completed_at)
+      expect(failed.reload.status).to eq("completed")
+      expect(Orchestration::ActionRun.where(pipeline_run: run).count).to eq(2)
+    end
+
+    it "offers Resume for a stale running run" do
+      run = create(:orchestration_pipeline_run, pipeline: pipeline, status: "running",
+                   started_at: 1.hour.ago, heartbeat_at: 11.minutes.ago)
+
+      open_run_page(run)
+
+      expect(page).to have_button("Resume")
+    end
+
+    it "shows no Resume button for a run that is still running" do
+      run = create(:orchestration_pipeline_run, pipeline: pipeline, status: "running",
+                   started_at: 1.hour.ago, heartbeat_at: 1.minute.ago)
+
+      open_run_page(run)
+
+      expect(page).to have_content("Running")
+      expect(page).to have_no_button("Resume")
+      expect(page).to have_no_link("Resume")
+    end
+
+    it "shows no Resume button for a completed run" do
+      run = create(:orchestration_pipeline_run, pipeline: pipeline, status: "completed")
+
+      open_run_page(run)
+
+      expect(page).to have_no_button("Resume")
+    end
+  end
 end

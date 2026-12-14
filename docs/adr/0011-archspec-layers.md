@@ -14,7 +14,7 @@ Dependency direction was convention only. Violations crept in (a model callback 
 1. `interface`: controllers, components, helpers
 2. `application`: services, forms, jobs, `lib/orchestration`, `lib/evaluation`, `lib/pipeline`, rake tasks (`lib/tasks/**/*.rake`)
 3. `tools`: `app/tools`
-4. `persistence`: `app/repositories` (added by [ADR 0019](0019-persistence-layer-and-service-results.md), GH #230)
+4. `persistence`: `app/repositories` (added by [ADR 0020](0020-persistence-layer-and-service-results.md), GH #230)
 5. `domain`: models
 6. `infra`: `lib/emails`, `lib/embeddings`
 
@@ -29,7 +29,7 @@ Existing violations are recorded in `archspec_todo.yml` (matched by fingerprint)
 `reflect :rails` adds what Rails resolves at runtime (association targets, custom validators, conditional concern effects), so e.g. a `has_many` from an orchestration model to an `Evaluation::*` model breaks the component rule. `archspec reflect --environment test` boots the app once and writes `archspec_facts/rails.yml`, which is committed: CI runs plain `check` and never boots the app, and fails with `facts.stale` when a model or reflection input changed without regenerating the facts (see `docs/claude/gotchas.md`).
 
 Other archspec 1.2 features, not adopted (GH #249):
-- `descendants_of:` for `Data.define` results: ~~`App/ServiceResultMustUseDataDefine`~~ `App/ServiceMustDefineResult` (renamed in #247; it now also requires every service to define `Result = Data.define(...)`) already enforces the result shape; #230 kept `Data.define` results with a shared `ServiceResult` shape and enforces it with cops instead (ADR 0019).
+- `descendants_of:` for `Data.define` results: ~~`App/ServiceResultMustUseDataDefine`~~ `App/ServiceMustDefineResult` (renamed in #247; it now also requires every service to define `Result = Data.define(...)`) already enforces the result shape; #230 kept `Data.define` results with a shared `ServiceResult` shape and enforces it with cops instead (ADR 0020).
 - ERB view components: views are mostly ViewComponents (already in `interface`); add a `views` component only with a concrete agreed rule.
 
 ## Consequences
