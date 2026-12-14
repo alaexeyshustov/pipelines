@@ -75,7 +75,7 @@ group :development do
   gem "steep", "~> 2.1", require: false
   gem "rbs_rails", "~> 0.13.1"
   # 0.x is an evaluation trial upstream; pin exactly and regenerate .rigor-baseline.yml on bump (GH #171).
-  gem "rigortype", "0.4.8", require: false
+  gem "rigortype", "0.4.9", require: false
   gem "ruby-lsp"
 end
 
