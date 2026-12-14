@@ -94,4 +94,123 @@ RSpec.describe "Orchestration::PipelineRuns" do
       expect(response.body).to include("Action timed out")
     end
   end
+
+  describe "Resume button on GET .../pipeline_runs/:id (GH #185)" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+
+    def show(run) = get(orchestration_pipeline_pipeline_run_path(pipeline, run))
+
+    it "shows a Resume button posting to the resume route for a failed run" do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+
+      show(run)
+
+      expect(response.body).to include("Resume")
+      expect(response.body).to include(resume_orchestration_pipeline_pipeline_run_path(pipeline, run))
+    end
+
+    it "shows it for a stale running run" do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "running", started_at: 1.hour.ago, heartbeat_at: 11.minutes.ago)
+
+      show(run)
+
+      expect(response.body).to include(resume_orchestration_pipeline_pipeline_run_path(pipeline, run))
+    end
+
+    it "does not show it for an active run with a fresh heartbeat" do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "running", started_at: 1.hour.ago, heartbeat_at: 1.minute.ago)
+
+      show(run)
+
+      expect(response.body).not_to include("Resume")
+      expect(response.body).not_to include(resume_orchestration_pipeline_pipeline_run_path(pipeline, run))
+    end
+
+    it "does not show it for a completed run" do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+
+      show(run)
+
+      expect(response.body).not_to include("Resume")
+    end
+  end
+
+  describe "POST /orchestration/pipelines/:pipeline_id/pipeline_runs/:id/resume (GH #185)" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+    let(:run_path) { orchestration_pipeline_pipeline_run_path(pipeline, run) }
+
+    def resume = post(resume_orchestration_pipeline_pipeline_run_path(pipeline, run))
+
+    context "with a failed run" do
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "failed", error: "boom") }
+
+      it "resets the run, enqueues PipelineRunJob with its id and redirects to the run with a notice", :aggregate_failures do
+        expect { resume }.to have_enqueued_job(PipelineRunJob).with(run.id).exactly(:once)
+
+        expect(response).to redirect_to(run_path)
+        expect(flash[:notice]).to be_present
+        expect(run.reload).to have_attributes(status: "pending", error: nil)
+      end
+    end
+
+    context "with a stale running run" do
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "running", started_at: 1.hour.ago, heartbeat_at: 11.minutes.ago) }
+
+      it "accepts it" do
+        expect { resume }.to have_enqueued_job(PipelineRunJob).with(run.id)
+
+        expect(response).to redirect_to(run_path)
+        expect(flash[:notice]).to be_present
+      end
+    end
+
+    context "with an active run with a fresh heartbeat" do
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "running", started_at: 1.hour.ago, heartbeat_at: 1.minute.ago) }
+
+      it "refuses: nothing enqueued, alert shown, run untouched", :aggregate_failures do
+        expect { resume }.not_to have_enqueued_job(PipelineRunJob)
+
+        expect(response).to redirect_to(run_path)
+        expect(flash[:alert]).to be_present
+        expect(flash[:notice]).to be_blank
+        expect(run.reload.status).to eq("running")
+      end
+    end
+
+    context "with a completed run" do
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "completed") }
+
+      it "refuses with an alert and enqueues nothing", :aggregate_failures do
+        expect { resume }.not_to have_enqueued_job(PipelineRunJob)
+
+        expect(response).to redirect_to(run_path)
+        expect(flash[:alert]).to be_present
+        expect(run.reload.status).to eq("completed")
+      end
+    end
+
+    context "when another run of the pipeline is already active" do
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "failed") }
+
+      before { create(:orchestration_pipeline_run, pipeline:, status: "running", heartbeat_at: 1.minute.ago) }
+
+      it "refuses with an alert and enqueues nothing" do
+        expect { resume }.not_to have_enqueued_job(PipelineRunJob)
+
+        expect(flash[:alert]).to be_present
+        expect(run.reload.status).to eq("failed")
+      end
+    end
+
+    context "with a run that belongs to another pipeline" do
+      let(:run) { create(:orchestration_pipeline_run, status: "failed") }
+
+      it "responds 404 and enqueues nothing" do
+        expect { resume }.not_to have_enqueued_job(PipelineRunJob)
+
+        expect(response).to have_http_status(:not_found)
+        expect(run.reload.status).to eq("failed")
+      end
+    end
+  end
 end

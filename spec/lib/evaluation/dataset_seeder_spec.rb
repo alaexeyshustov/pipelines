@@ -8,7 +8,7 @@ RSpec.describe Evaluation::DatasetSeeder do
   let(:pipeline_run) { create(:orchestration_pipeline_run, pipeline: step_action.step.pipeline) }
   let(:chat) { create(:chat) }
 
-  def build_action_run(status: "completed", chat: self.chat, step_action: self.step_action)
+  def build_action_run(status: "completed", chat: self.chat, step_action: self.step_action, pipeline_run: self.pipeline_run)
     create(:orchestration_action_run,
            step_action: step_action,
            pipeline_run: pipeline_run,
@@ -93,7 +93,7 @@ RSpec.describe Evaluation::DatasetSeeder do
     end
 
     it "respects sample_size limit" do
-      3.times { build_action_run(chat: create(:chat)) }
+      3.times { build_action_run(chat: create(:chat), pipeline_run: create(:orchestration_pipeline_run, pipeline: step_action.step.pipeline)) }
 
       described_class.call(agent_name: agent_name, sample_size: 2)
 

@@ -2,24 +2,32 @@ module Orchestration
   class PipelineRunner
     include SteepHacks
 
+    class Busy < StandardError
+    end
+
+    class Superseded < StandardError
+    end
+
     @pipeline_run: PipelineRun
     @prompt_resolver: _PromptResolver
+    @step_action_runs: StepActionRuns
+    @claim_token: String?
 
     def initialize: (PipelineRun pipeline_run, ?prompt_resolver: _PromptResolverFactory | _PromptResolver) -> void
     def run: () -> void
 
     private
 
+    def skip_unclaimed: () -> void
     def build_initial_outputs: () -> Hash[String, json_object]
     def process_steps: (Hash[String, json_object] previous_outputs) -> void
+    def process_step: (Step step, Hash[String, json_object] previous_outputs) -> bool
     def beat: () -> void
+    def write_owned!: (PipelineRun::owned_attributes attributes) -> void
     def handle_step_failure: (Array[ActionRun] action_runs) -> bool
     def accumulate_step_outputs: (Array[ActionRun] action_runs, Hash[String, json_object] previous_outputs) -> void
-    def run_step: (Step step, Hash[String, json_object] previous_outputs) -> Array[ActionRun]
-    def prepare_action_runs: (Step step, Hash[String, json_object] previous_outputs) -> Array[ActionRun]
+    def run_step: (Array[ActionRun] action_runs, Hash[String, json_object] previous_outputs) -> Array[ActionRun]
     def reload_action_runs: (Array[ActionRun] action_runs) -> Array[ActionRun]
-    def create_action_run: (StepAction step_action) -> ActionRun
-    def resolve_action_input: (ActionRun action_run, StepAction step_action, Hash[String, json_object] previous_outputs) -> void
     def run_actions_in_parallel: (Array[ActionRun] action_runs) -> void
     def execute_action: (ActionRun action_run) -> void
   end

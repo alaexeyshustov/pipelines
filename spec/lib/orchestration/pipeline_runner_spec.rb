@@ -1443,8 +1443,8 @@ RSpec.describe Orchestration::PipelineRunner do
 
     it 'clears the current run when the runner itself raises' do
       allow(Orchestration::Executors::DriveDocumentsSync).to receive(:call).and_return({ "ok" => true })
-      allow(pipeline_run).to receive(:update!).and_call_original
-      allow(pipeline_run).to receive(:update!).with(hash_including(status: "completed")).and_raise(ActiveRecord::StatementInvalid, "db gone")
+      allow(pipeline_run).to receive(:owned_update).and_call_original
+      allow(pipeline_run).to receive(:owned_update).with(anything, hash_including(status: "completed")).and_raise(ActiveRecord::StatementInvalid, "db gone")
 
       expect { described_class.new(pipeline_run).run }.to raise_error(ActiveRecord::StatementInvalid)
       expect(Orchestration::Current.pipeline_run).to be_nil
@@ -1458,6 +1458,465 @@ RSpec.describe Orchestration::PipelineRunner do
       described_class.new(pipeline_run).run
 
       expect(pipeline_run.reload).to have_attributes(status: "failed", heartbeat_at: start)
+    end
+  end
+
+  # GH #185: claiming and resuming runs. Service actions with a recording executor stand in for real work; each
+  # step action carries a `tag` so a call can be told from another.
+  shared_context 'with recording service steps' do
+    let(:sync)     { Orchestration::Executors::DriveDocumentsSync }
+    let(:calls)    { [] }
+    let(:failing)  { [] }
+    let(:run_pipeline) { pipeline }
+
+    before do
+      allow(sync).to receive(:call) do |**input|
+        calls << input
+        raise "boom #{input[:tag]}" if failing.include?(input[:tag])
+
+        { "tag" => input[:tag], "upstream" => input[:upstream] }
+      end
+    end
+
+    def called_tags = calls.pluck(:tag)
+
+    def add_step(position, name: "step#{position}", **attributes)
+      create(:orchestration_step, pipeline: run_pipeline, name:, position:, **attributes)
+    end
+
+    def add_step_action(step, tag, mapping: {}, position: 1)
+      create(:orchestration_step_action,
+             step:, action: create(:orchestration_action, :service_kind, agent_class: sync.name),
+             position:, output_key: "out_#{tag}",
+             input_mapping: { "tag" => { "value" => tag } }.merge(mapping))
+    end
+
+    def stale_run(**attributes)
+      create(:orchestration_pipeline_run, pipeline: run_pipeline, status: "running",
+             started_at: 30.minutes.ago, heartbeat_at: 20.minutes.ago, **attributes)
+    end
+
+    def fresh_run(**attributes)
+      create(:orchestration_pipeline_run, pipeline: run_pipeline, status: "running",
+             started_at: 30.minutes.ago, heartbeat_at: 1.minute.ago, **attributes)
+    end
+
+    def seed_action_run(run, step_action, status: "completed", **attributes)
+      create(:orchestration_action_run, pipeline_run: run, step_action:, status:, **attributes)
+    end
+
+    def action_run_for(run, step_action) = Orchestration::ActionRun.find_by!(pipeline_run: run, step_action:)
+
+    def stored(run) = Orchestration::PipelineRun.find(run.id)
+  end
+
+  describe 'claim (GH #185)' do
+    include_context 'with recording service steps'
+
+    let!(:sa_first) { add_step_action(add_step(1), "s1") } # rubocop:disable RSpec/LetSetup
+    let!(:sa_second) { add_step_action(add_step(2), "s2") }
+
+    it 'exposes Busy and Superseded errors' do
+      expect([ described_class::Busy, described_class::Superseded ]).to all(be < StandardError)
+    end
+
+    it 'is a no-op for a completed run: nothing created, status unchanged, no executor call' do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+
+      expect { described_class.new(run).run }.not_to change(Orchestration::ActionRun, :count)
+
+      expect(stored(run).status).to eq("completed")
+      expect(sync).not_to have_received(:call)
+    end
+
+    it 'is a no-op for a failed run and keeps its error' do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed", error: "earlier")
+
+      expect { described_class.new(run).run }.not_to change(Orchestration::ActionRun, :count)
+
+      expect(stored(run)).to have_attributes(status: "failed", error: "earlier")
+      expect(sync).not_to have_received(:call)
+    end
+
+    it 'raises Busy for a running run with a fresh heartbeat and executes nothing', :aggregate_failures do
+      run = fresh_run
+
+      expect { described_class.new(run).run }.to raise_error(described_class::Busy)
+
+      expect(sync).not_to have_received(:call)
+      expect(stored(run).status).to eq("running")
+      expect(Orchestration::ActionRun.count).to eq(0)
+    end
+
+    it 'claims and completes a stale running run' do
+      run = stale_run
+
+      described_class.new(run).run
+
+      expect(stored(run)).to have_attributes(status: "completed", claim_token: be_present)
+      expect(called_tags).to eq(%w[s1 s2])
+    end
+
+    it 'drops a stale running run silently (no Busy) when another blocking run of the pipeline exists', :aggregate_failures do
+      run = stale_run
+      other = fresh_run
+
+      expect { described_class.new(run).run }.not_to raise_error
+
+      expect(sync).not_to have_received(:call)
+      expect(stored(run).status).to eq("running")
+      expect(stored(other).status).to eq("running")
+      expect(Orchestration::ActionRun.count).to eq(0)
+    end
+
+    it 'raises Busy for a second runner that arrives while the first holds the claim, executing nothing twice' do # rubocop:disable RSpec/ExampleLength
+      run = create(:orchestration_pipeline_run, pipeline:, status: "pending")
+      second_outcome = nil
+      allow(sync).to receive(:call) do |**input|
+        calls << input
+        if calls.size == 1
+          begin
+            described_class.new(Orchestration::PipelineRun.find(run.id)).run
+          rescue described_class::Busy => e
+            second_outcome = e
+          end
+        end
+        { "tag" => input[:tag] }
+      end
+
+      described_class.new(run).run
+
+      expect(second_outcome).to be_a(described_class::Busy)
+      expect(called_tags).to eq(%w[s1 s2])
+      expect(stored(run).status).to eq("completed")
+    end
+
+    it 'raises Superseded at the next step boundary when the claim token changed, without overwriting the status' do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "pending")
+      allow(sync).to receive(:call) do |**input|
+        calls << input
+        Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "someone-else", status: "running")
+        { "tag" => input[:tag] }
+      end
+
+      expect { described_class.new(run).run }.to raise_error(described_class::Superseded)
+
+      expect(called_tags).to eq(%w[s1])
+      expect(stored(run)).to have_attributes(status: "running", claim_token: "someone-else")
+    end
+
+    it 'raises Superseded at the next step boundary when the run is resumed mid-run, leaving the status pending' do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "pending")
+      allow(sync).to receive(:call) do |**input|
+        calls << input
+        Orchestration::PipelineRun.where(id: run.id).update_all(heartbeat_at: 11.minutes.ago)
+        Orchestration::PipelineRun.find(run.id).resume
+        { "tag" => input[:tag] }
+      end
+
+      expect { described_class.new(run).run }.to raise_error(described_class::Superseded)
+
+      expect(called_tags).to eq(%w[s1])
+      expect(stored(run)).to have_attributes(status: "pending", claim_token: nil, finished_at: nil)
+    end
+
+    it 'does not write the final completed status when the token changed during the last step' do # rubocop:disable RSpec/ExampleLength
+      run = create(:orchestration_pipeline_run, pipeline:, status: "pending")
+      sa_second.step.update!(enabled: false)
+      allow(sync).to receive(:call) do |**input|
+        Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "someone-else")
+        { "tag" => input[:tag] }
+      end
+
+      begin
+        described_class.new(run).run
+      rescue described_class::Superseded
+        nil # raising here is allowed; overwriting the status is not
+      end
+
+      expect(stored(run)).to have_attributes(status: "running", claim_token: "someone-else", finished_at: nil)
+    end
+
+    it 'does not write the failed status when the token changed before the step failed' do # rubocop:disable RSpec/ExampleLength
+      run = create(:orchestration_pipeline_run, pipeline:, status: "pending")
+      allow(sync).to receive(:call) do |**|
+        Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "someone-else")
+        raise "boom"
+      end
+
+      begin
+        described_class.new(run).run
+      rescue described_class::Superseded
+        nil
+      end
+
+      expect(stored(run)).to have_attributes(status: "running", error: nil)
+    end
+  end
+
+  describe 'resume (GH #185)' do
+    include_context 'with recording service steps'
+
+    let(:step_one) { add_step(1) }
+    let(:step_two) { add_step(2) }
+    let(:initial_input) { { "q" => 1 } }
+
+    context 'when step 1 completed and step 2 failed, via a real first run' do
+      let!(:sa_first) { add_step_action(step_one, "s1") }
+      let!(:sa_second) do
+        add_step_action(step_two, "s2", mapping: { "upstream" => { "from" => "out_s1" }, "init" => { "from" => "_initial" } })
+      end
+      let(:failing) { [ "s2" ] }
+      let(:first_run) { create(:orchestration_pipeline_run, pipeline:, status: "pending", initial_input:) }
+
+      before do
+        described_class.new(first_run).run
+        failing.clear
+        calls.clear
+      end
+
+      it 'starts out failed with step 2 failed' do
+        expect(stored(first_run).status).to eq("failed")
+        expect(action_run_for(first_run, sa_second).status).to eq("failed")
+      end
+
+      it 'does not call the executor for the completed step and runs the failed one' do
+        expect(stored(first_run).resume).to be(true)
+
+        described_class.new(stored(first_run)).run
+
+        expect(called_tags).to eq(%w[s2])
+        expect(stored(first_run)).to have_attributes(status: "completed", error: nil)
+      end
+
+      it 'feeds step 2 the stored output of step 1 and _initial' do
+        stored(first_run).resume
+
+        described_class.new(stored(first_run)).run
+
+        expect(calls.first).to include(
+          upstream: { "tag" => "s1", "upstream" => nil },
+          init: { "q" => 1 }
+        )
+        expect(action_run_for(first_run, sa_second).input).to eq(
+          "tag" => "s2", "upstream" => { "tag" => "s1", "upstream" => nil }, "init" => { "q" => 1 }
+        )
+      end
+
+      it 'keeps the completed ActionRun untouched and resets the failed one in place' do
+        done_before = action_run_for(first_run, sa_first)
+        failed_before = action_run_for(first_run, sa_second)
+        stored(first_run).resume
+
+        described_class.new(stored(first_run)).run
+
+        done_after = action_run_for(first_run, sa_first)
+        expect(done_after).to have_attributes(id: done_before.id, status: "completed", output: done_before.output,
+                                              started_at: done_before.started_at, finished_at: done_before.finished_at)
+        expect(action_run_for(first_run, sa_second)).to have_attributes(id: failed_before.id, status: "completed", error: nil)
+      end
+
+      it 'leaves exactly one ActionRun per step action' do
+        stored(first_run).resume
+
+        described_class.new(stored(first_run)).run
+
+        expect(Orchestration::ActionRun.where(pipeline_run: first_run).group(:step_action_id).count.values).to eq([ 1, 1 ])
+      end
+    end
+
+    context 'when only some actions of a parallel step failed' do
+      let!(:sa_a) { add_step_action(step_one, "a", position: 1) }
+      let!(:sa_b) { add_step_action(step_one, "b", position: 2) }
+      let!(:sa_c) do
+        add_step_action(step_two, "c", mapping: { "a" => { "from" => "out_a" }, "b" => { "from" => "out_b" } })
+      end
+      let(:run) { stale_run }
+      let!(:done_a) { seed_action_run(run, sa_a, output: { "tag" => "a" }, started_at: 25.minutes.ago, finished_at: 24.minutes.ago) }
+      let!(:failed_b) do
+        seed_action_run(run, sa_b, status: "failed", error: "boom b", finished_at: 24.minutes.ago,
+                                   error_details: { "category" => "x" })
+      end
+
+      it 're-runs only the failed action' do
+        described_class.new(run).run
+
+        expect(called_tags).to eq(%w[b c])
+      end
+
+      it 'reuses the same rows, completes them and creates only the missing one', :aggregate_failures do
+        expect { described_class.new(run).run }.to change(Orchestration::ActionRun, :count).from(2).to(3)
+
+        expect(action_run_for(run, sa_a)).to have_attributes(id: done_a.id, status: "completed", output: { "tag" => "a" })
+        expect(action_run_for(run, sa_b)).to have_attributes(id: failed_b.id, status: "completed", error: nil, error_details: nil)
+        expect(stored(run).status).to eq("completed")
+      end
+
+      it 'hands the next step the outputs of both the kept and the re-run action' do
+        described_class.new(run).run
+
+        expect(action_run_for(run, sa_c).input).to eq(
+          "tag" => "c", "a" => { "tag" => "a" }, "b" => { "tag" => "b", "upstream" => nil }
+        )
+      end
+    end
+
+    context 'when a parallel step failed while resolving the input mapping of one action' do
+      let!(:sa_a) { add_step_action(step_one, "a", position: 1) } # rubocop:disable RSpec/LetSetup
+      let!(:sa_b) do
+        add_step_action(step_one, "b", position: 2, mapping: { "x" => { "from" => "nonexistent" } })
+      end
+      let(:first_run) { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
+
+      before do
+        described_class.new(first_run).run
+        sa_b.update!(input_mapping: { "tag" => { "value" => "b" } }) # rubocop:disable App/NoUpdateInBefore
+        calls.clear
+      end
+
+      it 'fails the first run without executing the sibling' do
+        expect(stored(first_run).status).to eq("failed")
+        expect(Orchestration::ActionRun.where(pipeline_run: first_run).pluck(:status)).to match_array(%w[pending failed])
+      end
+
+      it 'runs both actions after the mapping is fixed and the run is resumed, reusing the rows', :aggregate_failures do
+        ids = Orchestration::ActionRun.where(pipeline_run: first_run).pluck(:id)
+
+        expect(stored(first_run).resume).to be(true)
+        described_class.new(stored(first_run)).run
+
+        expect(called_tags).to match_array(%w[a b])
+        expect(stored(first_run).status).to eq("completed")
+        expect(Orchestration::ActionRun.where(pipeline_run: first_run).pluck(:id)).to match_array(ids)
+      end
+    end
+
+    context 'when an action was left running by a dead worker' do
+      let!(:sa_first) { add_step_action(step_one, "s1") }
+      let(:run) { stale_run }
+      let(:chat) { create(:chat) }
+      let!(:orphan) do
+        seed_action_run(run, sa_first, status: "running", input: { "tag" => "old" }, output: nil, started_at: 25.minutes.ago,
+                                       chat_id: chat.id, agent_snapshot: { "model" => "m" }, error: "stale error",
+                                       error_details: { "category" => "x" }, finished_at: 24.minutes.ago)
+      end
+
+      it 're-runs it in place' do
+        described_class.new(run).run
+
+        expect(called_tags).to eq(%w[s1])
+        expect(Orchestration::ActionRun.where(pipeline_run: run).pluck(:id)).to eq([ orphan.id ])
+        expect(stored(run).status).to eq("completed")
+      end
+
+      it 'clears chat, snapshot, error and error details left over from the earlier attempt' do
+        described_class.new(run).run
+
+        expect(orphan.reload).to have_attributes(
+          status: "completed", chat_id: nil, agent_snapshot: nil, error: nil, error_details: nil,
+          input: { "tag" => "s1" }, output: { "tag" => "s1", "upstream" => nil }
+        )
+        expect(orphan.started_at).to be > 5.minutes.ago
+        expect(orphan.finished_at).to be > 5.minutes.ago
+      end
+    end
+
+    context 'when a completed ActionRun has no output' do
+      let!(:sa_first) { add_step_action(step_one, "s1") }
+      let!(:sa_second) { add_step_action(step_two, "s2", mapping: { "upstream" => { "from" => "out_s1" } }) } # rubocop:disable RSpec/LetSetup
+      let(:run) { stale_run }
+
+      before { seed_action_run(run, sa_first, output: nil) }
+
+      it 'passes {} downstream and does not re-run it' do
+        described_class.new(run).run
+
+        expect(calls).to eq([ { tag: "s2", upstream: {} } ])
+      end
+    end
+
+    context 'when a step was added since the run' do
+      let!(:sa_first) { add_step_action(step_one, "s1") }
+      let(:run) { stale_run }
+
+      before do
+        seed_action_run(run, sa_first, output: { "tag" => "s1" })
+        add_step_action(step_two, "s2", mapping: { "upstream" => { "from" => "out_s1" } })
+      end
+
+      it 'executes the new step and completes the run', :aggregate_failures do
+        described_class.new(run).run
+
+        expect(called_tags).to eq(%w[s2])
+        expect(calls.first[:upstream]).to eq({ "tag" => "s1" })
+        expect(stored(run).status).to eq("completed")
+        expect(Orchestration::ActionRun.where(pipeline_run: run).count).to eq(2)
+      end
+    end
+
+    context 'when a step was disabled since the run' do
+      let!(:sa_first) { add_step_action(step_one, "s1") }
+      let!(:sa_second) { add_step_action(step_two, "s2") }
+      let(:step_three) { add_step(3) }
+      let!(:sa_third) { add_step_action(step_three, "s3", mapping: { "x" => { "from" => "out_s2" } }) }
+      let(:run) { stale_run }
+
+      before do
+        seed_action_run(run, sa_first, output: { "tag" => "s1" })
+        seed_action_run(run, sa_second, output: { "tag" => "s2" })
+        step_two.update!(enabled: false) # rubocop:disable App/NoUpdateInBefore
+      end
+
+      it 'skips the disabled step and does not offer its output downstream (UnknownOutputKey)' do
+        described_class.new(run).run
+
+        expect(called_tags).to be_empty
+        expect(action_run_for(run, sa_third)).to have_attributes(status: "failed", error: 'unknown output key: "out_s2"')
+        expect(stored(run).status).to eq("failed")
+      end
+
+      it 'leaves the disabled step\'s ActionRun alone' do
+        stale = Orchestration::ActionRun.find_by!(pipeline_run: run, step_action: sa_second)
+        stale.update_columns(status: "failed", error: "old")
+        sa_third.update!(input_mapping: { "tag" => { "value" => "s3" } })
+
+        described_class.new(run).run
+
+        expect(stale.reload).to have_attributes(status: "failed", error: "old")
+        expect(called_tags).to eq(%w[s3])
+        expect(stored(run).status).to eq("completed")
+      end
+    end
+
+    context 'when counting queries' do
+      def action_run_selects(run)
+        count = 0
+        counter = lambda do |*, payload|
+          count += 1 if payload[:sql].match?(/\ASELECT .*FROM "orchestration_action_runs"/) && payload[:name] != "SCHEMA"
+        end
+        ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { described_class.new(run).run }
+        count
+      end
+
+      def seeded_run_with_completed_steps(count) # rubocop:disable Metrics/AbcSize
+        local = create(:orchestration_pipeline)
+        steps = (1..(count + 1)).map { |i| create(:orchestration_step, pipeline: local, name: "n#{local.id}-#{i}", position: i) }
+        run = create(:orchestration_pipeline_run, pipeline: local, status: "running",
+                                                    started_at: 30.minutes.ago, heartbeat_at: 20.minutes.ago)
+        steps.each_with_index do |step, index|
+          step_action = create(:orchestration_step_action, step:, output_key: "k#{local.id}_#{index}",
+                                                           action: create(:orchestration_action, :service_kind, agent_class: sync.name))
+          create(:orchestration_action_run, pipeline_run: run, step_action:, status: "completed", output: {}) if index < count
+        end
+        run
+      end
+
+      it 'looks up the run\'s ActionRuns the same number of times however many steps are already completed' do
+        few = action_run_selects(seeded_run_with_completed_steps(1))
+        many = action_run_selects(seeded_run_with_completed_steps(4))
+
+        expect(many).to eq(few)
+      end
     end
   end
 end

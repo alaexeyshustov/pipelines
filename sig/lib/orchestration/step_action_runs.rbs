@@ -1,0 +1,20 @@
+module Orchestration
+  class StepActionRuns
+    include SteepHacks
+
+    RESET_ATTRIBUTES: Hash[Symbol, String?]
+
+    @pipeline_run: PipelineRun
+    @existing: Hash[Integer, ActionRun]
+
+    def initialize: (PipelineRun pipeline_run) -> void
+    def prepare: (Step step) -> Array[ActionRun]
+    def resolve_input: (ActionRun action_run, Hash[String, json_object] previous_outputs) -> void
+
+    private
+
+    def existing: () -> Hash[Integer, ActionRun]
+    def create: (StepAction step_action) -> ActionRun
+    def reset: (ActionRun action_run) -> ActionRun
+  end
+end
