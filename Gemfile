@@ -9,7 +9,7 @@ gem "aasm", "~> 6.0"
 gem "view_component", "~> 4.6"
 
 # LLM
-gem "ruby_llm", "~> 2.2.2"
+gem "ruby_llm", "~> 2.2.3"
 gem "schematist"
 gem "ruby_llm-monitoring"
 
