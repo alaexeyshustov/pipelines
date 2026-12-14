@@ -1,11 +1,14 @@
 class Document
   class Download
     class Result < Data
-      attr_reader data: String
-      attr_reader filename: String
-      attr_reader mime_type: String
+      include ServiceResult
 
-      def self.new: (data: String, filename: String, mime_type: String) -> instance
+      attr_reader data: String?
+      attr_reader filename: String?
+      attr_reader mime_type: String?
+      attr_reader error: StandardError?
+
+      def self.new: (data: String?, filename: String?, mime_type: String?, error: StandardError?) -> instance
     end
 
     class Unsupported < StandardError
@@ -20,6 +23,7 @@ class Document
 
     private
 
+    def failure: (StandardError error) -> Result
     def from_email: (Hash[String, String | Integer | bool | nil] ref) -> Result
     def from_drive: (Hash[String, String | Integer | bool | nil] ref) -> Result
     def filename: (String name, String? mime_type) -> String

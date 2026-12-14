@@ -19,7 +19,7 @@ module Orchestration
     private
 
     def first_executor
-      step = @pipeline.enabled_steps.includes(step_actions: :action).first
+      step = PipelineRepository.enabled_steps(@pipeline).first
       action = step&.step_actions&.min_by { |step_action| step_action.position.to_i }&.action
       ServiceRegistry.lookup(action&.agent_class) unless action&.agent?
     end

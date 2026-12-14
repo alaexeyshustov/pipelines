@@ -86,9 +86,10 @@ module PipelineCLI
         resolved_token = require_token(token)
         csv = Interviews::CsvExportService.call(ids: nil).csv
         result = GistUploader.call(csv, token: resolved_token, gist_id: gist_id.presence || ENV["GIST_ID"], filename: filename)
-        puts "Uploaded: #{result.url}"
-      rescue GistUploader::ApiError => e
-        puts "Upload failed: #{e.message}"
+        error = result.error
+        return puts("Uploaded: #{result.url}") unless error
+
+        puts "Upload failed: #{error.message}"
         exit 1
       end
 

@@ -4,10 +4,10 @@
 # set, which classifies it again (Tags::Classifier then replaces only its llm taggings). After a successful run the
 # status is "tagged" when the record has any tagging, manual ones included, otherwise "untagged".
 #
-# A RubyLLM::Error marks the record "failed" and is returned in the Result. Transport errors
-# (ApplicationJob::TRANSPORT_ERRORS) mark it "failed" too but are re-raised, so a job's retry_on still applies.
+# A classifier failure (a RubyLLM::Error or a transport error, see Tags::Classifier) marks the record "failed" and is
+# returned as the Result's error; a job re-raises a transport error to reach its retry_on.
 class Tags::Classify
-  Result = Data.define(:status, :error)
+  Result = Data.define(:status, :error) { include ServiceResult }
 
   def self.call(item, force: false)
     new(item, force:).call
@@ -21,13 +21,10 @@ class Tags::Classify
   def call
     return Result.new(status: "skipped", error: nil) unless due?
 
-    Tags::Classifier.call(@item)
+    error = Tags::Classifier.call(@item).error
+    return Result.new(status: mark("failed"), error:) if error
+
     Result.new(status: mark(@item.taggings.exists? ? "tagged" : "untagged"), error: nil)
-  rescue *ApplicationJob::TRANSPORT_ERRORS
-    mark("failed")
-    raise
-  rescue RubyLLM::Error => error
-    Result.new(status: mark("failed"), error: error.message)
   end
 
   private

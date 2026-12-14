@@ -22,17 +22,11 @@ module Orchestration
       def execute
         embedded = Array.new # : Array[Integer]
         failed = Array.new # : Array[json_object]
-        skipped = Email.where(id: @email_ids).where.not(classification_status: "tagged").ids
-        each_record(unembedded, @email_ids, failed) do |email|
+        skipped = EmailRepository.untagged_ids(@email_ids)
+        each_record(EmailRepository.unembedded_tagged_among(@email_ids), @email_ids, failed) do |email|
           (Embeddings::Embed.call([ email ]).embedded.positive? ? embedded : skipped) << email.id
         end
         { "embedded" => embedded, "skipped" => skipped, "failed" => failed }
-      end
-
-      private
-
-      def unembedded
-        Email.without_embedding(model: LlmModels.embedding).where(classification_status: "tagged")
       end
     end
   end

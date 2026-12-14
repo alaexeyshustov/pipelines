@@ -46,10 +46,15 @@ module Evaluation
 
     def run_sample(experiment, dataset_sample)
       Evaluation::UsageScope.call(experiment) do
-        sample = experiment.samples.find_by(dataset_sample_id: dataset_sample.id) ||
-                 Evaluation::Sampler.call(experiment: experiment, dataset_sample: dataset_sample, prompt: experiment.prompt).sample
+        sample = experiment.samples.find_by(dataset_sample_id: dataset_sample.id) || new_sample(experiment, dataset_sample)
         grade(experiment, dataset_sample, sample)
       end
+    end
+
+    # A failed sampling run is re-raised here, so a transport error reaches retry_on and a RubyLLM::Error releases the slot.
+    def new_sample(experiment, dataset_sample)
+      result = Evaluation::Sampler.call(experiment: experiment, dataset_sample: dataset_sample, prompt: experiment.prompt)
+      result.sample || raise(result.error || ArgumentError.new("Sampler returned no sample"))
     end
 
     def grade(experiment, dataset_sample, sample)

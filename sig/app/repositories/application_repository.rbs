@@ -1,0 +1,8 @@
+module ApplicationRepository
+  Error: singleton(ActiveRecord::ActiveRecordError)
+
+  def self.transaction: [T] () { () -> T } -> T?
+  def self.rollback!: () -> bot
+  def self.save: (ActiveRecord::Base record) -> bool
+  def self.where_in: (_HasColumnNames model, String column, Array[json_object_value] values) -> Array[ApplicationRecord]
+end

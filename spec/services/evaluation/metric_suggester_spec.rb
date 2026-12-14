@@ -71,9 +71,10 @@ RSpec.describe Evaluation::MetricSuggester do
       expect { suggester.call }.not_to change(Evaluation::Metric, :count)
     end
 
-    it "raises Error when no prompt exists" do
-      expect { described_class.call(agent_name: "NonExistentAgent") }
-        .to raise_error(described_class::Error, /No prompt found/)
+    it "returns an Error failure and no metrics when no prompt exists" do
+      result = described_class.call(agent_name: "NonExistentAgent")
+      expect(result).to have_attributes(failure?: true, metrics: nil)
+      expect(result.error).to be_a(described_class::Error).and have_attributes(message: "No prompt found for agent 'NonExistentAgent'")
     end
 
     context "when a version is active" do
@@ -112,13 +113,17 @@ RSpec.describe Evaluation::MetricSuggester do
     context "when the output is not valid JSON" do
       let(:content) { "not json at all" }
 
-      it("raises Error") { expect { suggester.call }.to raise_error(described_class::Error) }
+      it "returns an Error failure naming the cause" do
+        expect(suggester.call.error).to be_a(described_class::Error).and have_attributes(message: /\AMetricSuggester failed: /)
+      end
     end
 
     context "when the output has no metrics array" do
       let(:content) { JSON.generate({ key: "value" }) }
 
-      it("raises Error") { expect { suggester.call }.to raise_error(described_class::Error, /metrics array/) }
+      it "returns an Error failure" do
+        expect(suggester.call.error).to be_a(described_class::Error).and have_attributes(message: "Expected a metrics array")
+      end
     end
 
     context "when a score has fewer than two levels or a choice fewer than two options" do

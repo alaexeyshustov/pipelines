@@ -24,11 +24,11 @@ module Orchestration
 
     def call
       pipelines = [] # : Array[Pipeline]
-      ActiveRecord::Base.transaction do
+      ApplicationRepository.transaction do
         pipelines = import_all
       end
       Result.new(pipelines: pipelines, errors: [])
-    rescue ImportError, ActiveRecord::ActiveRecordError => e
+    rescue ImportError, ApplicationRepository::Error => e
       Result.new(pipelines: [], errors: [ e.message ])
     end
 
@@ -102,8 +102,9 @@ module Orchestration
     end
 
     def find_or_create_agent(data, parent_label)
-      label = "#{parent_label} > agent #{data["name"].inspect}"
-      existing = data["name"].is_a?(String) ? Agent.find_by(name: data["name"]) : nil
+      name = data["name"]
+      label = "#{parent_label} > agent #{name.inspect}"
+      existing = name.is_a?(String) ? Agent.named(name) : nil
       return existing if existing
 
       array!(data["tools"], "#{label} tools")
@@ -127,17 +128,15 @@ module Orchestration
 
     def unique_name(name)
       base = name.to_s
-      return base unless Pipeline.exists?(name: base)
+      return base unless PipelineRepository.name_taken?(base)
 
       n = 2
-      n += 1 while Pipeline.exists?(name: "#{base} (#{n})")
+      n += 1 while PipelineRepository.name_taken?("#{base} (#{n})")
       "#{base} (#{n})"
     end
 
     def save!(record, label)
-      return if record.save
-
-      raise ImportError, "#{label}: #{record.errors.full_messages.join(', ')}"
+      raise ImportError, "#{label}: #{record.errors.full_messages.join(', ')}" unless ApplicationRepository.save(record)
     end
   end
 end

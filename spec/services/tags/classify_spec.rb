@@ -93,24 +93,14 @@ RSpec.describe Tags::Classify do
   end
 
   describe "errors" do
-    before { allow(Tags::Classifier).to receive(:call).and_raise(error) }
+    before { allow(Tags::Classifier).to receive(:call).and_return(Tags::Classifier::Result.new(taggings: nil, error:)) }
 
-    context "when the provider rejects the call (a RubyLLM::Error)" do
-      let(:error) { RubyLLM::Error.new("overloaded") }
+    [ RubyLLM::Error, RubyLLM::ConnectionError, Net::OpenTimeout, Net::ReadTimeout ].each do |klass|
+      context "when the classifier fails with #{klass}" do
+        let(:error) { klass.new("overloaded") }
 
-      it "marks the item failed and returns the message, without raising" do
-        expect(status_of(result)).to eq("failed")
-        expect(result.error).to include("overloaded")
-        expect(item.reload).to be_failed
-      end
-    end
-
-    [ RubyLLM::ConnectionError, Net::OpenTimeout, Net::ReadTimeout ].each do |klass|
-      context "when the transport fails with #{klass}" do
-        let(:error) { klass.new("reset") }
-
-        it "marks the item failed and re-raises so the job's retry_on applies" do
-          expect { result }.to raise_error(klass)
+        it "marks the item failed and returns the error, without raising" do
+          expect(result).to have_attributes(status: "failed", error:, failure?: true)
           expect(item.reload).to be_failed
         end
       end

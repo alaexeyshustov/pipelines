@@ -197,16 +197,16 @@ RSpec.describe Interviews::EmailExtractor do
 
     it "creates nothing when the LLM finds no company or job title" do
       extraction.merge!("company" => "", "job_title" => "")
-      expect(result.interview).to be_nil
+      expect(result).to have_attributes(interview: nil, error: nil)
       expect(Interview.count).to eq(0)
       expect(email.reload.interview_id).to be_nil
     end
   end
 
   describe "provider errors" do
-    it "propagates a RubyLLM::Error and writes nothing" do
+    it "returns a RubyLLM::Error as the failure and writes nothing" do
       stub_request(:post, mistral_completions_url).to_return(status: 500, body: { error: { message: "boom" } }.to_json)
-      expect { result }.to raise_error(RubyLLM::Error)
+      expect(result).to have_attributes(failure?: true, interview: nil, error: a_kind_of(RubyLLM::Error))
       expect(Interview.count).to eq(0)
       expect(email.reload.interview_id).to be_nil
     end

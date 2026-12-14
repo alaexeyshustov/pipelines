@@ -19,7 +19,6 @@ module Orchestration
       def embed: (Document document, output output) -> void
       def skipped_ids: () -> Array[Integer]
       def detect_duplicates: (Document document, Array[json_object] failed) -> Integer
-      def unembedded: () -> ActiveRecord::Relation
     end
   end
 end

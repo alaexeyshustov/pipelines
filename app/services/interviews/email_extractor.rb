@@ -12,9 +12,11 @@
 # - Idempotent: an email already linked to an Interview is not sent to the LLM again, and an interview date that is
 #   already recorded is not added twice.
 # - Emails without the job_application tag, or where the LLM finds no company/job title, are left alone.
-# - Provider errors (RubyLLM::Error) propagate before anything is written.
+# - Provider and transport errors (RubyLLM::Error, ApplicationJob::TRANSPORT_ERRORS) are returned as the Result's
+#   error; they happen before anything is written.
 class Interviews::EmailExtractor
-  Result = Data.define(:interview)
+  Result = Data.define(:interview, :error) { include ServiceResult }
+  ERRORS = [ RubyLLM::Error, *ApplicationJob::TRANSPORT_ERRORS ].freeze
 
   TAG = "job_application".freeze
   MAX_CHARS = 8_000
@@ -40,10 +42,12 @@ class Interviews::EmailExtractor
   end
 
   def call
-    return Result.new(interview: nil) if @email.tags.find_by(name: TAG).nil?
-    return Result.new(interview: @email.interview) if @email.interview_id
+    return Result.new(interview: nil, error: nil) if @email.tags.find_by(name: TAG).nil?
+    return Result.new(interview: @email.interview, error: nil) if @email.interview_id
 
-    Result.new(interview: extract_and_upsert)
+    Result.new(interview: extract_and_upsert, error: nil)
+  rescue *ERRORS => error
+    Result.new(interview: nil, error:)
   end
 
   private

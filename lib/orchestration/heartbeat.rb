@@ -14,7 +14,7 @@ module Orchestration
       last = run.heartbeat_at
       return if last && last > INTERVAL.ago # steep:ignore
 
-      run.owned_update(run.claim_token, heartbeat_at: Time.current)
+      PipelineRunRepository.beat(run, run.claim_token)
     end
   end
 end

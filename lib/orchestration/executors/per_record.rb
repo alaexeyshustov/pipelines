@@ -12,16 +12,21 @@ module Orchestration
 
       private
 
-      # Yields each record of +scope+ whose id is in +ids+, once, in the order of +ids+. An exception from the block is
+      # Yields each of +records+ whose id is in +ids+, once, in the order of +ids+. An exception from the block is
       # appended to +failed+.
-      def each_record(scope, ids, failed)
-        records = scope.where(id: ids).index_by(&:id)
-        ids.uniq.filter_map { |id| records[id] }.each do |record|
+      def each_record(records, ids, failed)
+        in_order(records, ids).each do |record|
           Orchestration::Heartbeat.beat
           yield record
         rescue StandardError => error
           failed << failure(record.id, "#{error.class}: #{error.message}")
         end
+      end
+
+      # The records whose id is in +ids+, in the order of +ids+.
+      def in_order(records, ids)
+        position = ids.uniq.each_with_index.to_h
+        records.select { |record| position.key?(record.id) }.sort_by { |record| position.fetch(record.id) }
       end
 
       def failure(id, message)

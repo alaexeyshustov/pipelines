@@ -37,7 +37,7 @@ module Orchestration
 
       # Shown next to the run form's fields: the last sync per provider, from one query.
       def self.run_hints
-        synced = Email::SyncCursor.group(:provider).maximum(:last_synced_at)
+        synced = EmailRepository.last_synced_at_by_provider
         list = Emails::PROVIDER_NAMES.map { |provider| "#{provider} #{synced[provider]&.in_time_zone&.strftime('%Y-%m-%d %H:%M') || 'never'}" }
         { "providers" => "Last synced: #{list.join(', ')}" }
       end
@@ -63,14 +63,12 @@ module Orchestration
       def list(provider, date_from, date_to, new_ids)
         Orchestration::Heartbeat.beat
         result = Email::InboxSync.call(provider:, date_from:, date_to:)
-        new_ids.concat(result.email_ids)
-        result.counts.merge("mode" => result.mode)
-      rescue Emails::NotConfigured
-        { "mode" => "skipped" }
-      rescue Email::InboxSync::Failure => error
-        failed_entry(error.mode, error.message)
-      rescue StandardError => error
-        failed_entry("unknown", "#{error.class}: #{error.message}")
+        error = result.error
+        return { "mode" => "skipped" } if error.is_a?(Emails::NotConfigured)
+        return failed_entry(result.mode || "unknown", "#{error.class}: #{error.message}") if error
+
+        new_ids.concat(result.email_ids.to_a)
+        result.counts.to_h.merge("mode" => result.mode.to_s)
       end
 
       # The mode that was attempted ("unknown" when the error came before one was picked), zero counts and the error.
@@ -83,8 +81,7 @@ module Orchestration
       end
 
       def backlog_ids(providers)
-        awaiting = Email.where(provider: providers, classification_status: %w[pending failed]).ids
-        awaiting + Email.without_embedding(model: LlmModels.embedding).where(classification_status: "tagged").ids
+        EmailRepository.backlog_ids(providers)
       end
 
       def failure_message(report, output)

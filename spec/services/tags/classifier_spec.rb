@@ -112,11 +112,20 @@ RSpec.describe Tags::Classifier do
     expect(manual.reload.subtag).to eq(rejection)
   end
 
-  it "lets provider errors propagate and keeps the previous llm taggings" do
+  it "returns a provider error as the failure and keeps the previous llm taggings" do
     old = create(:tagging, taggable: item, tag: finance, source: "llm", confidence: 0.9)
     stub_request(:post, "https://api.openai.com/v1/decisions").to_return(status: 500, body: "{}")
-    expect { result }.to raise_error(RubyLLM::Error)
+    expect(result).to have_attributes(failure?: true, taggings: nil, error: a_kind_of(RubyLLM::Error))
     expect(item.taggings.reload).to contain_exactly(old)
+  end
+
+  it "returns a transport timeout as the failure" do
+    stub_request(:post, "https://api.openai.com/v1/decisions").to_raise(Net::ReadTimeout)
+    expect(result).to have_attributes(failure?: true, error: a_kind_of(Net::ReadTimeout).or(a_kind_of(RubyLLM::Error)))
+  end
+
+  it "has no error on success" do
+    expect(result).to have_attributes(success?: true, error: nil)
   end
 
   it "does nothing when there are no tags" do

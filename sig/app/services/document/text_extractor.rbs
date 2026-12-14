@@ -1,10 +1,15 @@
 class Document
   class TextExtractor
     class Result < Data
-      attr_reader text: String
+      include ServiceResult
 
-      def self.new: (text: String) -> instance
+      attr_reader text: String?
+      attr_reader error: StandardError?
+
+      def self.new: (text: String?, error: StandardError?) -> instance
     end
+
+    OCR_ERRORS: Array[singleton(StandardError)]
 
     class Unsupported < StandardError
     end
@@ -28,10 +33,12 @@ class Document
 
     private
 
-    def extract: () -> String
-    def ocr_text: () -> String
-    def docx_text: () -> String
-    def docx_xml: () -> String
+    def failure: (StandardError error) -> Result
+    def extract: () -> (String | Unsupported)
+    def ocr_text: () -> (String | Unsupported)
+    def docx_text: () -> (String | Unsupported)
+    def docx_xml: () -> (String | Unsupported)
+    def read_docx_xml: (Zip::File zip) -> (String | Unsupported)
     def paragraph_text: (Nokogiri::XML::Node paragraph) -> String
   end
 end

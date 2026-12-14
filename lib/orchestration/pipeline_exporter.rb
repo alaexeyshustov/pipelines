@@ -3,8 +3,6 @@ module Orchestration
     FORMAT = "pipeline_export".freeze
     SCHEMA_VERSION = 1
 
-    PRELOAD = { steps: { step_actions: { action: :agent } } }.freeze
-
     def self.call(pipelines)
       new(pipelines).call
     end
@@ -14,7 +12,7 @@ module Orchestration
     end
 
     def call
-      ActiveRecord::Associations::Preloader.new(records: @pipelines, associations: PRELOAD).call
+      PipelineRepository.preload_for_export(@pipelines)
       {
         "format" => FORMAT,
         "schema_version" => SCHEMA_VERSION,

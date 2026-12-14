@@ -10,13 +10,13 @@ module Orchestration
     end
 
     def call
-      @action_run.update!(status: "running", started_at: Time.current)
+      ActionRunRepository.mark_running(@action_run)
       action    = @action_run.step_action.action
       policy    = action.agent? ? resolve_policy : nil
       validate_input_schema!
       execution = run_agent(policy:)
       validate_agent_output!(action, execution, policy:)
-      @action_run.update!(status: "completed", output: execution[:output], error: nil, error_details: nil, finished_at: Time.current)
+      ActionRunRepository.mark_completed(@action_run, execution[:output])
     rescue StandardError => error
       handle_action_failure(error, raw_content: execution&.dig(:raw_content))
     end
@@ -51,7 +51,7 @@ module Orchestration
 
     def run_as_agent(input, policy)
       agent = RuntimeAgentBuilder.new(policy: policy).build
-      @action_run.update_columns(**build_agent_columns(agent, policy))
+      ActionRunRepository.record_agent(@action_run, **build_agent_columns(agent, policy))
       result = agent.ask(input.to_json)
       output = @output_parser.parse(result.content, structured_output_expected: policy.output_schema.present?)
       { output: normalize_agent_output(output, result, policy), raw_content: result.content }
@@ -96,12 +96,7 @@ module Orchestration
 
     def handle_action_failure(error, raw_content:)
       failure = NormalizeActionRunFailure.new(error:, action_run: @action_run, raw_content:).normalize
-      @action_run.update!(
-        status: "failed",
-        error: failure.summary,
-        error_details: failure.details,
-        finished_at: Time.current
-      )
+      ActionRunRepository.mark_failed(@action_run, failure.summary, details: failure.details)
       log_action_failure(failure) if failure.details.present?
     end
 

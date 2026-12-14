@@ -25,8 +25,12 @@ module Orchestration
       def execute
         document_ids = Array.new # : Array[Integer]
         failed = Array.new # : Array[json_object]
-        each_record(unprocessed, @email_ids, failed) { |email| ingest(email, document_ids, failed) }
-        { "document_ids" => (document_ids + existing_document_ids + unfinished_document_ids).uniq, "skipped" => skipped_ids, "failed" => failed }
+        # An email that has documents is not downloaded again, so a failed attachment is not retried (its document, if
+        # any, still goes on to steps 5 and 6).
+        each_record(EmailRepository.tagged_without_documents(@email_ids), @email_ids, failed) do |email|
+          ingest(email, document_ids, failed)
+        end
+        { "document_ids" => all_document_ids(document_ids), "skipped" => EmailRepository.untagged_ids(@email_ids), "failed" => failed }
       end
 
       private
@@ -37,28 +41,8 @@ module Orchestration
         result.failed.each { |message| failed << failure(email.id, message) }
       end
 
-      def skipped_ids
-        Email.where(id: @email_ids).where.not(id: eligible.select(:id)).ids
-      end
-
-      def eligible
-        Email.tagged
-      end
-
-      # Emails without a document are the ones never ingested; one that has documents is not downloaded again, so a
-      # failed attachment is not retried (its document, if any, still goes on to steps 5 and 6).
-      def unprocessed
-        eligible.where.not(id: Document.where.not(email_id: nil).select(:email_id))
-      end
-
-      def existing_document_ids
-        Document.where(email_id: eligible.where(id: @email_ids).select(:id)).ids
-      end
-
-      def unfinished_document_ids
-        attachments = Document.where(email_id: eligible.select(:id))
-        attachments.where(classification_status: %w[pending failed]).ids +
-          Document.without_embedding(model: LlmModels.embedding).merge(attachments).where(classification_status: "tagged").ids
+      def all_document_ids(new_ids)
+        (new_ids + DocumentRepository.attachment_ids_of_tagged(@email_ids) + DocumentRepository.unfinished_attachment_ids).uniq
       end
     end
   end

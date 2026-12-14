@@ -2,8 +2,6 @@ module Orchestration
   class StepActionRuns
     include SteepHacks
 
-    RESET_ATTRIBUTES: Hash[Symbol, String?]
-
     @pipeline_run: PipelineRun
     @existing: Hash[Integer, ActionRun]
 

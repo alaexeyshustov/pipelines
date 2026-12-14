@@ -2,18 +2,15 @@ class Email
   class InboxSync
     type counts = Hash[String, String | Integer]
 
-    class Result
-      attr_reader mode: String
-      attr_reader counts: counts
-      attr_reader email_ids: Array[Integer]
+    class Result < Data
+      include ServiceResult
 
-      def self.new: (mode: String, counts: counts, email_ids: Array[Integer]) -> Result
-    end
+      attr_reader mode: String?
+      attr_reader counts: counts?
+      attr_reader email_ids: Array[Integer]?
+      attr_reader error: StandardError?
 
-    class Failure < StandardError
-      attr_reader mode: String
-
-      def initialize: (StandardError error, String mode) -> void
+      def self.new: (mode: String?, counts: counts?, email_ids: Array[Integer]?, error: StandardError?) -> Result
     end
 
     class GmailInbox
@@ -21,7 +18,7 @@ class Email
 
       def initialize: () -> void
       def cursor: () -> SyncCursor
-      def incremental_ids: (SyncCursor cursor) -> Array[String]
+      def incremental_ids: (SyncCursor cursor) -> Array[String]?
       def window_ids: (Time | ActiveSupport::TimeWithZone from, (Time | ActiveSupport::TimeWithZone)? before) -> Array[String]
       def position: (String _mode) -> SyncCursor::position
     end
@@ -32,7 +29,7 @@ class Email
 
       def initialize: () -> void
       def cursor: () -> SyncCursor
-      def incremental_ids: (SyncCursor cursor) -> Array[String]
+      def incremental_ids: (SyncCursor cursor) -> Array[String]?
       def window_ids: (Time | ActiveSupport::TimeWithZone from, (Time | ActiveSupport::TimeWithZone)? before) -> Array[String]
       def position: (String mode) -> SyncCursor::position
 
@@ -41,7 +38,6 @@ class Email
       def ids_for: (Array[Integer] uids) -> Array[String]
       def read_status: () -> Emails::Adapters::ImapInboxReader::Status
       def uid_validity: () -> Integer
-      def status: () -> Emails::Adapters::ImapInboxReader::Status
     end
 
     type inbox = GmailInbox | YahooInbox
@@ -60,6 +56,7 @@ class Email
 
     private
 
+    def failure: (StandardError error) -> Result
     def run: (inbox inbox, SyncCursor cursor) -> Result
     def today: () -> Date
     def open_end?: () -> bool

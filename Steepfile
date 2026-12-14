@@ -3,6 +3,7 @@ target :app do
 
   check "app/jobs"
   check "app/models"
+  check "app/repositories"
   check "app/services"
   check "app/tools"
   check "lib"

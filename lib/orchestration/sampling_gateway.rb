@@ -36,7 +36,7 @@ module Orchestration
     private_class_method :find_agent!
 
     def self.find_action!(agent_record, agent_name)
-      Orchestration::Action.where(kind: :agent, agent_id: agent_record.id).first or
+      ActionRepository.first_for_agent(agent_record) or
         raise ActionNotFound, "No action found for agent #{agent_name}"
     end
     private_class_method :find_action!

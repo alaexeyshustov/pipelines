@@ -36,8 +36,13 @@ class Document::IngestEmailAttachments
   # [document id, nil] or [nil, "<filename>: <ErrorClass>: <message>"]
   def ingest_one(attachment)
     Orchestration::Heartbeat.beat
-    [ document_id(attachment), nil ]
+    id = document_id(attachment)
+    id.is_a?(Integer) ? [ id, nil ] : failed(attachment, id)
   rescue StandardError => error
+    failed(attachment, error)
+  end
+
+  def failed(attachment, error)
     Rails.logger.error("Attachment #{attachment[:filename].inspect} of email #{@email.id} failed: #{error.class}: #{error.message}")
     [ nil, "#{attachment[:filename]}: #{error.class}: #{error.message}" ]
   end
@@ -47,17 +52,15 @@ class Document::IngestEmailAttachments
       mime_type: Document::FileType.resolve(attachment[:mime_type], attachment[:filename]) }
   end
 
+  # The id of the attachment's Document, or the TextExtractor error.
   def document_id(attachment)
     data = Emails.attachment(@email.provider, @email.provider_message_id, attachment[:id])
     checksum = Digest::SHA256.hexdigest(data)
     known = Document.find_by(checksum:)
     return known.id if known
 
-    ingest(attachment, checksum, extract_text(data, attachment)).id
-  end
-
-  def extract_text(data, attachment)
-    Document::TextExtractor.call(data:, mime_type: attachment[:mime_type].to_s, filename: attachment[:filename]).text
+    extraction = Document::TextExtractor.call(data:, mime_type: attachment[:mime_type].to_s, filename: attachment[:filename])
+    extraction.error || ingest(attachment, checksum, extraction.text.to_s).id
   end
 
   def ingest(attachment, checksum, text)

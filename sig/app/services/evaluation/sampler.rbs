@@ -3,9 +3,12 @@ module Evaluation
     WRITE_BLOCKED_SENTINEL: String
 
     class Result < Data
-      attr_reader sample: Sample
+      include ServiceResult
 
-      def self.new: (sample: Sample) -> instance
+      attr_reader sample: Sample?
+      attr_reader error: StandardError?
+
+      def self.new: (sample: Sample?, error: StandardError?) -> instance
     end
 
     type tool_call = { "tool_name" => String, "arguments" => json_object, "result" => String }

@@ -5,11 +5,6 @@ module Orchestration
   class StepActionRuns
     include SteepHacks
 
-    RESET_ATTRIBUTES = {
-      status: "pending", output: nil, error: nil, error_details: nil, chat_id: nil, agent_snapshot: nil,
-      started_at: nil, finished_at: nil
-    }.freeze
-
     def initialize(pipeline_run)
       @pipeline_run = pipeline_run
     end
@@ -32,9 +27,9 @@ module Orchestration
         input_mapping: action_run.step_action.input_mapping || empty_object,
         previous_outputs: previous_outputs
       ).resolve
-      action_run.update!(input: resolved)
+      ActionRunRepository.assign_input(action_run, resolved)
     rescue InputMappingResolver::UnknownOutputKey, InputMappingResolver::MissingPath => e
-      action_run.update!(status: "failed", error: e.message, finished_at: Time.current)
+      ActionRunRepository.mark_failed(action_run, e.message)
     end
 
     private
@@ -45,14 +40,11 @@ module Orchestration
     end
 
     def create(step_action)
-      empty_input = empty_object # : json_object
-      action_run = @pipeline_run.action_runs.create!(step_action: step_action, status: "pending", input: empty_input) # : ActionRun
-      existing[step_action.id] = action_run
+      existing[step_action.id] = ActionRunRepository.create_pending(@pipeline_run, step_action)
     end
 
     def reset(action_run)
-      empty_input = empty_object # : json_object
-      action_run.update!(**RESET_ATTRIBUTES, input: empty_input)
+      ActionRunRepository.reset(action_run)
       action_run
     end
   end

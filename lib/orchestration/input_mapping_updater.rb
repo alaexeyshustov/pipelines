@@ -21,10 +21,10 @@ module Orchestration
       warnings = [] # : Array[PipelineValidator::Issue]
       saved    = false
 
-      ActiveRecord::Base.transaction do
-        @step_action.update!(input_mapping: @input_mapping)
+      ApplicationRepository.transaction do
+        StepRepository.update_input_mapping(@step_action, @input_mapping)
         errors, warnings = fetch_step_validation_results
-        errors.any? ? raise(ActiveRecord::Rollback) : saved = true
+        errors.any? ? ApplicationRepository.rollback! : saved = true
       end
 
       [ errors, warnings, saved ]

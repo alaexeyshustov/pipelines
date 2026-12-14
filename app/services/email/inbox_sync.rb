@@ -30,20 +30,11 @@
 #
 # Every stored or skipped message beats Orchestration::Heartbeat, so a long window keeps the pipeline run alive.
 #
-# Returns a Result: the mode, the counts for the ActionRun output and the ids of the newly stored emails. An error
-# after the mode is known (anything but Emails::NotConfigured) is raised as a Failure carrying that mode.
+# Returns a Result: the mode, the counts for the ActionRun output and the ids of the newly stored emails. A failed run
+# returns the error instead (Emails::NotConfigured for a provider without credentials, ArgumentError for one it cannot
+# sync, else the provider's error), with the mode it attempted (nil before one was picked) and nil counts and ids.
 class Email::InboxSync
-  Result = Data.define(:mode, :counts, :email_ids)
-
-  # The error of a run that got as far as picking a mode; the cause is the original error.
-  class Failure < StandardError
-    attr_reader :mode
-
-    def initialize(error, mode)
-      super("#{error.class}: #{error.message}")
-      @mode = mode
-    end
-  end
+  Result = Data.define(:mode, :counts, :email_ids, :error) { include ServiceResult }
 
   # Gmail side of one run. The profile (mailbox address and historyId) is read once, before listing.
   class GmailInbox
@@ -55,9 +46,11 @@ class Email::InboxSync
       Email::SyncCursor.for(provider: Emails::GMAIL, account: @profile.fetch(:email_address))
     end
 
-    # Ids added since the cursor's historyId. Raises Emails::HistoryExpiredError when Gmail dropped that history.
+    # Ids added since the cursor's historyId; nil when Gmail dropped that history (Emails::HistoryExpiredError).
     def incremental_ids(cursor)
       Emails.inbox_message_ids_since(Emails::GMAIL, cursor.history_id.to_s)
+    rescue Emails::HistoryExpiredError
+      nil
     end
 
     def window_ids(from, before)
@@ -82,11 +75,9 @@ class Email::InboxSync
       Email::SyncCursor.for(provider: Emails::YAHOO, account: Emails.account(Emails::YAHOO))
     end
 
-    # Ids of the UIDs above the cursor's last_uid. Raises Emails::HistoryExpiredError when UIDVALIDITY changed, which
-    # makes the old UIDs meaningless.
+    # Ids of the UIDs above the cursor's last_uid; nil when UIDVALIDITY changed, which makes the old UIDs meaningless.
     def incremental_ids(cursor)
-      read_status
-      raise Emails::HistoryExpiredError, "UIDVALIDITY changed" if cursor.uid_validity != uid_validity
+      return if cursor.uid_validity != read_status.uid_validity
 
       ids_for(Emails.inbox_uids_after(Emails::YAHOO, cursor.last_uid.to_i))
     end
@@ -99,7 +90,7 @@ class Email::InboxSync
     # The cursor attributes after a run in +mode+: an incremental run stops at the highest listed UID, a window or
     # rescan at the mailbox's highest UID, so an empty window still leaves a UID to continue from.
     def position(mode)
-      { uid_validity:, last_uid: mode == "incremental" ? @uids.max : status.last_uid }
+      { uid_validity:, last_uid: mode == "incremental" ? @uids.max : read_status.last_uid }
     end
 
     private
@@ -109,16 +100,13 @@ class Email::InboxSync
       uids.map { |uid| "#{uid_validity}:#{uid}" }
     end
 
+    def uid_validity
+      read_status.uid_validity
+    end
+
+    # Read once, before listing (incremental_ids and window_ids call it first).
     def read_status
       @status ||= Emails.inbox_status(Emails::YAHOO)
-    end
-
-    def uid_validity
-      status.uid_validity
-    end
-
-    def status
-      @status or raise "#{self.class} must read the mailbox status before listing"
     end
   end
 
@@ -136,19 +124,18 @@ class Email::InboxSync
   end
 
   def call
-    inbox = INBOXES.fetch(@provider) { raise ArgumentError, "Unsupported email provider: #{@provider}" }.new
-    cursor = inbox.cursor
-    run(inbox, cursor)
-  rescue Emails::NotConfigured
-    raise
-  rescue StandardError => error
-    mode = @mode
-    raise Failure.new(error, mode), cause: error if mode
+    inbox_class = INBOXES[@provider]
+    return failure(ArgumentError.new("Unsupported email provider: #{@provider}")) unless inbox_class
 
-    raise
+    inbox = inbox_class.new
+    run(inbox, inbox.cursor)
+  rescue StandardError => error
+    failure(error)
   end
 
   private
+
+  def failure(error) = Result.new(mode: @mode, counts: nil, email_ids: nil, error:)
 
   def run(inbox, cursor)
     mode, ids = list(inbox, cursor)
@@ -195,9 +182,8 @@ class Email::InboxSync
   # Falls back to a window [W, now] when the provider no longer has the position (Gmail 404, new UIDVALIDITY).
   def incremental(inbox, cursor, window_start)
     @mode = "incremental"
-    [ "incremental", inbox.incremental_ids(cursor) ]
-  rescue Emails::HistoryExpiredError
-    window(inbox, "rescan_window", window_start)
+    ids = inbox.incremental_ids(cursor)
+    ids ? [ "incremental", ids ] : window(inbox, "rescan_window", window_start)
   end
 
   def window(inbox, mode, from, before = nil)
@@ -230,7 +216,7 @@ class Email::InboxSync
     end
     failed_ids = outcomes.select { |(_id, outcome, _email)| outcome == "failed" }.map(&:first)
     email_ids = outcomes.filter_map { |(_id, _outcome, email)| email&.id }
-    [ Result.new(mode:, counts: counts_for(mode, ids.size, outcomes), email_ids:), failed_ids ]
+    [ Result.new(mode:, counts: counts_for(mode, ids.size, outcomes), email_ids:, error: nil), failed_ids ]
   end
 
   def counts_for(mode, fetched, outcomes)

@@ -1,9 +1,9 @@
 module Evaluation
   # Suggests Metric attributes for an agent. Output is schema-constrained (MetricSuggestionAgent); this class
   # only maps it to Metric columns: kind, levels (score: Array, choice: {option => {description, value}},
-  # probability: nil), weight, minimum.
+  # probability: nil), weight, minimum. Any failure (no prompt, an LLM or parsing error) is returned as an Error.
   class MetricSuggester
-    Result = Data.define(:metrics)
+    Result = Data.define(:metrics, :error) { include ServiceResult }
 
     class Error < StandardError; end
 
@@ -18,19 +18,19 @@ module Evaluation
 
     def call
       prompt_to_analyze = agent_system_prompt
-      raise Error, "No prompt found for agent '#{@agent_name}'" if prompt_to_analyze.blank?
+      return failure("No prompt found for agent '#{@agent_name}'") if prompt_to_analyze.blank?
 
       entries = StructuredOutput.from(query_llm(prompt_to_analyze))["metrics"]
-      raise Error, "Expected a metrics array" unless entries.is_a?(Array)
+      return failure("Expected a metrics array") unless entries.is_a?(Array)
 
-      Result.new(metrics: entries.filter_map { |entry| build_metric(entry) if entry.is_a?(Hash) })
-    rescue Error
-      raise
+      Result.new(metrics: entries.filter_map { |entry| build_metric(entry) if entry.is_a?(Hash) }, error: nil)
     rescue StandardError => e
-      raise Error, "MetricSuggester failed: #{e.message}"
+      failure("MetricSuggester failed: #{e.message}")
     end
 
     private
+
+    def failure(message) = Result.new(metrics: nil, error: Error.new(message))
 
     def query_llm(prompt)
       agent = MetricSuggestionAgent.new

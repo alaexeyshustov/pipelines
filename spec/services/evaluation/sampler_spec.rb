@@ -266,13 +266,14 @@ RSpec.describe Evaluation::Sampler do
     end
 
     context "when no agent is found for the experiment" do
-      it "raises ArgumentError" do
+      it "returns the trial's error as the failure, without a sample" do
         other_experiment = create(:evaluation_experiment)
         other_sample = create(:evaluation_dataset_sample, dataset: other_experiment.dataset)
 
-        expect {
-          described_class.call(experiment: other_experiment, dataset_sample: other_sample, prompt: other_experiment.prompt)
-        }.to raise_error(ArgumentError, /No agent found/)
+        result = described_class.call(experiment: other_experiment, dataset_sample: other_sample, prompt: other_experiment.prompt)
+        expect(result).to have_attributes(failure?: true, sample: nil)
+        expect(result.error).to be_a(Orchestration::AgentNotFound).and have_attributes(message: /No agent found/)
+        expect(Evaluation::Sample.count).to eq(0)
       end
     end
   end

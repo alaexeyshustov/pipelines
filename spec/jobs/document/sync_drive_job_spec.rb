@@ -33,7 +33,7 @@ RSpec.describe Document::SyncDriveJob do
     allow(fetcher).to receive(:empty_folders).with(%w[root1 root2]) { empty_folders }
     allow(fetcher).to receive(:fetch).with("f1", name: "cv.pdf", mime_type: "application/pdf").and_return(drive_file("%PDF", "cv.pdf", "application/pdf"))
     allow(fetcher).to receive(:fetch).with("g1", name: "Notes", mime_type: Emails::Adapters::DriveFileFetcher::GOOGLE_DOC_MIME).and_return(drive_file("docx-bytes", "Notes", docx))
-    allow(Document::TextExtractor).to receive(:call).and_return(Document::TextExtractor::Result.new(text: "extracted"))
+    allow(Document::TextExtractor).to receive(:call).and_return(Document::TextExtractor::Result.new(text: "extracted", error: nil))
   end
 
   it "creates a Document per supported file with Drive source data and extracted text" do
@@ -145,7 +145,7 @@ RSpec.describe Document::SyncDriveJob do
   it "classifies a changed file when the queued Document::TagJob runs" do
     allow(Tags::Classifier).to receive(:call) do |item|
       Tagging.create!(taggable: item, tag: create(:tag), source: "llm", confidence: 0.9)
-      Tags::Classifier::Result.new(taggings: [])
+      Tags::Classifier::Result.new(taggings: [], error: nil)
     end
     existing = drive_document("f1", md5: "stale-md5", classification_status: "untagged")
     drive_document("g1", modified_time: "2026-02-01T00:00:00.000Z", classification_status: "tagged")
@@ -298,7 +298,8 @@ RSpec.describe Document::SyncDriveJob do
   it "logs a failing file, keeps its existing Document and processes the rest" do
     existing = drive_document("f1", md5: "stale", checksum: "stale")
     allow(Document::TextExtractor).to receive(:call) do |filename:, **|
-      filename == "cv.pdf" ? raise(RubyLLM::Error, "ocr down") : Document::TextExtractor::Result.new(text: "ok")
+      error = RubyLLM::Error.new("ocr down") if filename == "cv.pdf"
+      Document::TextExtractor::Result.new(text: error ? nil : "ok", error:)
     end
     allow(Rails.logger).to receive(:error)
 

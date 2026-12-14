@@ -26,7 +26,9 @@ module Orchestration
 
       def execute
         output = { "embedded" => [], "skipped" => skipped_ids, "duplicates_found" => 0, "failed" => [] } # : output
-        each_record(unembedded, @document_ids, output["failed"]) { |document| embed(document, output) }
+        each_record(DocumentRepository.unembedded_tagged_among(@document_ids), @document_ids, output["failed"]) do |document|
+          embed(document, output)
+        end
         output
       end
 
@@ -44,7 +46,7 @@ module Orchestration
       end
 
       def skipped_ids
-        Document.where(id: @document_ids).where.not(classification_status: "tagged").ids
+        DocumentRepository.untagged_ids(@document_ids)
       end
 
       # The document is embedded by now, so later runs skip it: a failed detection is handed to
@@ -55,10 +57,6 @@ module Orchestration
         Document::DetectDuplicatesJob.perform_later(document.id)
         failed << failure(document.id, "duplicate detection enqueued as a job after #{error.class}: #{error.message}")
         0
-      end
-
-      def unembedded
-        Document.without_embedding(model: LlmModels.embedding).where(classification_status: "tagged")
       end
     end
   end

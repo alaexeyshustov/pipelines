@@ -22,10 +22,10 @@ module Orchestration
     end
 
     def run
-      @claim_token = PipelineRun.claim(@pipeline_run.id)
+      @claim_token = PipelineRunRepository.claim(@pipeline_run)
       return skip_unclaimed unless @claim_token
 
-      @pipeline_run.reload
+      PipelineRunRepository.reload(@pipeline_run)
       process_steps(build_initial_outputs)
     end
 
@@ -33,7 +33,7 @@ module Orchestration
 
     # A finished run is a no-op; a live one is busy; a stale one that another run of the pipeline blocks is dropped.
     def skip_unclaimed
-      @pipeline_run.reload
+      PipelineRunRepository.reload(@pipeline_run)
       return if PipelineRun::TERMINAL_STATUSES.include?(@pipeline_run.status)
 
       raise Busy, "pipeline run #{@pipeline_run.id} is being processed" unless @pipeline_run.stale?
@@ -45,9 +45,9 @@ module Orchestration
     end
 
     def process_steps(previous_outputs)
-      steps = @pipeline_run.pipeline.enabled_steps.includes(step_actions: { action: :agent }).to_a # : Array[Step]
+      steps = PipelineRepository.enabled_steps(@pipeline_run.pipeline)
       finished = steps.all? { |step| process_step(step, previous_outputs) }
-      write_owned!(status: "completed", finished_at: Time.current) if finished
+      ensure_owned!(PipelineRunRepository.mark_completed(@pipeline_run, @claim_token)) if finished
     end
 
     # False when the step failed. A step finished by an earlier attempt is not executed again; its outputs still
@@ -66,19 +66,20 @@ module Orchestration
 
     # Tells the run it is alive; an in-progress run without a recent beat is stale (PipelineRun.blocking).
     def beat
-      write_owned!(heartbeat_at: Time.current)
+      ensure_owned!(PipelineRunRepository.beat(@pipeline_run, @claim_token))
     end
 
-    # Writes only while this worker still owns the run; otherwise it was taken over and must not touch it any more.
-    def write_owned!(attributes)
-      raise Superseded, "pipeline run #{@pipeline_run.id} was taken over" unless @pipeline_run.owned_update(@claim_token, attributes)
+    # A run write applies only while this worker still owns the run; otherwise it was taken over and must not touch
+    # it any more.
+    def ensure_owned!(written)
+      raise Superseded, "pipeline run #{@pipeline_run.id} was taken over" unless written
     end
 
     def handle_step_failure(action_runs)
       failed_run = action_runs.find { |ar| ar.status == "failed" }
       return false unless failed_run
 
-      write_owned!(status: "failed", error: failed_run.error, finished_at: Time.current)
+      ensure_owned!(PipelineRunRepository.mark_failed(@pipeline_run, @claim_token, failed_run.error))
       true
     end
 
@@ -94,14 +95,7 @@ module Orchestration
         runnable = action_runs.select { |ar| ar.status == "pending" }
         run_actions_in_parallel(runnable) if runnable.any?
       end
-      reload_action_runs(action_runs)
-    end
-
-    # One query for the step's fresh statuses and outputs, instead of a
-    # `reload` per action run.
-    def reload_action_runs(action_runs)
-      fresh = ActionRun.where(id: action_runs.map(&:id)).includes(:step_action).index_by(&:id)
-      action_runs.map { |ar| fresh.fetch(ar.id) }
+      ActionRunRepository.reload_all(action_runs)
     end
 
     def run_actions_in_parallel(action_runs)

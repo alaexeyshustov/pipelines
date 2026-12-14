@@ -60,8 +60,10 @@ RSpec.describe "Documents" do
   describe "GET /documents/:id/download" do
     let(:document) { create(:document, title: "Offer letter") }
 
+    def download_failure(error) = Document::Download::Result.new(data: nil, filename: nil, mime_type: nil, error:)
+
     it "streams the original file" do
-      result = Document::Download::Result.new(data: "%PDF-", filename: "Offer letter.pdf", mime_type: "application/pdf")
+      result = Document::Download::Result.new(data: "%PDF-", filename: "Offer letter.pdf", mime_type: "application/pdf", error: nil)
       allow(Document::Download).to receive(:call).with(document).and_return(result)
 
       get download_document_path(document)
@@ -84,15 +86,15 @@ RSpec.describe "Documents" do
     end
 
     it "redirects back with a generic alert that leaks no detail when the original cannot be fetched" do
-      allow(Document::Download).to receive(:call)
-        .and_raise(Emails::Adapters::DriveFileFetcher::NotConfigured, "expected /srv/app/credentials.json")
+      error = Emails::Adapters::DriveFileFetcher::NotConfigured.new("expected /srv/app/credentials.json")
+      allow(Document::Download).to receive(:call).and_return(download_failure(error))
       get download_document_path(document)
       expect(response).to redirect_to(document_path(document))
       expect(flash[:alert]).to eq("Could not fetch the original file.")
     end
 
     it "logs the failure detail" do
-      allow(Document::Download).to receive(:call).and_raise(StandardError, "secret detail")
+      allow(Document::Download).to receive(:call).and_return(download_failure(StandardError.new("secret detail")))
       allow(Rails.logger).to receive(:error)
       get download_document_path(document)
       expect(Rails.logger).to have_received(:error).with(/secret detail/)

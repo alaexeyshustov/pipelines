@@ -28,7 +28,7 @@ RSpec.describe Document::TagJob do
       before do
         allow(Tags::Classifier).to receive(:call) do |item|
           Tagging.create!(taggable: item, tag: create(:tag), source: "llm", confidence: 0.9)
-          Tags::Classifier::Result.new(taggings: [])
+          Tags::Classifier::Result.new(taggings: [], error: nil)
         end
       end
 
@@ -55,8 +55,10 @@ RSpec.describe Document::TagJob do
       end
     end
 
-    context "when the classifier raises a RubyLLM::Error" do
-      before { allow(Tags::Classifier).to receive(:call).and_raise(RubyLLM::Error, "overloaded") }
+    context "when the classifier fails with a RubyLLM::Error" do
+      before do
+        allow(Tags::Classifier).to receive(:call).and_return(Tags::Classifier::Result.new(taggings: nil, error: RubyLLM::Error.new("overloaded")))
+      end
 
       it "marks the document failed" do
         described_class.perform_now(document.id)
@@ -65,8 +67,11 @@ RSpec.describe Document::TagJob do
       end
     end
 
-    context "when the classifier raises a transport error" do
-      before { allow(Tags::Classifier).to receive(:call).and_raise(RubyLLM::ConnectionError, "reset") }
+    context "when the classifier fails with a transport error" do
+      before do
+        failure = Tags::Classifier::Result.new(taggings: nil, error: RubyLLM::ConnectionError.new("reset"))
+        allow(Tags::Classifier).to receive(:call).and_return(failure)
+      end
 
       it "retries once and leaves the document failed" do
         perform_enqueued_jobs(only: described_class) { described_class.perform_later(document.id) }
