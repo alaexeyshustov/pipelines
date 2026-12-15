@@ -11,6 +11,7 @@ class Document
     type resolved_attachment = { id: String, filename: String, mime_type: String?, size: Integer }
 
     @email: Email
+    @failed_files: Document::FailedFiles
 
     def self.call: (Email email) -> Result
 
@@ -21,6 +22,8 @@ class Document
 
     def supported_attachments: () -> Array[resolved_attachment]
     def ingest_one: (resolved_attachment attachment) -> [Integer?, String?]
+    def skipped: (resolved_attachment attachment) -> [nil, nil]
+    def source_key: (resolved_attachment attachment) -> String
     def with_resolved_type: (Emails::attachment attachment) -> resolved_attachment
     def failed: (resolved_attachment attachment, StandardError error) -> [nil, String]
     def document_id: (resolved_attachment attachment) -> (Integer | StandardError)

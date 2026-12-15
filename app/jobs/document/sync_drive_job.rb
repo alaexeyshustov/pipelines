@@ -15,6 +15,8 @@
 # again on each scan (cheap) but never re-extracted. A changed file whose new bytes equal another Document's gets the
 # same treatment: its stale Drive Document is destroyed and the other one kept ("merged"). Documents of Drive files that no longer appear in the scan are
 # deleted; a failed scan raises before anything is deleted, and a failing file is logged and keeps its Document.
+# A file with no extractable text counts as failed too. A settled failed file (see Document::FailedFiles) is not fetched
+# again until its version changes; it is counted as "skipped_failed" in the summary.
 # A file deleted and re-uploaded (or replaced) between scans shows up as a gone file plus a new one with the same bytes:
 # the gone file's Document is moved to the new file id ("relinked") instead of being deleted, so its tags and
 # duplicate decisions survive.
@@ -44,7 +46,7 @@ class Document::SyncDriveJob < ApplicationJob
   private
 
   def summary
-    @summary ||= { "created" => 0, "updated" => 0, "unchanged" => 0, "deleted" => 0, "failed" => 0, "requeued" => 0, "empty_folders" => 0, "merged" => 0, "relinked" => 0 }
+    @summary ||= { "created" => 0, "updated" => 0, "unchanged" => 0, "deleted" => 0, "failed" => 0, "requeued" => 0, "empty_folders" => 0, "merged" => 0, "relinked" => 0, "skipped_failed" => 0 }
   end
 
   def sync_all(fetcher, folder_ids)
@@ -65,17 +67,24 @@ class Document::SyncDriveJob < ApplicationJob
     existing.except(*entries.map(&:id)).values.index_by(&:checksum)
   end
 
-  # +gone+ is gone_documents; process takes out the ones it relinks.
+  # +gone+ is gone_documents; process takes out the ones it relinks. A file whose current version failed for good (or
+  # too often) is skipped before it is fetched.
   def sync(fetcher, entry, document, gone)
     drive_entry = Document::DriveEntry.new(entry)
     return unless drive_entry.supported?
 
-    if document && drive_entry.unchanged?(document)
-      summary["unchanged"] += 1
-    else
-      process(fetcher, drive_entry, document, gone)
-    end
+    return summary["unchanged"] += 1 if drive_entry.unchanged?(document)
+    return summary["skipped_failed"] += 1 if failed_files.settled?(entry.id, drive_entry.version)
+
+    process(fetcher, drive_entry, document, gone)
+    failed_files.clear(entry.id)
   rescue StandardError => error
+    failed(entry, error)
+  end
+
+  def failed(entry, error)
+    failed_files.record!(entry.id, version: Document::DriveEntry.new(entry).version, filename: entry.name, error:,
+                                   permanent: error.is_a?(Document::TextExtractor::Unextractable))
     summary["failed"] += 1
     Rails.logger.error("Drive file #{entry.name.inspect} (#{entry.id}) failed: #{error.class}: #{error.message}")
   end
@@ -146,9 +155,9 @@ class Document::SyncDriveJob < ApplicationJob
     Document::TagJob.perform_later(document_id)
   end
 
-  def queued_tagging
-    @queued_tagging ||= []
-  end
+  def queued_tagging = @queued_tagging ||= []
+
+  def failed_files = @failed_files ||= Document::FailedFiles.new(Document::DRIVE)
 
   def delete_missing(gone, empty_folder_ids)
     summary["empty_folders"] = empty_folder_ids.size
@@ -160,9 +169,7 @@ class Document::SyncDriveJob < ApplicationJob
     end
   end
 
-  def warn_empty(folder_ids)
-    Rails.logger.warn("Drive folder(s) #{folder_ids.join(', ')} listed no files; deleting no Documents this scan")
-  end
+  def warn_empty(folder_ids) = Rails.logger.warn("Drive folder(s) #{folder_ids.join(', ')} listed no files; deleting no Documents this scan")
 
   def requeue_untagged
     stale = Document.awaiting_tagging(before: Document::TagJob::REQUEUE_AFTER.ago).where(source: Document::DRIVE)

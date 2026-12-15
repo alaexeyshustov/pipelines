@@ -132,6 +132,8 @@ Document::Download.call(document)     # => File(data:, filename:, mime_type:), f
 
 `GET /documents/:id/download` streams it. Gmail and Yahoo use `Emails.attachment`; Drive uses `Emails::Adapters::DriveFileFetcher` (minimal Net::HTTP client for Drive v3, `drive.readonly` token from `DRIVE_TOKEN_PATH`, raises `NotConfigured` otherwise).
 
+A file whose text extraction failed (no text, unsupported, provider error) gets no Document row; it is remembered in [document_extraction_failures](#document_extraction_failures).
+
 ### documents_fts
 
 FTS5 external-content virtual table over `title`, `text` (rowid = `documents.id`), triggers `documents_fts_ai/_au/_ad`; shadow tables stripped from `structure.sql` on dump.
@@ -142,6 +144,31 @@ Document::SearchQuery.call("lease rent", limit: 20).hits
 ```
 
 Shares sanitising and ranking with `Email::SearchQuery` through `FtsSearchable#fts_search`.
+
+## document_extraction_failures
+
+Files whose text extraction failed, remembered (`Document::ExtractionFailure`, loaded once per run by `Document::FailedFiles`) so later runs skip them before the download instead of fetching and OCR-ing them again. Domain layer, no FK.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | NO | PK |
+| source | STRING | NO | `email_attachment` or `drive` (`Document::SOURCES`) |
+| source_key | STRING | NO | Drive: `drive_file_id`. Email: `"<provider>:<message_id>:<filename>:<size>"` (the provider's attachment id is not stable between listings, so it is not part of the key). Unique together with `source` |
+| version | STRING | YES | Drive: md5, else modifiedTime (`Document::DriveEntry#version`). Email: nil (attachments never change) |
+| filename | STRING | NO | |
+| error_class, message | STRING, TEXT | NO, YES | The last failure |
+| permanent | BOOLEAN | NO | Default false. True when the extractor judged the bytes (`Document::TextExtractor::Unextractable`: unsupported, too large, unreadable, no text) |
+| attempts | INTEGER | NO | Default 1: failures in a row on this `version` |
+| created_at, updated_at | DATETIME | NO | `updated_at` is the last failure |
+
+Retry policy (`Document::ExtractionFailure#settled?`):
+- A permanent failure is never retried for the same `version`.
+- Any other failure (provider or transport error) is retried until `MAX_ATTEMPTS` (3) failures in a row on the same version, then settled; a warning is logged when it settles.
+- A Drive file whose version (md5, else modifiedTime) changes is tried again and `attempts` starts over. A later success deletes the row.
+- A settled file is skipped silently: the email step logs it at info and does not list it in `failed`; the Drive sync only counts it as `skipped_failed` in the summary. There is no time-based retry.
+- Email retry is narrow: only tagged emails with no Document that step 1 lists again are re-ingested, so a transient email failure is retried only in that case.
+
+Manual reset: delete the rows (`Document::ExtractionFailure.where(source: "drive").delete_all`, or one row). Rows of Drive files that were deleted stay until then.
 
 ## embeddings
 

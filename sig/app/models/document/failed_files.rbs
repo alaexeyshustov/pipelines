@@ -1,0 +1,18 @@
+class Document
+  class FailedFiles
+    @source: String
+    @rows: Hash[String, Document::ExtractionFailure]
+
+    def initialize: (String source, ?Array[String]? keys) -> void
+    def settled?: (String key, String? version) -> bool
+    def record!: (String key, version: String?, filename: String, error: StandardError, permanent: bool) -> void
+    def clear: (String key) -> void
+
+    private
+
+    def adopt_concurrent: (String key) -> bool
+    def next_attempt: (Document::ExtractionFailure row, String? version) -> Integer
+    def load: (Array[String]? keys) -> Array[Document::ExtractionFailure]
+    def warn_settled: (Document::ExtractionFailure row) -> void
+  end
+end

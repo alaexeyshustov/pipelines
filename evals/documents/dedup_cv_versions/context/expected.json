@@ -1,0 +1,21 @@
+{
+  "existing_pairs": [],
+  "expected": {
+    "flagged_pairs": [
+      [
+        "v1",
+        "v2"
+      ]
+    ],
+    "not_flagged_pairs": [
+      [
+        "v1",
+        "other"
+      ],
+      [
+        "v2",
+        "other"
+      ]
+    ]
+  }
+}

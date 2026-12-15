@@ -25,7 +25,9 @@ snapshot:
   app/models/concerns/taggable.rb: e27b923907d2c18cee940ad426491dc7ea16e037b847adc329f2c644f541e789
   app/models/current.rb: 156f6bce9d586dc9f6b86d21168289c034eb30421794a2cafe10ec46031414f5
   app/models/document.rb: b1bee29a7af0f3e247176c4adf034a23051fa8663ed7adc1084d6d7dc0ec3cb9
-  app/models/document/drive_entry.rb: 187ad8c179cc67f9bfc28d878fc2be654afb9c26c9065997a0a49445c71e4aef
+  app/models/document/drive_entry.rb: 8531c7a62d8668386de46288a953cb1ddbed895feec5155776a2272a01aea4ef
+  app/models/document/extraction_failure.rb: 70706d5a3cafea8726c4db60bfe7255dcc09bf2673e90a8f20bb8ec06425f021
+  app/models/document/failed_files.rb: cf46e2d9b09e77ae9cd0bae8db1522f96fb5a8742cd6ed63d225ca70894d182d
   app/models/document/file_type.rb: f7480073960eba01a8dc26e8468c5580d251b75765127572b7cdd56b1f5071a0
   app/models/document_duplicate.rb: a2e03ef7a0b74b1b7e93bde2c23d3a40dea3d8620cb090b4d3f84e21a563cdc8
   app/models/email.rb: 61797b92c1e6dc2617a93bfaba4a643da644e4645e49ca6db2b28e4734f2e420

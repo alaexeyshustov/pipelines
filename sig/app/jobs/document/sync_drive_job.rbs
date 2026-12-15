@@ -6,6 +6,7 @@ class Document
 
     @summary: summary
     @queued_tagging: Array[Integer]
+    @failed_files: Document::FailedFiles
 
     def self.folder_ids: () -> Array[String]
 
@@ -18,6 +19,7 @@ class Document
     def stored: (Document document, String outcome) -> void
     def queue_tagging: (Integer document_id) -> void
     def queued_tagging: () -> Array[Integer]
+    def failed_files: () -> Document::FailedFiles
     def requeue_untagged: () -> void
     def merge_into_existing: (Document? document) -> void
     def relink: (Document document, Document::DriveEntry drive_entry) -> void
@@ -25,6 +27,7 @@ class Document
     def gone_documents: (Hash[String?, Document] existing, Array[Emails::Adapters::DriveFileFetcher::Entry] entries, Array[String] empty_folder_ids) -> Hash[String, Document]
     def store: (Hash[Symbol, String | Hash[Symbol, String?]?] attributes, Document? document) -> void
     def sync: (Emails::Adapters::DriveFileFetcher fetcher, Emails::Adapters::DriveFileFetcher::Entry entry, Document? document, Hash[String, Document] gone) -> void
+    def failed: (Emails::Adapters::DriveFileFetcher::Entry entry, StandardError error) -> void
     def process: (Emails::Adapters::DriveFileFetcher fetcher, Document::DriveEntry drive_entry, Document? document, Hash[String, Document] gone) -> void
     def extract_text: (Emails::Adapters::DriveFileFetcher::File file, String filename) -> String
     def warn_empty: (Array[String] folder_ids) -> void
