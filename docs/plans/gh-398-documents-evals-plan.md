@@ -2,17 +2,7 @@
 
 **Status:** planned 2026-12-15 from the handoff [gh-398-documents-evals.md](gh-398-documents-evals.md); open questions 1–4 answered 2026-12-15 | **Issue:** #398 | **Branch:** `feat/gh-398-documents-evals` | **Work item 7 (dashboard datasets):** #399 (user, 2026-12-15)
 
-> **Refresh before implementing (main moved, 2026-12-15).** This plan was written against `d1304b9f`. The branch starts from a newer `main`, and #384 (gh-230, "persistence and service results") changed code the plan relies on:
-> - `Document::TextExtractor` no longer raises. It returns `Result(:text, :error)` (with `ServiceResult`), and `Unsupported`, OCR provider and transport errors come back as `error` with nil text.
-> - `IngestEmailAttachments` reads `extraction.error`. `Tags::Classifier` also returns `Result(:taggings, :error)`. `SyncDriveJob`, `AttachmentsIngest`, `DocumentsEmbed` and `per_record.rb` changed too.
-> - Gems: ruby_llm 2.2.2 → 2.2.3, vcr 6.4.0 → 6.4.1. Citations of gem source below refer to 2.2.2.
->
-> Consequences:
-> - Step 1's "raise `Empty`" becomes "return an `Empty` error in the Result", following the new convention and `services.md`. Handoff gap q no longer applies.
-> - Step 2's error classification (`permanent:`) and the hooks in `IngestEmailAttachments` and `SyncDriveJob` must be re-derived from the new code.
-> - Re-check the gem citations against 2.2.3.
->
-> The architect (or a planner re-run) updates Steps 1–2 before the tester starts.
+> **Architect review applied 2026-12-15** against `c950f151` (after #384): Steps 1–2 replaced, corrections to the rest listed in "Architect review" at the end; those corrections override the older text above them. Open: `RETRY_AFTER` (user question).
 
 **Scope.** Work items 1–6 of the handoff, all 18 user decisions, and the planner open question (answered under Decisions).
 
@@ -51,7 +41,7 @@ Columns:
 - `filename`, `error_class`, `message`.
 - `permanent`: boolean.
 - `attempts`: integer, default 1.
-- `last_failed_at`, timestamps.
+- timestamps (`updated_at` is the last failure; no `last_failed_at`).
 - Unique index on `[source, source_key]`. No FK.
 
 Behaviour:
@@ -74,7 +64,7 @@ Behaviour:
   - `record!(key, version:, filename:, error:, permanent:)`
   - `clear(key)`
 - **The caller passes `permanent:`.** A domain model can't reference `Document::TextExtractor::*` (an application constant), so the model never classifies errors itself.
-- **This also keeps `SyncDriveJob` under `Metrics/ClassLength` (max 110).** It is at about 104 code lines now. The logic lives in `FailedFiles` and `DriveEntry#version`, and the job gains about 5 lines.
+- **This also keeps `SyncDriveJob` under `Metrics/ClassLength` (max 110).** It is at 109/110 (measured by the architect); Step 2 gives the shape that stays within 110.
 
 Rejected:
 - *Keyed by checksum only.* The checksum is known only after the download, so the file would still be downloaded on every run. That fails decision 12.
@@ -95,8 +85,8 @@ Rejected:
   - Callers set `permanent: error.is_a?(Document::TextExtractor::Unextractable)`.
   - The `Empty` message must match `(?i)empty|no text`, the `failed_message_pattern` in A2's context. For example: `"No text extracted from scan.pdf (empty or whitespace only)"`.
   - "Empty" means `text.strip.empty?`, as the handoff says (see Open question 2).
-- **`Result = Data.define(:text, :pages, :model)`**, with a keyword `initialize` that defaults `pages:` and `model:` to nil.
-  - The existing `Result.new(text: …)` calls in `sync_drive_job_spec.rb` keep working.
+- **`Result = Data.define(:text, :pages, :model, :error) { include ServiceResult }`**, no custom `initialize` (see Step 1).
+  - The existing `Result.new(text: …)` calls at `sync_drive_job_spec.rb:36` and `:302` gain `pages: nil, model: nil`.
   - `pages` = `ocr.raw&.dig("usage_info", "pages_processed")`.
   - `model` = `ocr.model` (decision 15).
   - Both are nil for docx and text/plain.
@@ -112,8 +102,8 @@ Rejected:
   - The handoff's warning about `perform` still holds: the judge never sees metrics.
 - **How A1 and A2 get pages and model.**
   - A1 reads `Result#pages` and `#model`.
-  - A2 uses an `ocr.ruby_llm` subscriber, because its extraction raises, so it never gets a `Result`, and the service turns the error into a string.
-  - The event payload carries `result` and `response_model` (`ruby_llm-2.2.2/lib/ruby_llm/accounting/operation.rb`, `report`).
+  - A2 uses an `ocr.ruby_llm` subscriber, because a failed Result has nil `pages` and `IngestEmailAttachments` turns the error into a string.
+  - The event payload carries `result` and `response_model` (`ruby_llm-2.2.3/lib/ruby_llm/accounting/operation.rb:60-70`).
 - **Email retrieval for A2: the repo's existing fake, not stubs on `Emails`.**
   - Build an in-memory `Emails::Adapters::FixtureAdapter.new(provider: "gmail", mailbox:)` from the context, with binary `data` read from the file.
   - Install it the way `spec/support/helpers/email_adapter_helpers.rb` does: `allow(Emails::Adapters::GmailAdapter).to receive(:from_env).and_return(adapter)`, then `Emails.configure(gmail: {})`, then `after { Emails.configure }`.
@@ -137,7 +127,7 @@ Rejected:
   - runs the example inside `VCR.turned_off`;
   - sets `RubyLLM.config.ollama_api_base` to the real base and restores it in `ensure`;
   - when the host isn't localhost (for example inside a sandbox box), also allows it in WebMock;
-  - wraps the per-document `DetectDuplicates` loop in `Prosopite.pause`.
+  - D's examples carry `prosopite: false` metadata (the documented opt-out, `spec/support/prosopite.rb:8, 45`); no `Prosopite.pause` in the evaluation class.
 - **Cost of D:** record `0.0` plus input tokens, as the handoff says; update `case.md`, which says "nil".
 - **Fixtures:**
   - `evals/support/generate_fixtures.rb` (Ferrum) writes `ocr_blanked_paragraph/context/scan.png` and `ocr_empty_scan/context/blank.pdf`, and the binaries are committed.
@@ -148,76 +138,153 @@ Rejected:
 
 ## Steps
 
-### 1. `TextExtractor`: page count, model, empty text raises (decisions 6, 9, 11, 15)
+### 1. `TextExtractor`: page count, model, empty text is an error (decisions 6, 9, 11, 15)
+
+*Refreshed by the architect against `c950f151`.*
 
 - **Files:**
-  - `app/services/document/text_extractor.rb` (application):
-    - keep the `RubyLLM::OCR` object in `ocr_text`;
-    - `Result` gains `pages` and `model`;
-    - add `Unextractable` and `Empty`;
-    - `call` raises `Empty` when the text is blank, for OCR, docx and text/plain alike;
-    - update the class comment.
-  - `sig/app/services/document/text_extractor.rbs`: `Result#pages: Integer?`, `#model: String?`, `self.new: (text: String, ?pages: Integer?, ?model: String?)`, and the error classes.
+  - `app/services/document/text_extractor.rb` (application; `services.md`, ADR 0020, `App/NoRaiseInService`):
+    - `Result = Data.define(:text, :pages, :model, :error) { include ServiceResult }`.
+      - No custom `initialize`.
+      - `failure(error)` sets `text`, `pages` and `model` to nil ("the other members nil", `services.md`).
+    - Error classes:
+      - `class Unextractable < StandardError; end`;
+      - `class Unsupported < Unextractable; end`;
+      - `class Empty < Unextractable; end`.
+      - `Unextractable` is the service's own verdict on the bytes, so it is permanent for that version. Any other `error` (`OCR_ERRORS`: `RubyLLM::Error`, `ApplicationJob::TRANSPORT_ERRORS`) is a provider or transport failure.
+    - `ocr_text` keeps the OCR object in `@ocr` and returns `@ocr.markdown`.
+    - `call`, in order:
+      1. `return failure(text) if text.is_a?(Unsupported)`;
+      2. `return failure(Empty.new("No text extracted from #{@filename} (empty or whitespace only)")) if text.strip.empty?` (for OCR, docx and text/plain alike);
+      3. otherwise `Result.new(text:, pages: ocr_pages, model: @ocr&.model, error: nil)`.
+    - Private `ocr_pages`: `@ocr&.raw&.dig("usage_info", "pages_processed")`, kept only if it is an Integer, else nil.
+    - Nothing is raised.
+    - Class comment: blank text comes back as `Empty`; `Unsupported` and `Empty` are `Unextractable`; `pages` and `model` are set only for OCR.
+  - `sig/app/services/document/text_extractor.rbs`:
+    - `attr_reader pages: Integer?`, `model: String?`;
+    - `self.new: (text: String?, pages: Integer?, model: String?, error: StandardError?) -> instance`;
+    - `Unextractable`, `Unsupported < Unextractable`, `Empty < Unextractable`;
+    - `@ocr: RubyLLM::OCR?`, `ocr_pages: () -> Integer?`.
   - `sig/shims/ruby_llm.rbs`: `RubyLLM::OCR#raw: () -> json_object?` and `#model: () -> String?`. No `untyped`.
-  - Comments only: `app/services/document/ingest_email_attachments.rb` and `app/jobs/document/sync_drive_job.rb` (empty text counts as failed).
+  - Comments only. Neither caller needs a code change:
+    - `IngestEmailAttachments#document_id` already returns `extraction.error` (`ingest_email_attachments.rb:56-64`); its header comment gains "an attachment with no text (Empty) is listed in `failed` like any other failure".
+    - `SyncDriveJob#extract_text` already raises the error into `sync`'s rescue (`sync_drive_job.rb:92-99`); the header (line 17) gains "including a file with no text".
 - **Red first:**
   - `spec/services/document/text_extractor_spec.rb`:
-    - "returns the page count and model from Mistral's usage_info". The stub body has `usage_info: { pages_processed: 2 }` and `model: "mistral-ocr-2512"`.
-    - "pages is nil when usage_info is missing".
+    - "returns the page count and model from Mistral's usage_info": the stub body has `usage_info: { pages_processed: 2 }` and `model: "mistral-ocr-2512"`.
+    - "pages is nil when usage_info is missing": the existing `stub_ocr` body has none.
     - "pages and model are nil for docx and text/plain".
-    - "raises Empty for blank or whitespace-only OCR markdown". Pages `""` and `" \n"` give nothing to join.
-    - "raises Empty for a docx without text and for blank text/plain".
-    - "Empty and Unsupported are Unextractable".
-  - `spec/services/document/ingest_email_attachments_spec.rb`: "lists a blank scan in failed with an empty-text message, stores no Document for it, and still ingests notes.txt". This is A2 at unit level, and it is red today.
-  - `spec/jobs/document/sync_drive_job_spec.rb`: "counts a blank Drive file as failed and keeps its existing Document unchanged". Use a real blank OCR stub rather than `allow(TextExtractor)` where the spec allows it.
+    - "returns an Empty failure for blank or whitespace-only OCR markdown":
+      - pages `""` and `" \n"`, which `OCR#markdown` joins to `"\n\n \n"`;
+      - expect `failure?`, nil `text`, `pages` and `model`, and a message matching `/empty|no text/i`.
+    - "returns Empty for a docx without text and for blank text/plain (`"  \n"`)".
+    - "Empty and Unsupported are Unextractable; an OCR provider error is not".
+  - `spec/services/document/ingest_email_attachments_spec.rb`: "lists a blank scan in failed with an empty-text message, stores no Document for it, and still ingests notes.txt". Use `stub_ocr("")`. This is A2 at unit level, and it is red today.
+  - `spec/jobs/document/sync_drive_job_spec.rb`: "counts a blank Drive file as failed and keeps its existing Document unchanged". In that example, `allow(Document::TextExtractor).to receive(:call).and_call_original` and stub Mistral OCR HTTP with blank markdown.
+  - Existing lines that change: `sync_drive_job_spec.rb:36` and `:302`, where `Result.new` gains `pages: nil, model: nil`.
 - **Acceptance:**
-  - the new examples pass;
-  - no existing spec changes apart from those listed;
-  - `Document.where(text: "")` can't come from either caller.
+  - the new examples pass, and only the listed existing lines change;
+  - `rubocop` is clean (`NoRaiseInService`, `ServiceMustDefineResult`, `ServiceSinglePublicMethod`), and so is `steep check`;
+  - neither caller can store a Document whose `text.strip` is empty.
 
 ### 2. Remember failed files (decision 12; handoff open question 1)
 
+*Refreshed by the architect against `c950f151`.*
+
+- **Decisions:**
+  - **Keys:**
+    - Drive: `drive_file_id`, with `version` = md5, else modifiedTime.
+    - Email: `"<provider>:<message_id>:<filename>:<size>"`, with `version` nil. The Gmail `attachmentId` is not stable between `messages.get` calls, so it is not part of the key.
+  - **Retry:**
+    - Permanent (`Unextractable`): never retried for the same version.
+    - Anything else: retried until `MAX_ATTEMPTS = 3` failures on the same version, then settled, with a warn log (the `SyncCursor` precedent).
+    - A new Drive version resets `attempts` to 1. A success deletes the row.
+    - Whether a settled transient failure is retried after some time (`RETRY_AFTER`) is still open; see the architect review.
+  - **Who classifies:** the caller (application) passes `permanent: error.is_a?(Document::TextExtractor::Unextractable)`. The domain only applies the policy.
+  - **What email retry really covers:** `AttachmentsIngest` only re-ingests tagged emails with no Document that step 1 lists again (`email_repository.rb:25-27`, `orchestration.md:44`). So on the email path, a "transient" retry happens only in that case. Say so in `schemas.md`.
 - **Files:**
-  - `db/migrate/<ts>_create_document_extraction_failures.rb` (no layer): `ActiveRecord::Migration[8.1]`, columns and unique index as in Decisions; `db/structure.sql` is regenerated.
+  - `db/migrate/<ts>_create_document_extraction_failures.rb` (`ActiveRecord::Migration[8.1]`), with columns:
+    - `source` string, not null;
+    - `source_key` string, not null;
+    - `version` string;
+    - `filename` string, not null;
+    - `error_class` string, not null;
+    - `message` text;
+    - `permanent` boolean, not null, default false;
+    - `attempts` integer, not null, default 1;
+    - timestamps (`updated_at` is the last failure).
+    - Unique index on `[source, source_key]`; no FK. Regenerate `db/structure.sql`.
   - `app/models/document/extraction_failure.rb` (domain):
-    - explicit `self.table_name`, like `Email::SyncCursor`;
+    - `self.table_name = "document_extraction_failures"`;
     - `MAX_ATTEMPTS = 3`;
-    - validations: `source` in `Document::SOURCES`; presence of `source_key`, `filename`, `error_class`;
-    - `#settled?(version)`.
-  - `app/models/document/failed_files.rb` (domain, plain object): preloads rows for one source and set of keys; `settled?`, `record!`, `clear` as in Decisions.
-  - `app/models/document/drive_entry.rb` (domain): `#version` (md5, else modifiedTime). `unchanged?` reuses it.
+    - validates `source` in `Document::SOURCES`, and the presence of `source_key`, `filename` and `error_class`;
+    - `#settled?(version)`: `self.version == version && (permanent || attempts >= MAX_ATTEMPTS)`.
+  - `app/models/document/failed_files.rb` (domain, plain object):
+    - `initialize(source, keys = nil)` preloads `ExtractionFailure.where(source:)`, narrowed to `source_key: keys` when keys are given, indexed by `source_key`. It runs no query when `keys` is empty.
+    - `settled?(key, version)` reads only the preloaded rows.
+    - `record!(key, version:, filename:, error:, permanent:)`:
+      - with no row, creates one;
+      - with a row on the same version, increments `attempts` and replaces `permanent`, `error_class` and `message`;
+      - with a row on another version, resets `attempts` to 1;
+      - updates the in-memory index;
+      - warns when a transient failure reaches `MAX_ATTEMPTS`;
+      - never SELECTs.
+    - `clear(key)` deletes the row only if one was loaded or recorded.
+  - `app/models/document/drive_entry.rb` (domain): `#version` = `entry.md5 || entry.modified_time`; `unchanged?` becomes `document.source_ref[entry.md5 ? "md5" : "modified_time"] == version`.
   - `app/services/document/ingest_email_attachments.rb` (application):
-    - after listing, build `FailedFiles` for the attachment keys;
-    - `ingest_one` skips settled keys before `document_id`, which downloads;
-    - on rescue, `record!` with `permanent:`;
-    - on success, `clear`.
+    - `call` lists `supported_attachments` once, then builds `@failed_files = Document::FailedFiles.new(Document::EMAIL_ATTACHMENT, attachments.map { source_key(_1) })`.
+    - `ingest_one`: after the heartbeat, a settled key returns `[nil, nil]` with an info log, before `document_id` downloads. On an Integer id it calls `@failed_files.clear(key)`.
+    - `failed` calls `@failed_files.record!(…, permanent: error.is_a?(Document::TextExtractor::Unextractable))` before logging.
+    - Private `source_key(attachment)`.
     - `Result` is unchanged.
-  - `app/jobs/document/sync_drive_job.rb` (application):
-    - build `FailedFiles` once in `sync_all`;
-    - `sync` skips a new or changed entry whose version is settled (`"skipped_failed"`);
-    - `rescue` records the failure;
-    - `process` clears it on success.
-    - Stay under `ClassLength` 110 and don't raise the max.
-  - `lib/orchestration/executors/attachments_ingest.rb` (application, orchestration): comment only.
-  - `sig/app/models/document/extraction_failure.rbs` (hand-written column readers), `sig/app/models/document/failed_files.rbs`, and updates to the `drive_entry`, `ingest_email_attachments` and `sync_drive_job` sigs.
+  - `app/jobs/document/sync_drive_job.rb` (application). It is at 109/110 `ClassLength`; don't raise the max.
+    - `summary` gains `"skipped_failed" => 0`.
+    - `def failed_files = @failed_files ||= Document::FailedFiles.new(Document::DRIVE)`: lazy, one query per job.
+    - `sync` with guard clauses:
+      ```ruby
+      return unless drive_entry.supported?
+      return summary["unchanged"] += 1 if document && drive_entry.unchanged?(document)
+      return summary["skipped_failed"] += 1 if failed_files.settled?(entry.id, drive_entry.version)
+
+      process(fetcher, drive_entry, document, gone)
+      failed_files.clear(entry.id)
+      rescue StandardError => error
+        failed_files.record!(entry.id, version: drive_entry.version, filename: entry.name, error:,
+                             permanent: error.is_a?(Document::TextExtractor::Unextractable))
+        summary["failed"] += 1
+        Rails.logger.error(...)
+      ```
+      If Steep types `drive_entry` as optional inside the rescue, use `Document::DriveEntry.new(entry).version` there.
+    - Make `queued_tagging` and `warn_empty` endless `def`s to regain 4 lines.
+  - `spec/support/prosopite.rb`: add `/Document::FailedFiles#initialize/` to `allow_stack_paths`, with the reason "one lookup per email; the attachment keys are known only after its listing".
+  - Sigs:
+    - `sig/app/models/document/extraction_failure.rbs`, with hand-written column readers;
+    - `sig/app/models/document/failed_files.rbs`;
+    - `drive_entry.rbs`: `version: () -> String?`;
+    - `ingest_email_attachments.rbs`: `@failed_files` and `source_key`;
+    - `sync_drive_job.rbs`: `@failed_files` and `failed_files`.
   - `spec/factories/document_extraction_failures.rb`.
-  - `docs/schemas.md`:
-    - a new `## document_extraction_failures` section after `documents`: columns, retry policy, manual reset;
-    - a one-line pointer from the `documents` section.
-  - `docs/orchestration.md:44` and `docs/architecture.md:39`: one clause each ("a file that fails extraction is remembered; see schemas").
-  - `archspec_facts/` regenerated: new model.
+  - Docs:
+    - `docs/schemas.md`: a `## document_extraction_failures` section after `documents` (columns, keys, retry policy, what email retry covers, manual reset by deleting rows, rows of deleted Drive files stay until reset), and a one-line pointer from `documents`.
+    - One clause each in `docs/orchestration.md:44` and `docs/architecture.md:39` and `:41`.
+  - `archspec_facts/` regenerated (`archspec reflect --environment test`).
+  - `lib/orchestration/executors/attachments_ingest.rb` is not changed.
 - **Red first:**
   - `spec/models/document/extraction_failure_spec.rb`:
     - settled when permanent;
     - not settled at `attempts` 2, settled at 3 (boundary, for mutant);
-    - not settled for another version.
+    - not settled for another version;
+    - a nil version matches nil.
   - `spec/models/document/failed_files_spec.rb`:
-    - `record!` adds a row, increments `attempts` on the same version, and resets to 1 with `permanent` replaced on a new version;
+    - `record!` creates a row; on the same version it increments `attempts`; on a new version it resets to 1 and replaces `permanent`;
+    - it warns when a transient failure reaches 3;
     - `clear` deletes the row;
-    - preloading runs one query.
-  - `spec/models/document/drive_entry_spec.rb`: `#version`.
+    - many keys load in one query, and empty keys run none;
+    - `settled?` and `record!` make no SELECT after the preload.
+  - `spec/models/document/drive_entry_spec.rb`: `#version`, md5 first, then modifiedTime.
   - `ingest_email_attachments_spec.rb`:
-    - "does not download a remembered blank attachment again": the second call makes no `attachment` call for it, and OCR is requested once;
+    - "does not download a remembered blank attachment again": a second call makes no `attachment` call for it, and OCR is requested once;
+    - "still skips it when the provider lists it under a new attachment id";
     - "retries an attachment that failed with a provider error until MAX_ATTEMPTS, then skips it";
     - "clears the failure once the attachment ingests";
     - "two failing attachments pass Prosopite".
@@ -226,11 +293,14 @@ Rejected:
     - "fetches it again once its md5 changes";
     - "retries a transient failure up to MAX_ATTEMPTS";
     - "a later success clears the failure".
+    - Update the exact summary at `:332-336` with `"skipped_failed" => 0`.
+  - `attachments_ingest_spec.rb`: unchanged; it must stay green under Prosopite.
 - **Acceptance:**
-  - specs pass;
+  - the specs pass;
   - `bin/rails db:migrate` and `db:rollback` both work;
-  - `archspec check` is clean after reflect;
-  - running `SyncDriveJob` twice on a blank Drive file in a request spec or the console fetches it once.
+  - `rubocop` is clean with `SyncDriveJob` at 110 or less;
+  - `archspec check --check-todo` is clean after reflect;
+  - `steep` is clean, and `rigor` is clean after `script/rigor_schema.rb`.
 
 ### 3. `evals/` tooling and fixtures (decisions 14, 16; work items 3 and 5)
 
@@ -278,7 +348,7 @@ Rejected:
     - the Ollama `around` hook (Decisions).
   - `ollama.rb`: the reachability and model probe.
 - **Red first:** none in `spec/`. The implementor writes the offline examples in `evals/` (Open question 3).
-- **How it is proven:** offline examples with no `:eval` tag, run by plain `bundle exec rspec evals/` with no network. They live in the case spec files and an `evals/support/support_spec.rb`:
+- **How it is proven:** offline examples with no `:eval` tag, run by plain `bundle exec rspec evals/` with no network. They live in the case spec files and in `evals/support/<name>_spec.rb` for the `Evals::Support::*` classes (`RSpec/SpecFilePathFormat`):
   - the context loader builds one case per folder, with binary files intact (sha256 matches);
   - the DB context writer creates the rows, and they are gone after the example;
   - `Tag.seed_defaults!` yields `job_application/interview_invite`;
@@ -373,7 +443,7 @@ Rejected:
 ## Suggested commits / PRs
 
 - **PR 1, "Remember files that fail text extraction; empty text is an error"** (CI-checked):
-  1. Expose OCR page count and model; raise on empty extracted text (Step 1)
+  1. Expose OCR page count and model; return an Empty error for blank extracted text (Step 1)
   2. Remember failed attachment and Drive files and skip them on later runs (Step 2)
 - **PR 2, "Document-step evaluation cases"** (stacked on PR 1):
   3. Add evals tooling: RuboCop scope, ignored runs, fixture generator and fixtures (Step 3)
@@ -428,10 +498,10 @@ So this plan contains no importer.
 ## Handoff gaps and inconsistencies
 
 a. **`evaluates` doesn't fit.**
-   - It calls `run` without a block (`ruby_llm-2.2.2/lib/ruby_llm/evaluation/rspec.rb`), so there is no `run { |trial| }` hook to record metrics.
+   - It calls `run` without a block (`ruby_llm-2.2.3/lib/ruby_llm/evaluation/rspec.rb:11-18`), so there is no `run { |trial| }` hook to record metrics.
    - A judge criterion with no `minimum:` gives `Result#status` `:measured`, so the trial status is `:measured` and `report.passed?` is false. A1 and B/C would always fail while minimums are unset.
    - Fixed by `evaluates_step` (Decisions).
-b. **A2 can't read `Result#pages`:** the extraction raises, and the service turns the error into a string. The `ocr.ruby_llm` subscriber is needed anyway. So `Result#pages` and `#model` (decision 9) serve only A1; nothing in the app reads them yet.
+b. **A2 can't read `Result#pages`:** a failed Result has nil `pages`, and `IngestEmailAttachments` turns the error into a string. The `ocr.ruby_llm` subscriber is needed anyway. So `Result#pages` and `#model` (decision 9) serve only A1; nothing in the app reads them yet.
 c. A2 `case.md` says "`Document.find_by(checksum:)` mocked". That contradicts decision 10 (fixed in Step 6).
 d. A2's context email lacks `from_address` and `date`, which `Email` validates, and the `to` and `body` fields `FixtureAdapter` reads. Add them to the context, since decision 1 says all case data comes from there.
 e. **D's unacceptable failure** (the other CV flagged) has no metric with minimum 1, as decision 7 requires. `documents_unchanged` has minimum 1 but isn't the unacceptable failure (Open question 1).
@@ -447,10 +517,10 @@ j. **Settings in the test DB.** The test DB holds no `Setting` rows, so the effe
 k. "WebMock allows localhost already" holds only when `OLLAMA_API_BASE` is localhost. Inside a sandbox box, the hook must allow the host.
 l. Prosopite will flag D's loop over `DetectDuplicates` (the same KNN query three times). It is paused there.
 m. A domain model may not reference `TextExtractor`'s errors, so the caller passes `permanent:`.
-n. `SyncDriveJob` has about 6 lines left under `ClassLength`, so the logic goes into a collaborator.
+n. `SyncDriveJob` is at 109/110 `ClassLength`, so the logic goes into a collaborator and `sync` is rewritten with guard clauses (Step 2).
 o. The handoff's `GoldenJudge` lives in `spec/evals/support/`. The root `evals/` defines its own judge on the same model.
 p. **Naming overlap.** `spec/evals/` (agent regression gate, `spec/cassettes/evals`) and the new `evals/` (step cases, `evals/cassettes`) sound alike. The `docs/evals.md` pointer separates them.
-q. `services.md` says expected failures are returned in the result, not raised. Raising `Empty` follows the `Unsupported` precedent and decision 11, and both callers turn it into `failed`. Noted only.
+q. *(Obsolete after #384: `TextExtractor` returns errors in its Result, and `Empty` follows that convention.)*
 
 ## Open questions: resolved by the user (2026-12-15)
 
@@ -458,3 +528,61 @@ q. `services.md` says expected failures are returned in the result, not raised. 
 2. **Empty means whitespace only:** `text.strip.empty?`. Markdown that holds only image references is not treated as empty. If the A2 recording shows Mistral returns an image placeholder for a blank page, A2 fails, and the user revisits this then.
 3. **The implementor writes `evals/**/*_spec.rb`.** The tester writes only Steps 1–2's red specs in `spec/`. AGENTS.md is unchanged.
 4. **Work item 7 (dashboard datasets, including the importer) is a separate issue.** Decision 17 is deferred to it; this plan doesn't implement it.
+
+## Architect review (2026-12-15)
+
+Reviewed against `c950f151` (after #384; ruby_llm 2.2.3, vcr 6.4.1). Steps 1–2 above are the architect's replacements. The items below correct Steps 3–6 and the Decisions, and override older text where they differ.
+
+### Blocking (all fixed in Steps 1–2 or below)
+
+1. **`SyncDriveJob` is at 109/110 `ClassLength`.** Use guard clauses in `sync` and endless `def`s for `failed_files`, `queued_tagging` and `warn_empty` (Step 2).
+2. **The Gmail `attachmentId` is not stable between `messages.get` calls.** The email key is `"<provider>:<message_id>:<filename>:<size>"` (Step 2), pinned by a spec with a new id for the same file.
+3. **Prosopite:** one `FailedFiles` preload per email trips existing `attachments_ingest_spec` examples. Add an `allow_stack_paths` entry, and run no query for empty keys (Step 2).
+4. **Run objects reach the judge unadapted.** `Evidence` serializes a `Data` through `to_h`, and a `Time` or record inside it errors the trial (`ruby_llm-2.2.3 …/evaluation/evidence.rb:78-85`, `runner.rb:59-67`). Add a shared `Evals::Run` module: each case's run `Data` includes it and defines `#evidence` (the judge's view, or `{}` without an evaluator). `StepEvaluation` declares `adapt(Evals::Run) { |run| run.evidence }` once.
+
+### Corrections to Steps 3–6
+
+- **Step 3:**
+  - Build the second VCR persister as `Object.new.extend(VCR::Cassette::Persisters::FileSystem).tap { _1.storage_location = Rails.root.join("evals/cassettes").to_s }`. `FileSystem` is a module that extends itself.
+  - Keep `scan.png` small, about 1000 px wide: its base64 sits in the cassette's request body.
+- **Step 4:**
+  - Namespace the support code as `Evals::Support::*`, with specs at `evals/support/<name>_spec.rb`. Don't relax `RSpec/SpecFilePathFormat`.
+  - Add `Evals::Run` and the shared `adapt` (Blocking 4).
+  - `Captures` use the block-scoped `ActiveSupport::Notifications.subscribed(callback, "…ruby_llm") { … }`, not the gem's `:nodoc:` instrumentation helper.
+  - The context writer looks up tags for taggings in one query (`Tag.where(name:).index_by(&:name)`) after `Tag.seed_defaults!`.
+  - The Ollama probe uses the same default base as `LlmTestBackend` (`ENV.fetch("OLLAMA_API_BASE", "http://localhost:11434/v1")`) and checks `LlmModels.embedding`. Opt out of Prosopite with `prosopite: false` metadata, passed through `evaluates_step`.
+- **Step 5:**
+  - A2's artifact stores the failure row as plain attributes, not the record.
+  - The A2 and D run classes define `#evidence` as `{}`.
+  - A bare `evaluation :faithful_transcription` is redundant: Judge-class questions become criteria by themselves (`evaluation.rb:164-167`). Keep it only as a placeholder for a later `minimum:`.
+- **Step 6 / docs:** add the schemas pointer to `docs/architecture.md:41` (email ingestion) as well as `:39`.
+- **Checks, PR 1:** `spec/support/prosopite.rb` is one of the changed files.
+- **ADR:** none needed. Nothing contradicts ADR 0020, and `schemas.md` carries the retry policy.
+
+### Should fix (in Step 2)
+
+- Warn when a transient failure settles at `MAX_ATTEMPTS`. Otherwise a lapsed Mistral key or an outage lasting 3 nights drops new files silently.
+- `schemas.md` states what email retry really covers. Only tagged emails with no Document that step 1 lists again are retried.
+
+### ruby_llm 2.2.3 citations
+
+The cited files have no diff between 2.2.2 and 2.2.3, so the content above holds; only the line numbers move.
+
+| Topic | 2.2.3 location |
+|---|---|
+| `evaluates` calls `run` with no block | `rspec.rb:11-18` |
+| `run` yields each Trial | `evaluation.rb:99-123` |
+| Judge questions become criteria | `evaluation.rb:164-167` |
+| `prepare` outside usage; `setup` inside the perform step | `runner.rb:22`, `:59-62` |
+| Trial costs and status | `trial.rb:63-79` |
+| `:measured` with no minimum | `result.rb:42-61` |
+| Event payload: `result` and `response_model` | `accounting/operation.rb:60-70` |
+| `OCR#model` and `#raw`; `usage: false` | `ocr.rb:23-30`, `:63` |
+| Mistral parser | `providers/mistral/ocr.rb:34-43` |
+| `total` is nil unless complete | `cost.rb:187-191` |
+
+New in 2.2.3: `RubyLLM.config.price`. It has no per-page unit, so the OCR price constant stays in `evals/support/`.
+
+### Open question for the user
+
+- **`RETRY_AFTER`.** Should a transient failure that settled after 3 attempts be retried after some time? The architect proposes `RETRY_AFTER = 7.days` from `updated_at`: one condition in `ExtractionFailure#settled?`, following the `Document::TagJob::REQUEUE_AFTER` precedent. Without it, settled files stay skipped until someone deletes the rows by hand; only the warning log flags them.
