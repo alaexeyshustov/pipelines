@@ -1,6 +1,6 @@
 # Handoff: evaluation cases for the document steps
 
-**Status:** cases designed and planned (2026-12-15), not implemented; implementation plan: [gh-398-documents-evals-plan.md](gh-398-documents-evals-plan.md) | **Issue:** #398 (dashboard datasets: #399) | **Branch:** `feat/gh-398-documents-evals`
+**Status:** implemented in PR #400 and the `feat/gh-398-documents-evals-runners` branch (PR 2: evals support, four cases, recorded cassettes, docs); implementation plan: [gh-398-documents-evals-plan.md](gh-398-documents-evals-plan.md) | **Issue:** #398 (dashboard datasets: #399) | **Branch:** `feat/gh-398-documents-evals`
 
 > Written against `d1304b9f`. Since then #384 made `TextExtractor` and `Tags::Classifier` return errors in their `Result` instead of raising. Wherever this handoff says "raises", read "returns an error in the Result". See the refresh note in the plan.
 

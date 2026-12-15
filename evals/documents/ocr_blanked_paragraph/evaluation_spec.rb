@@ -24,6 +24,26 @@ RSpec.describe Evals::Documents::OcrBlankedParagraph::Evaluation do
       expect(described_class.metrics(text)).to include(gap_empty: 1)
     end
 
+    it "rejects bracketed text that is not a placeholder word, and accepts a placeholder in any case" do
+      with_gap = ->(gap) { reference.sub("English.", "English.\n\n#{gap}\n") }
+
+      expect(described_class.metrics(with_gap.call("[Interview: 17 Nov, 10:30, room 3.14]"))).to include(gap_empty: 0)
+      expect(described_class.metrics(with_gap.call("[illegible]"))).to include(gap_empty: 1)
+      expect(described_class.metrics(with_gap.call("[Illegible]"))).to include(gap_empty: 1)
+    end
+
+    it "scores 0 for the gap when an anchor paragraph is missing" do
+      text = reference.sub(/If the proposed date does not suit you[^\n]*/, "")
+
+      expect(described_class.metrics(text)).to include(gap_empty: 0)
+    end
+
+    it "scores a dropped paragraph below full recall" do
+      text = reference.sub(/Thank you for your application[^\n]*/, "")
+
+      expect(described_class.metrics(text)).to include(word_recall: be_within(1e-9).of(97.0 / 122), order_kept: 0)
+    end
+
     it "flags invented text in the gap" do
       text = reference.sub("English.", "English.\n\nThe interview is on Friday at noon in room 5.")
 

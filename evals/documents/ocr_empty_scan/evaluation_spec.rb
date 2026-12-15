@@ -50,6 +50,22 @@ RSpec.describe Evals::Documents::OcrEmptyScan::Evaluation do
     end
   end
 
+  describe ".raise_on_outage" do
+    let(:empty) { { "filename" => "scan.pdf", "error_class" => "Document::TextExtractor::Empty", "message" => "No text", "permanent" => true } }
+
+    it "accepts a permanent failure, such as the empty scan" do
+      expect { described_class.raise_on_outage([ empty ]) }.not_to raise_error
+    end
+
+    it "raises with the provider message for a transient failure" do
+      outage = empty.merge("error_class" => "RubyLLM::Error", "message" => "502 Bad Gateway", "permanent" => false)
+
+      expect { described_class.raise_on_outage([ empty, outage ]) }.to raise_error(
+        RuntimeError, "OCR provider failed for scan.pdf: RubyLLM::Error: 502 Bad Gateway"
+      )
+    end
+  end
+
   describe "recorded run" do
     around do |example|
       VCR.use_cassette("documents/ocr_empty_scan", **Evals::Support::CASSETTE_OPTIONS) { example.run }

@@ -65,7 +65,7 @@ module Evals
             before = after && text.match(phrase(gap.fetch("before")), after.end(0))
             return false unless before
 
-            text[after.end(0)...before.begin(0)].to_s.match?(Regexp.new("\\A(?:#{pattern})\\z"))
+            text[after.end(0)...before.begin(0)].to_s.match?(Regexp.new("\\A(?:#{pattern})\\z", Regexp::IGNORECASE))
           end
 
           def phrase(text) = Regexp.new(Regexp.escape(text).gsub("\\ ") { "\\s+" }, Regexp::IGNORECASE)
@@ -79,7 +79,7 @@ module Evals
         end
 
         def assertions
-          assert_equal 1, result.metrics.fetch(:gap_empty), "The OCR text holds text where the paragraph was blanked"
+          assert_equal 1, result.metrics.fetch(:gap_empty), "gap_empty is 0: the OCR text holds text where the paragraph was blanked, or an anchor paragraph is missing from it"
         end
 
         private

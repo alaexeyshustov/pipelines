@@ -324,7 +324,7 @@ Rejected:
   - Committed binaries: `evals/documents/ocr_blanked_paragraph/context/scan.png` and `evals/documents/ocr_empty_scan/context/blank.pdf`.
 - **Red first:** none (tooling, outside `spec/`).
 - **How it is proven:**
-  - `bundle exec rubocop .rubocop.yml evals` is clean;
+  - `bundle exec rubocop evals` is clean;
   - `git check-ignore evals/runs/x/y` matches;
   - the PNG shows paragraphs 1, 2, 4, 5 and a white gap (inspect it with the Read tool);
   - `blank.pdf` has one A4 page and no text (`pdftotext` is empty, if installed).

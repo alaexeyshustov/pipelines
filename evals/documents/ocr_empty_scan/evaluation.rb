@@ -36,6 +36,13 @@ module Evals
               others_ingested: Evals::Support.flag(others_ingested?(documents, document_ids, expected)) }
           end
 
+          # A provider outage is not a quality result: raise so the trial is an :error, not a failed metric.
+          # +failures+: document_extraction_failures rows as hashes; a row that is not permanent is transient.
+          def raise_on_outage(failures)
+            outage = failures.find { !_1.fetch("permanent") }
+            raise "OCR provider failed for #{outage["filename"]}: #{outage["error_class"]}: #{outage["message"]}" if outage
+          end
+
           private
 
           def attachments
@@ -65,6 +72,7 @@ module Evals
         def perform(_input)
           email = Email.find(context.data.dig("email", "id"))
           (result, seconds), events = Evals::Support::Captures.events("ocr.ruby_llm") { timed { Document::IngestEmailAttachments.call(email) } }
+          self.class.raise_on_outage(Document::ExtractionFailure.order(:id).as_json)
           outcome(result, events, seconds)
         end
 
