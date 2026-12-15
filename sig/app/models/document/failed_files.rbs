@@ -10,6 +10,8 @@ class Document
 
     private
 
+    def adopt_concurrent: (String key) -> bool
+    def next_attempt: (Document::ExtractionFailure row, String? version) -> Integer
     def load: (Array[String]? keys) -> Array[Document::ExtractionFailure]
     def warn_settled: (Document::ExtractionFailure row) -> void
   end
