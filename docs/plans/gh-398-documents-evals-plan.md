@@ -2,7 +2,7 @@
 
 **Status:** planned 2026-12-15 from the handoff [gh-398-documents-evals.md](gh-398-documents-evals.md); open questions 1–4 answered 2026-12-15 | **Issue:** #398 | **Branch:** `feat/gh-398-documents-evals` | **Work item 7 (dashboard datasets):** #399 (user, 2026-12-15)
 
-> **Architect review applied 2026-12-15** against `c950f151` (after #384): Steps 1–2 replaced, corrections to the rest listed in "Architect review" at the end; those corrections override the older text above them. Open: `RETRY_AFTER` (user question).
+> **Architect review applied 2026-12-15** against `c950f151` (after #384): Steps 1–2 replaced, corrections to the rest listed in "Architect review" at the end; those corrections override the older text above them. No open questions.
 
 **Scope.** Work items 1–6 of the handoff, all 18 user decisions, and the planner open question (answered under Decisions).
 
@@ -199,7 +199,7 @@ Rejected:
     - Permanent (`Unextractable`): never retried for the same version.
     - Anything else: retried until `MAX_ATTEMPTS = 3` failures on the same version, then settled, with a warn log (the `SyncCursor` precedent).
     - A new Drive version resets `attempts` to 1. A success deletes the row.
-    - Whether a settled transient failure is retried after some time (`RETRY_AFTER`) is still open; see the architect review.
+    - No time-based retry (`RETRY_AFTER`): a settled failure stays settled until its rows are deleted by hand (user, 2026-12-15: over-engineering). The warn log on settle is the only signal.
   - **Who classifies:** the caller (application) passes `permanent: error.is_a?(Document::TextExtractor::Unextractable)`. The domain only applies the policy.
   - **What email retry really covers:** `AttachmentsIngest` only re-ingests tagged emails with no Document that step 1 lists again (`email_repository.rb:25-27`, `orchestration.md:44`). So on the email path, a "transient" retry happens only in that case. Say so in `schemas.md`.
 - **Files:**
@@ -583,6 +583,6 @@ The cited files have no diff between 2.2.2 and 2.2.3, so the content above holds
 
 New in 2.2.3: `RubyLLM.config.price`. It has no per-page unit, so the OCR price constant stays in `evals/support/`.
 
-### Open question for the user
+### `RETRY_AFTER`: declined by the user (2026-12-15)
 
-- **`RETRY_AFTER`.** Should a transient failure that settled after 3 attempts be retried after some time? The architect proposes `RETRY_AFTER = 7.days` from `updated_at`: one condition in `ExtractionFailure#settled?`, following the `Document::TagJob::REQUEUE_AFTER` precedent. Without it, settled files stay skipped until someone deletes the rows by hand; only the warning log flags them.
+No time-based retry: it is over-engineering for now. A transient failure that settles after `MAX_ATTEMPTS` stays skipped until its rows are deleted by hand. The warning logged on settle flags it, and `docs/schemas.md` documents the manual reset.
