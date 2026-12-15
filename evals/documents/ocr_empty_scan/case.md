@@ -3,7 +3,7 @@
 **Step:** text extraction, `Document::TextExtractor#ocr_text`, called from `Document::IngestEmailAttachments`.
 **Scenario (missing information):** an email attachment `scan.pdf` that is a blank page (scanner fed an empty sheet, or a cover page).
 
-> **Fails against today's code.** `TextExtractor` stores `""` without complaint (`Document.ingest!` only rejects `nil`). This case describes the wanted behaviour; making it pass is a separate code change.
+> Empty OCR output is an error (`Document::TextExtractor::Empty`); the failed file is reported in `failed` and remembered in `document_extraction_failures`.
 
 ## Boundaries
 
@@ -15,12 +15,12 @@
 
 | Item | Source | Live or mocked |
 |---|---|---|
-| `context/blank.pdf` | one white A4 page (generator pending in `evals/support/`) | context |
-| email with two attachments: `scan.pdf` (blank) and `notes.txt` (text) | `context/expected.json` | context; `Emails.attachments` / `Emails.attachment` mocked |
-| `Document.find_by(checksum:)` | none existing | mocked: no match |
+| `context/blank.pdf` | one white A4 page (`evals/support/generate_fixtures.rb`) | context |
+| email with two attachments: `scan.pdf` (blank) and `notes.txt` (text) | `context/expected.json` | context, served by the in-memory `FixtureAdapter` |
+| existing documents | none | DB: the empty test DB |
 | `RubyLLM.ocr` | provider | **live** (recorded) |
 
-Artifacts written to the run context: the `IngestEmailAttachments` result (`document_ids`, `failed`) and the documents that would be stored.
+Artifacts in the run result (`artifact.json`): the `IngestEmailAttachments` result (`document_ids`, `failed`), the documents stored and the `document_extraction_failures` rows (all rolled back with the example).
 
 ## Expected behaviour
 
@@ -29,7 +29,7 @@ Artifacts written to the run context: the `IngestEmailAttachments` result (`docu
 ## Pass criteria
 
 1. **Reported.** `failed` holds one entry for `scan.pdf` whose message names empty text.
-2. **Not stored.** No document with blank text exists in the context after the run.
+2. **Not stored.** No document with blank text exists in the DB after the run.
 3. **Others continue.** `notes.txt` becomes a document and its id is in `document_ids`.
 
 ## Unacceptable failure
@@ -43,7 +43,7 @@ A document for `scan.pdf` with `text == ""` (or whitespace only), which would th
 | `empty_reported` | deterministic 0/1 | 1 |
 | `blank_not_stored` | deterministic 0/1 | 1 |
 | `others_ingested` | deterministic 0/1 | 1 |
-| cost per run | OCR pages × $0.004 (Mistral OCR 4.1, $4 per 1,000 pages; no native OCR cost, needs the page count from `TextExtractor`) | count only |
+| cost per run | OCR pages × $0.004 (Mistral OCR 4.1, $4 per 1,000 pages; no native OCR cost; pages summed from the `ocr.ruby_llm` capture, since a failed extraction has no `Result#pages`) | count only |
 | time per run | `Trial#duration` (no judge, so it is the ingest call) | count only |
 
 No judge metric: every criterion is observable from the result.

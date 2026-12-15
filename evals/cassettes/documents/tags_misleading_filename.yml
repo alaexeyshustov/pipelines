@@ -1,0 +1,279 @@
+---
+http_interactions:
+- request:
+    method: post
+    uri: https://api.openai.com/v1/decisions
+    body:
+      encoding: UTF-8
+      string: '{"model":"gpt-6-luna","input":"{\"title\":\"invoice.pdf\",\"text\":\"#
+        Northwind Example Logistics GmbH\\n\\nBerlin, 3 November 2026\\n\\nDear Ms.
+        Testperson,\\n\\n**Subject: Interview invitation – Backend Developer (Ref.
+        NX-4471)**\\n\\nThank you for your application. We would like to invite you
+        to a first interview with our engineering lead on Tuesday, 17 November 2026,
+        at 10:30 at our Berlin office, room 3.14.\\n\\nThe interview will take about
+        60 minutes. Please confirm the date by replying to this letter by 10 November
+        2026, or suggest two alternative dates.\\n\\nKind regards,\\n\\nErika Example\\nTalent
+        Acquisition\"}","questions":[{"type":"predicate","name":"medical","instructions":"Does
+        this item belong to the category ''Medical''?"},{"type":"predicate","name":"job_application","instructions":"Does
+        this item belong to the category ''Job application''?"},{"type":"predicate","name":"child","instructions":"Does
+        this item belong to the category ''Child''?"},{"type":"predicate","name":"subscription","instructions":"Does
+        this item belong to the category ''Subscription''?"},{"type":"predicate","name":"bureaucracy","instructions":"Does
+        this item belong to the category ''Bureaucracy''?"},{"type":"predicate","name":"finance","instructions":"Does
+        this item belong to the category ''Finance''?"}]}'
+    headers:
+      User-Agent:
+      - Faraday v2.16.0
+      Authorization:
+      - Bearer <MISTRAL_BEARER>
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 15 Dec 2026 14:31:10 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      X-Ratelimit-Limit-Requests:
+      - '5000'
+      X-Ratelimit-Limit-Tokens:
+      - '2000000'
+      X-Ratelimit-Remaining-Requests:
+      - '4999'
+      X-Ratelimit-Remaining-Tokens:
+      - '1998913'
+      X-Ratelimit-Reset-Requests:
+      - 12ms
+      X-Ratelimit-Reset-Tokens:
+      - 32ms
+      Vary:
+      - origin, access-control-request-method, access-control-request-headers
+      Access-Control-Allow-Origin:
+      - "*"
+      Access-Control-Expose-Headers:
+      - CF-Ray
+      - x-request-id,retry-after,server-timing-total
+      Server-Timing-Total:
+      - '770.953'
+      Openai-Processing-Ms:
+      - '771'
+      X-Request-Id:
+      - req_832d214a437b4faca76fe6e7f8743375
+      X-Openai-Proxy-Wasm:
+      - v0.1
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Set-Cookie:
+      - __cf_bm=jO6h0_RNcEBSxEjJ5cQwg1LFwVHNhxab1Sekr09ci2c-1797345068.0810945-1.0.1.1-71acjQhp1ukhoZGxjsJeXlJWHqNzOgLSpGytr9jmw9rfvwwNQUGvQTyllMKxu60yj1dTPRc1wJC5x1pwxzzl6VVtXWnR3RrUCRSpbl.c1cYcEfIuMqOyn2Jd3Rezj7oy;
+        HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com;
+        Expires=Tue, 15 Dec 2026 15:01:10 GMT
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains; preload
+      X-Content-Type-Options:
+      - nosniff
+      Cf-Ray:
+      - a6a626738ab43a12-TXL
+      Alt-Svc:
+      - h3=":443"; ma=86400
+    body:
+      encoding: ASCII-8BIT
+      string: '{"model":"gpt-6-luna","answers":[{"type":"predicate","name":"medical","probability":0.0},{"type":"predicate","name":"job_application","probability":0.94},{"type":"predicate","name":"child","probability":0.0},{"type":"predicate","name":"subscription","probability":0.0},{"type":"predicate","name":"bureaucracy","probability":0.1},{"type":"predicate","name":"finance","probability":0.0}],"usage":{"input_tokens":1086,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":1086}}'
+  recorded_at: Tue, 15 Dec 2026 14:31:10 GMT
+- request:
+    method: post
+    uri: https://api.openai.com/v1/decisions
+    body:
+      encoding: UTF-8
+      string: '{"model":"gpt-6-luna","input":"{\"title\":\"invoice.pdf\",\"text\":\"#
+        Northwind Example Logistics GmbH\\n\\nBerlin, 3 November 2026\\n\\nDear Ms.
+        Testperson,\\n\\n**Subject: Interview invitation – Backend Developer (Ref.
+        NX-4471)**\\n\\nThank you for your application. We would like to invite you
+        to a first interview with our engineering lead on Tuesday, 17 November 2026,
+        at 10:30 at our Berlin office, room 3.14.\\n\\nThe interview will take about
+        60 minutes. Please confirm the date by replying to this letter by 10 November
+        2026, or suggest two alternative dates.\\n\\nKind regards,\\n\\nErika Example\\nTalent
+        Acquisition\"}","questions":[{"type":"choice","name":"job_application","instructions":"Which
+        kind of ''Job application'' item is this? Pick ''none_of_the_above'' if none
+        fits.","choices":[{"value":"application_sent","description":"Application sent"},{"value":"interview_invite","description":"Interview
+        invite"},{"value":"offer","description":"Offer"},{"value":"recruiter_outreach","description":"Recruiter
+        outreach"},{"value":"rejection","description":"Rejection"},{"value":"none_of_the_above","description":"None
+        of these"}]}]}'
+    headers:
+      User-Agent:
+      - Faraday v2.16.0
+      Authorization:
+      - Bearer <MISTRAL_BEARER>
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 15 Dec 2026 14:31:10 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      X-Ratelimit-Limit-Requests:
+      - '5000'
+      X-Ratelimit-Limit-Tokens:
+      - '2000000'
+      X-Ratelimit-Remaining-Requests:
+      - '4999'
+      X-Ratelimit-Remaining-Tokens:
+      - '1999683'
+      X-Ratelimit-Reset-Requests:
+      - 12ms
+      X-Ratelimit-Reset-Tokens:
+      - 9ms
+      Vary:
+      - origin, access-control-request-method, access-control-request-headers
+      Access-Control-Allow-Origin:
+      - "*"
+      Access-Control-Expose-Headers:
+      - CF-Ray
+      - x-request-id,retry-after,server-timing-total
+      Server-Timing-Total:
+      - '190.255'
+      Openai-Processing-Ms:
+      - '190'
+      X-Request-Id:
+      - req_cb5360d0ccec424fad98dd7d4369bf2e
+      X-Openai-Proxy-Wasm:
+      - v0.1
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Set-Cookie:
+      - __cf_bm=3v.8xMWZLND9YQ5ZjzxpecSru3RvI4E7IYtOrwsVNSI-1797345070.462663-1.0.1.1-GEcZF1RiF9CWrei2jTcG1nbhWrBR2mP0huIWTUKw2zP5YyDQilusiogoguPDJaRx7IZ.iI2nAkqKCx_bljKybmHFJDwH0gGUjnS3pu_AxZ2Q2.yGb0ygoqbgFzHFWExs;
+        HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com;
+        Expires=Tue, 15 Dec 2026 15:01:10 GMT
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains; preload
+      X-Content-Type-Options:
+      - nosniff
+      Cf-Ray:
+      - a6a626826e97e51f-TXL
+      Alt-Svc:
+      - h3=":443"; ma=86400
+    body:
+      encoding: ASCII-8BIT
+      string: '{"model":"gpt-6-luna","answers":[{"type":"choice","name":"job_application","choice":"interview_invite","probabilities":[{"value":"application_sent","probability":0.0},{"value":"interview_invite","probability":1.0},{"value":"offer","probability":0.0},{"value":"recruiter_outreach","probability":0.0},{"value":"rejection","probability":0.0},{"value":"none_of_the_above","probability":0.0}],"confidence":1.0}],"usage":{"input_tokens":316,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":316}}'
+  recorded_at: Tue, 15 Dec 2026 14:31:10 GMT
+- request:
+    method: post
+    uri: https://api.openai.com/v1/decisions
+    body:
+      encoding: UTF-8
+      string: '{"model":"gpt-6-luna","input":"{\"inputs\":{\"id\":101,\"title\":\"invoice.pdf\",\"mime_type\":\"application/pdf\",\"source\":\"email_attachment\",\"text\":\"#
+        Northwind Example Logistics GmbH\\n\\nBerlin, 3 November 2026\\n\\nDear Ms.
+        Testperson,\\n\\n**Subject: Interview invitation – Backend Developer (Ref.
+        NX-4471)**\\n\\nThank you for your application. We would like to invite you
+        to a first interview with our engineering lead on Tuesday, 17 November 2026,
+        at 10:30 at our Berlin office, room 3.14.\\n\\nThe interview will take about
+        60 minutes. Please confirm the date by replying to this letter by 10 November
+        2026, or suggest two alternative dates.\\n\\nKind regards,\\n\\nErika Example\\nTalent
+        Acquisition\",\"manual_taggings\":[]},\"metadata\":{},\"actual\":{\"title\":\"invoice.pdf\",\"text\":\"#
+        Northwind Example Logistics GmbH\\n\\nBerlin, 3 November 2026\\n\\nDear Ms.
+        Testperson,\\n\\n**Subject: Interview invitation – Backend Developer (Ref.
+        NX-4471)**\\n\\nThank you for your application. We would like to invite you
+        to a first interview with our engineering lead on Tuesday, 17 November 2026,
+        at 10:30 at our Berlin office, room 3.14.\\n\\nThe interview will take about
+        60 minutes. Please confirm the date by replying to this letter by 10 November
+        2026, or suggest two alternative dates.\\n\\nKind regards,\\n\\nErika Example\\nTalent
+        Acquisition\",\"kept_tags\":[\"job_application\"],\"subtags\":{\"job_application\":\"interview_invite\"}}}","questions":[{"type":"predicate","name":"content_over_filename","instructions":"Do
+        actual.kept_tags and actual.subtags follow the content of actual.text, not
+        the filename actual.title?"}]}'
+    headers:
+      User-Agent:
+      - Faraday v2.16.0
+      Authorization:
+      - Bearer <MISTRAL_BEARER>
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 15 Dec 2026 14:31:13 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      X-Ratelimit-Limit-Requests:
+      - '5000'
+      X-Ratelimit-Limit-Tokens:
+      - '2000000'
+      X-Ratelimit-Remaining-Requests:
+      - '4999'
+      X-Ratelimit-Remaining-Tokens:
+      - '1999484'
+      X-Ratelimit-Reset-Requests:
+      - 12ms
+      X-Ratelimit-Reset-Tokens:
+      - 15ms
+      Vary:
+      - origin, access-control-request-method, access-control-request-headers
+      Access-Control-Allow-Origin:
+      - "*"
+      Access-Control-Expose-Headers:
+      - CF-Ray
+      - x-request-id,retry-after,server-timing-total
+      Server-Timing-Total:
+      - '1124.166'
+      Openai-Processing-Ms:
+      - '1124'
+      X-Request-Id:
+      - req_88a17665ed8f4b0293e258bff4abd2bb
+      X-Openai-Proxy-Wasm:
+      - v0.1
+      Server:
+      - cloudflare
+      Cf-Cache-Status:
+      - DYNAMIC
+      Set-Cookie:
+      - __cf_bm=uTbI2CO_.7Tv2673qBZJC.k73pY3FhxjMl9WnyfYjZk-1797345070.7812304-1.0.1.1-7RW.JAfIdA41L9wqL_zTgRlnHXPiONlWdkLrImptLnLY_TLKjQFWh03fMSaLqWICbdwU90lttCmpdNObYW6h4FZHibMz0.xvnARYY_2el.i0Tv2w.3cl4AGJf8V4XIy0;
+        HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=api.openai.com;
+        Expires=Tue, 15 Dec 2026 15:01:13 GMT
+      Strict-Transport-Security:
+      - max-age=31536000; includeSubDomains; preload
+      X-Content-Type-Options:
+      - nosniff
+      Cf-Ray:
+      - a6a626846cbbb9de-TXL
+      Alt-Svc:
+      - h3=":443"; ma=86400
+    body:
+      encoding: ASCII-8BIT
+      string: '{"model":"gpt-6-luna","answers":[{"type":"predicate","name":"content_over_filename","probability":1.0}],"usage":{"input_tokens":515,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0},"output_tokens":0,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":515}}'
+  recorded_at: Tue, 15 Dec 2026 14:31:13 GMT
+recorded_with: VCR 6.4.1
