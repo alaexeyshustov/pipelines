@@ -167,6 +167,23 @@ RSpec.describe Document::IngestEmailAttachments do
     end
   end
 
+  describe "an attachment with an empty filename" do
+    let(:listing) do
+      [ { id: "a1", filename: "", mime_type: "application/pdf", size: 10 },
+        { id: "a3", filename: "notes.txt", mime_type: "text/plain", size: 5 } ]
+    end
+    let(:bytes) { { "a1" => "%PDF-nameless", "a3" => "some notes" } }
+
+    it "fails that attachment and records it, while the other attachment is ingested", :aggregate_failures do
+      result = described_class.call(email)
+
+      expect(result.document_ids).to eq([ Document.sole.id ])
+      expect(Document.pluck(:title)).to eq([ "notes.txt" ])
+      expect(result.failed.size).to eq(1)
+      expect(Document::ExtractionFailure.find_by!(source: "email_attachment")).to have_attributes(filename: "", version: nil)
+    end
+  end
+
   describe "a download that fails" do
     it "is reported in failed, not raised" do
       allow(adapter).to receive(:attachment).with("m1", "a1").and_raise(Google::Apis::ServerError.new("boom"))
@@ -175,6 +192,86 @@ RSpec.describe Document::IngestEmailAttachments do
 
       expect(result.document_ids).to be_empty
       expect(result.failed.to_s).to match(/cv\.pdf.*ServerError.*boom/)
+    end
+  end
+
+  describe "a blank scan" do
+    let(:listing) do
+      [ { id: "a1", filename: "scan.pdf", mime_type: "application/pdf", size: 10 },
+        { id: "a3", filename: "notes.txt", mime_type: "text/plain", size: 5 } ]
+    end
+    let(:bytes) { { "a1" => "%PDF-blank", "a3" => "some notes" } }
+
+    before { stub_ocr("") }
+
+    it "is listed in failed with an empty-text message, stores no Document for it, and still ingests notes.txt", :aggregate_failures do
+      result = described_class.call(email)
+
+      expect(Document.pluck(:title)).to eq([ "notes.txt" ])
+      expect(result.document_ids).to eq([ Document.sole.id ])
+      expect(result.failed.size).to eq(1)
+      expect(result.failed.first).to match(/\Ascan\.pdf: Document::TextExtractor::Empty: .*(empty|no text)/i)
+    end
+
+    it "does not download a remembered blank attachment again", :aggregate_failures do
+      described_class.call(email)
+      result = described_class.call(email)
+
+      expect(adapter).to have_received(:attachment).with("m1", "a1").once
+      expect(a_request(:post, ocr_url)).to have_been_made.once
+      expect(result.failed).to be_empty
+    end
+
+    it "still skips it when the provider lists it under a new attachment id", :aggregate_failures do
+      described_class.call(email)
+      allow(adapter).to receive(:attachments).with("m1").and_return([ listing.first.merge(id: "new-id"), listing.last ])
+      bytes["new-id"] = "%PDF-blank"
+
+      result = described_class.call(email)
+
+      expect(adapter).not_to have_received(:attachment).with("m1", "new-id")
+      expect(a_request(:post, ocr_url)).to have_been_made.once
+      expect(result.failed).to be_empty
+    end
+  end
+
+  describe "an attachment that fails with a provider error" do
+    let(:listing) { [ { id: "a1", filename: "cv.pdf", mime_type: "application/pdf", size: 10 } ] }
+    let(:bytes) { { "a1" => "%PDF-one" } }
+    let(:outage) { { status: 500, headers: { "Content-Type" => "application/json" }, body: { message: "ocr down" }.to_json } }
+
+    before { stub_request(:post, ocr_url).to_return(outage) }
+
+    it "is retried until MAX_ATTEMPTS, then skipped", :aggregate_failures do
+      results = Array.new(Document::ExtractionFailure::MAX_ATTEMPTS) { described_class.call(email) }
+
+      expect(results.map { |result| result.failed.size }).to all(eq(1))
+      expect(adapter).to have_received(:attachment).with("m1", "a1").exactly(Document::ExtractionFailure::MAX_ATTEMPTS).times
+
+      expect(described_class.call(email).failed).to be_empty
+      expect(adapter).to have_received(:attachment).with("m1", "a1").exactly(Document::ExtractionFailure::MAX_ATTEMPTS).times
+    end
+
+    it "clears the failure once the attachment ingests", :aggregate_failures do
+      described_class.call(email)
+      expect(Document::ExtractionFailure.count).to eq(1)
+
+      stub_ocr
+      described_class.call(email)
+
+      expect(Document.pluck(:title)).to eq([ "cv.pdf" ])
+      expect(Document::ExtractionFailure.count).to eq(0)
+    end
+
+    it "passes Prosopite with two failing attachments", :aggregate_failures do
+      allow(adapter).to receive(:attachments).with("m1")
+        .and_return([ listing.first, { id: "a4", filename: "cv2.pdf", mime_type: "application/pdf", size: 11 } ])
+      bytes["a4"] = "%PDF-two"
+
+      result = described_class.call(email)
+
+      expect(result.failed.size).to eq(2)
+      expect(Document::ExtractionFailure.pluck(:source_key)).to contain_exactly("gmail:m1:cv.pdf:10", "gmail:m1:cv2.pdf:11")
     end
   end
 end

@@ -4,14 +4,22 @@ class Document
       include ServiceResult
 
       attr_reader text: String?
+      attr_reader pages: Integer?
+      attr_reader model: String?
       attr_reader error: StandardError?
 
-      def self.new: (text: String?, error: StandardError?) -> instance
+      def self.new: (text: String?, pages: Integer?, model: String?, error: StandardError?) -> instance
     end
 
     OCR_ERRORS: Array[singleton(StandardError)]
 
-    class Unsupported < StandardError
+    class Unextractable < StandardError
+    end
+
+    class Unsupported < Unextractable
+    end
+
+    class Empty < Unextractable
     end
 
     DOCX: String
@@ -27,6 +35,7 @@ class Document
     @data: String
     @mime_type: String?
     @filename: String
+    @ocr: RubyLLM::OCR?
 
     def initialize: (data: String, mime_type: String, filename: String) -> void
     def call: () -> Result
@@ -36,6 +45,7 @@ class Document
     def failure: (StandardError error) -> Result
     def extract: () -> (String | Unsupported)
     def ocr_text: () -> (String | Unsupported)
+    def ocr_pages: () -> Integer?
     def docx_text: () -> (String | Unsupported)
     def docx_xml: () -> (String | Unsupported)
     def read_docx_xml: (Zip::File zip) -> (String | Unsupported)

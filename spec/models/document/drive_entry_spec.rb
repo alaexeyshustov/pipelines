@@ -41,6 +41,20 @@ RSpec.describe Document::DriveEntry do
     end
   end
 
+  describe "#version" do
+    it "is Drive's md5 while the file has one, even with a modifiedTime" do
+      expect(drive_entry.version).to eq("abc")
+    end
+
+    context "when the file has no md5" do
+      let(:md5) { nil }
+
+      it "is the modifiedTime" do
+        expect(drive_entry.version).to eq("2026-01-01T00:00:00Z")
+      end
+    end
+  end
+
   describe "#unchanged?" do
     it "compares Drive's md5" do
       expect(drive_entry.unchanged?(Document.new(source_ref: { "md5" => "abc" }))).to be(true)

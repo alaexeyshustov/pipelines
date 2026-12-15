@@ -6,13 +6,17 @@ require "zip"
 #
 # PDFs and images go through Mistral OCR (RubyLLM.ocr, key from MISTRAL_API_KEY); docx is read locally from
 # word/document.xml; text/plain passes through. A generic application/octet-stream type is
-# inferred from the filename (Document::FileType). Anything else, an oversized or unreadable file, and an OCR provider
-# or transport error are returned as the Result's error (Unsupported for the first ones), with nil text.
+# inferred from the filename (Document::FileType). Anything else, an oversized or unreadable file, text that is blank
+# (Empty) and an OCR provider or transport error are returned as the Result's error, with nil text. Unsupported and
+# Empty are Unextractable: the verdict on the bytes themselves, so retrying the same bytes is pointless. pages and
+# model (Mistral's page count and model) are set only for OCR.
 class Document::TextExtractor
-  Result = Data.define(:text, :error) { include ServiceResult }
+  Result = Data.define(:text, :pages, :model, :error) { include ServiceResult }
   OCR_ERRORS = [ RubyLLM::Error, *ApplicationJob::TRANSPORT_ERRORS ].freeze
 
-  class Unsupported < StandardError; end
+  class Unextractable < StandardError; end
+  class Unsupported < Unextractable; end
+  class Empty < Unextractable; end
 
   DOCX = Document::FileType::DOCX
   OCR_MODEL = "mistral-ocr-latest".freeze
@@ -36,14 +40,17 @@ class Document::TextExtractor
     return failure(Unsupported.new("Cannot extract text from #{@mime_type.inspect}")) unless Document::FileType.supported?(@mime_type)
 
     text = extract
-    text.is_a?(Unsupported) ? failure(text) : Result.new(text:, error: nil)
+    return failure(text) if text.is_a?(Unsupported)
+    return failure(Empty.new("No text extracted from #{@filename} (empty or whitespace only)")) if text.strip.empty?
+
+    Result.new(text:, pages: ocr_pages, model: @ocr&.model, error: nil)
   rescue *OCR_ERRORS => error
     failure(error)
   end
 
   private
 
-  def failure(error) = Result.new(text: nil, error:)
+  def failure(error) = Result.new(text: nil, pages: nil, model: nil, error:)
 
   # The text, or Unsupported for a file this class refuses.
   def extract
@@ -58,7 +65,14 @@ class Document::TextExtractor
     return Unsupported.new("File too large to OCR (#{@data.bytesize} bytes)") if @data.bytesize > MAX_OCR_BYTES
 
     attachment = RubyLLM::Attachment.new(StringIO.new(@data), filename: @filename)
-    RubyLLM.ocr(attachment, model: OCR_MODEL, provider: :mistral, assume_model_exists: true).markdown
+    ocr = RubyLLM.ocr(attachment, model: OCR_MODEL, provider: :mistral, assume_model_exists: true)
+    @ocr = ocr
+    ocr.markdown
+  end
+
+  def ocr_pages
+    pages = @ocr&.raw&.dig("usage_info", "pages_processed")
+    pages if pages.is_a?(Integer)
   end
 
   def docx_text

@@ -20,6 +20,10 @@ RSpec.describe Document::SyncDriveJob do
     Emails::Adapters::DriveFileFetcher::File.new(data:, filename: name, mime_type:)
   end
 
+  def extraction(text: "extracted", error: nil)
+    Document::TextExtractor::Result.new(text:, pages: nil, model: nil, error:)
+  end
+
   def drive_document(drive_file_id, md5: nil, modified_time: "2026-01-01T00:00:00.000Z", **attrs)
     create(:document, source: "drive", **attrs, source_ref: {
       "provider" => "drive", "drive_file_id" => drive_file_id, "md5" => md5, "modified_time" => modified_time
@@ -33,7 +37,7 @@ RSpec.describe Document::SyncDriveJob do
     allow(fetcher).to receive(:empty_folders).with(%w[root1 root2]) { empty_folders }
     allow(fetcher).to receive(:fetch).with("f1", name: "cv.pdf", mime_type: "application/pdf").and_return(drive_file("%PDF", "cv.pdf", "application/pdf"))
     allow(fetcher).to receive(:fetch).with("g1", name: "Notes", mime_type: Emails::Adapters::DriveFileFetcher::GOOGLE_DOC_MIME).and_return(drive_file("docx-bytes", "Notes", docx))
-    allow(Document::TextExtractor).to receive(:call).and_return(Document::TextExtractor::Result.new(text: "extracted", error: nil))
+    allow(Document::TextExtractor).to receive(:call).and_return(Document::TextExtractor::Result.new(text: "extracted", pages: nil, model: nil, error: nil))
   end
 
   it "creates a Document per supported file with Drive source data and extracted text" do
@@ -299,7 +303,7 @@ RSpec.describe Document::SyncDriveJob do
     existing = drive_document("f1", md5: "stale", checksum: "stale")
     allow(Document::TextExtractor).to receive(:call) do |filename:, **|
       error = RubyLLM::Error.new("ocr down") if filename == "cv.pdf"
-      Document::TextExtractor::Result.new(text: error ? nil : "ok", error:)
+      Document::TextExtractor::Result.new(text: error ? nil : "ok", pages: nil, model: nil, error:)
     end
     allow(Rails.logger).to receive(:error)
 
@@ -308,6 +312,27 @@ RSpec.describe Document::SyncDriveJob do
     expect(Rails.logger).to have_received(:error).with(/cv\.pdf.*ocr down/)
     expect(existing.reload.checksum).to eq("stale")
     expect(Document.exists?(title: "Notes")).to be(true)
+  end
+
+  context "when a new file has an empty name" do
+    let(:nameless) { entry("n1", "", "application/pdf", md5: "md5-n") }
+    let(:entries) { [ nameless, gdoc_entry ] }
+
+    before do
+      allow(fetcher).to receive(:fetch).with("n1", name: "", mime_type: "application/pdf").and_return(drive_file("%PDF-nameless", "", "application/pdf"))
+      allow(Rails.logger).to receive(:error)
+    end
+
+    it "fails that file, records it, and still completes the scan", :aggregate_failures do
+      gone = drive_document("old")
+
+      summary = described_class.perform_now
+
+      expect(summary).to include("failed" => 1, "created" => 1, "deleted" => 1)
+      expect(Document.exists?(title: "Notes")).to be(true)
+      expect(Document.exists?(gone.id)).to be(false)
+      expect(Document::ExtractionFailure.find_by!(source: "drive", source_key: "n1")).to have_attributes(filename: "", version: "md5-n")
+    end
   end
 
   it "does nothing when no folders are whitelisted" do
@@ -331,7 +356,93 @@ RSpec.describe Document::SyncDriveJob do
   it "returns a summary of what changed" do
     drive_document("old")
     expect(described_class.perform_now).to eq(
-      { "created" => 2, "updated" => 0, "unchanged" => 0, "deleted" => 1, "failed" => 0, "requeued" => 0, "empty_folders" => 0, "merged" => 0, "relinked" => 0 }
+      { "created" => 2, "updated" => 0, "unchanged" => 0, "deleted" => 1, "failed" => 0, "requeued" => 0, "empty_folders" => 0, "merged" => 0, "relinked" => 0, "skipped_failed" => 0 }
     )
+  end
+
+  describe "a blank file" do
+    before do
+      entries.replace([ pdf_entry ])
+      allow(Document::TextExtractor).to receive(:call).and_call_original
+      stub_request(:post, "https://api.mistral.ai/v1/ocr").to_return(
+        status: 200, headers: { "Content-Type" => "application/json" },
+        body: { model: "mistral-ocr-latest", pages: [ { "index" => 0, "markdown" => "  " } ] }.to_json
+      )
+    end
+
+    it "is counted as failed, and its existing Document is kept unchanged", :aggregate_failures do
+      existing = drive_document("f1", md5: "stale-md5", text: "old", checksum: "stale")
+      allow(Rails.logger).to receive(:error)
+
+      summary = described_class.perform_now
+
+      expect(summary).to include("failed" => 1, "updated" => 0, "created" => 0)
+      expect(Rails.logger).to have_received(:error).with(/cv\.pdf.*Empty.*(empty|no text)/i)
+      expect(existing.reload).to have_attributes(text: "old", checksum: "stale", source_ref: hash_including("md5" => "stale-md5"))
+    end
+
+    it "is not fetched again while its version stays the same", :aggregate_failures do
+      described_class.perform_now
+      summary = described_class.perform_now
+
+      expect(fetcher).to have_received(:fetch).with("f1", name: "cv.pdf", mime_type: "application/pdf").once
+      expect(summary).to include("failed" => 0, "skipped_failed" => 1)
+      expect(Document.count).to eq(0)
+    end
+  end
+
+  describe "remembering failed files" do
+    let(:empty) { extraction(text: nil, error: Document::TextExtractor::Empty.new("No text extracted from cv.pdf")) }
+    let(:outage) { extraction(text: nil, error: RubyLLM::Error.new("ocr down")) }
+    let(:max_attempts) { Document::ExtractionFailure::MAX_ATTEMPTS }
+
+    before { entries.replace([ pdf_entry ]) }
+
+    it "does not fetch a Drive file whose current version failed permanently", :aggregate_failures do
+      allow(Document::TextExtractor).to receive(:call).and_return(empty)
+
+      described_class.perform_now
+      summary = described_class.perform_now
+
+      expect(fetcher).to have_received(:fetch).once
+      expect(Document::TextExtractor).to have_received(:call).once
+      expect(summary).to include("skipped_failed" => 1, "failed" => 0, "created" => 0)
+    end
+
+    it "fetches it again once its md5 changes", :aggregate_failures do
+      allow(Document::TextExtractor).to receive(:call).and_return(empty, extraction)
+      described_class.perform_now
+      expect(Document::ExtractionFailure.where(source: "drive", source_key: "f1", version: "md5-1")).to exist
+      entries.replace([ entry("f1", "cv.pdf", "application/pdf", md5: "md5-2") ])
+
+      summary = described_class.perform_now
+
+      expect(fetcher).to have_received(:fetch).twice
+      expect(summary).to include("created" => 1, "skipped_failed" => 0, "failed" => 0)
+    end
+
+    it "retries a transient failure until it reaches MAX_ATTEMPTS, then skips it", :aggregate_failures do
+      failure = create(:document_extraction_failure, source: "drive", source_key: "f1", version: "md5-1",
+                                                     permanent: false, attempts: max_attempts - 1)
+      allow(Document::TextExtractor).to receive(:call).and_return(outage)
+
+      settling = described_class.perform_now
+      expect(settling).to include("failed" => 1)
+      expect(failure.reload.attempts).to eq(max_attempts)
+
+      skipped = described_class.perform_now
+      expect(skipped).to include("failed" => 0, "skipped_failed" => 1)
+      expect(fetcher).to have_received(:fetch).once
+    end
+
+    it "clears the failure once a later run succeeds", :aggregate_failures do
+      allow(Document::TextExtractor).to receive(:call).and_return(outage, extraction)
+
+      described_class.perform_now
+      expect(Document::ExtractionFailure.count).to eq(1)
+
+      expect(described_class.perform_now).to include("created" => 1, "failed" => 0)
+      expect(Document::ExtractionFailure.count).to eq(0)
+    end
   end
 end
