@@ -48,6 +48,8 @@
       },
       "registry.npmjs.org",
       "api.anthropic.com",
+      "claude.ai",
+      "platform.claude.com",
       "api.openai.com",
       "api.mistral.ai",
       "gmail.googleapis.com",

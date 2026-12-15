@@ -1,0 +1,74 @@
+{
+  "strategy": "channelFirst",
+  "auto": true,
+  "sticky": true,
+  "sortBy": "manual",
+  "autoSync": false,
+  "failover": {
+    "on": ["ECONNREFUSED", "ETIMEDOUT", "rate_limit_error", "overloaded_error"],
+    "cooldownMs": 60000
+  },
+  "healthProbe": {
+    "enabled": false,
+    "intervalMs": 600000,
+    "timeoutMs": 10000,
+    "probeMessage": "ping"
+  },
+  "models": [
+    {
+      "id": "default",
+      "channels": ["claude-code"],
+      "fallbackModels": [
+        { "id": "claude-sonnet-5", "channels": ["claude-code"] },
+        { "id": "qwen2.5-coder:14b", "channels": ["ollama"] }
+      ]
+    },
+    {
+      "id": "claude-opus-5-5",
+      "channels": ["claude-code"],
+      "fallbackModels": [
+        { "id": "claude-sonnet-5", "channels": ["claude-code"] },
+        { "id": "qwen2.5-coder:14b", "channels": ["ollama"] }
+      ]
+    },
+    {
+      "id": "claude-sonnet-5",
+      "channels": ["claude-code"],
+      "fallbackModels": [
+        { "id": "qwen2.5-coder:14b", "channels": ["ollama"] }
+      ]
+    },
+    {
+      "id": "qwen2.5-coder:14b",
+      "channels": ["ollama"],
+      "fallbackModels": [
+        { "id": "claude-sonnet-5", "channels": ["claude-code"] }
+      ]
+    }
+  ],
+  "groups": [
+    {
+      "id": "plan",
+      "members": [
+        "router/claude-opus-5-5",
+        "router/claude-sonnet-5",
+        "router/qwen2.5-coder:14b"
+      ]
+    },
+    {
+      "id": "execute",
+      "members": [
+        "router/claude-sonnet-5",
+        "router/default",
+        "router/qwen2.5-coder:14b"
+      ]
+    },
+    {
+      "id": "local",
+      "members": [
+        "router/qwen2.5-coder:14b",
+        "router/claude-sonnet-5"
+      ]
+    }
+  ]
+}

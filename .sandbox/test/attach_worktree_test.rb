@@ -91,6 +91,20 @@ class AttachWorktreeTest < Minitest::Test
     assert_empty forwarded.grep(/\A(?:TERM|COLORTERM)\b/)
   end
 
+  def test_pi_shorthand_selects_pi_profile_and_excludes_codex_auth
+    FileUtils.mkdir_p(File.join(@home, ".codex"))
+    File.write(File.join(@home, ".codex/auth.json"), "{}\n")
+
+    _, stderr, status = attach({ "HERDR_ENV" => "1" }, [ "--pi" ])
+
+    assert status.success?, stderr
+    run = podman_call("run")
+    assert_equal "pi", run.dig("env", "HERDR_AGENT")
+    mounts = mount_arguments(run.fetch("argv"))
+    assert mounts.any? { _1.include?("dst=/run/host-claude/oauth-token,ro") }, mounts.inspect
+    refute mounts.any? { _1.include?("dst=/run/host-codex/auth.json") }, mounts.inspect
+  end
+
   private
 
   def build_primary
@@ -102,6 +116,7 @@ class AttachWorktreeTest < Minitest::Test
     end
     FileUtils.mkdir_p(File.join(@repo, ".sandbox/profiles/lib"))
     FileUtils.cp_r(File.join(SANDBOX, "profiles/claude-matt"), File.join(@repo, ".sandbox/profiles/claude-matt"))
+    FileUtils.cp_r(File.join(SANDBOX, "profiles/pi"), File.join(@repo, ".sandbox/profiles/pi"))
     File.write(File.join(@repo, ".sandbox/profiles/lib/session-common.sh"), "# stub\n")
     FileUtils.mkdir_p(File.join(@home, ".claude-container"))
     File.write(File.join(@home, ".claude-container/oauth-token"), "token\n")
@@ -154,7 +169,7 @@ class AttachWorktreeTest < Minitest::Test
     { "DB_HELPER_DATABASE_PATH" => File.join(@root, "sandbox.sqlite"), "DB_HELPER_REPO_ROOT" => @repo }
   end
 
-  def attach(environment = {})
+  def attach(environment = {}, extra_args = [])
     base = db_environment.merge(
       "HOME" => @home,
       "PATH" => "#{@bin}:#{ENV.fetch("PATH")}",
@@ -164,7 +179,7 @@ class AttachWorktreeTest < Minitest::Test
       "HERDR_ENV" => nil, "HERDR_AGENT" => nil, "HERDR_PANE_ID" => nil, "HERDR_SOCKET_PATH" => nil,
       "SANDBOX_OP_ENVIRONMENT" => nil
     )
-    Open3.capture3(base.merge(environment), File.join(@repo, ".sandbox/bin/attach-worktree"), IDENTIFIER,
+    Open3.capture3(base.merge(environment), File.join(@repo, ".sandbox/bin/attach-worktree"), IDENTIFIER, *extra_args,
                    chdir: @repo, stdin_data: "")
   end
 
@@ -177,6 +192,10 @@ class AttachWorktreeTest < Minitest::Test
   # The values of every --env argument.
   def env_arguments(argv)
     argv.each_cons(2).select { |flag, _| flag == "--env" }.map(&:last)
+  end
+
+  def mount_arguments(argv)
+    argv.each_cons(2).select { |flag, _| flag == "--mount" }.map(&:last)
   end
 
   def write_executable(path, contents)
