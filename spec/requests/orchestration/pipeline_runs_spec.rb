@@ -263,6 +263,32 @@ RSpec.describe "Orchestration::PipelineRuns" do
       expect(flash[:notice]).to be_present
     end
 
+    # Simulates a concurrent resume landing right after the controller loaded the run.
+    def flip_status_after_first_find(status)
+      flipped = false
+      flip = lambda do |record|
+        next if flipped
+
+        flipped = true
+        Orchestration::PipelineRun.where(id: record.id).update_all(status:)
+      end
+      Orchestration::PipelineRun.after_find(&flip)
+      flip
+    end
+
+    it "keeps a run that stopped being deletable before the lock was taken", :aggregate_failures do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+      flip = flip_status_after_first_find("running")
+
+      expect { delete orchestration_pipeline_pipeline_run_path(pipeline, run) }
+        .not_to change(Orchestration::PipelineRun, :count)
+
+      expect(flash[:alert]).to be_present
+      expect(run.reload.status).to eq("running")
+    ensure
+      Orchestration::PipelineRun.skip_callback(:find, :after, &flip)
+    end
+
     it "deletes a completed single-step run along with its action runs" do
       step = create(:orchestration_step, pipeline:, position: 1)
       run = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step)

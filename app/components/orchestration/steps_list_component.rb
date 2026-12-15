@@ -10,13 +10,6 @@ module Orchestration
       @validator_results_per_step = compute_validator_results_per_step
     end
 
-    # What a collection render hands each step: whether it is the first or the last one.
-    def iteration_for(index)
-      iteration = ActionView::PartialIteration.new(@steps.size)
-      index.times { iteration.iterate! }
-      iteration
-    end
-
     private
 
     # Asked once for the whole list; none while a run is in progress, as a new run would be refused.

@@ -296,7 +296,10 @@ RSpec.describe Orchestration::StepComponent, type: :component do
     include Rails.application.routes.url_helpers
 
     def build_component(startable:, step: self.step, pipeline: self.pipeline, first_enabled: false)
-      described_class.new(step:, step_counter: 1, step_iteration: iteration, pipeline:, actions:, startable:, first_enabled:)
+      described_class.new(
+        step:, step_counter: 1, step_iteration: iteration, pipeline:, actions:,
+        startable_step_ids: (startable ? [ step.id ] : []), first_enabled_step_id: (first_enabled ? step.id : nil)
+      )
     end
 
     def run_form(rendered)

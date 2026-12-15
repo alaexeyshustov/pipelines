@@ -10,7 +10,6 @@ module Orchestration
     @first_enabled_step_id: Integer?
 
     def initialize: (pipeline: Pipeline, steps: Array[Step], actions: Array[Action]) -> void
-    def iteration_for: (Integer index) -> ActionView::PartialIteration
 
     private
 

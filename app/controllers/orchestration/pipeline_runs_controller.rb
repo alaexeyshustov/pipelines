@@ -24,8 +24,7 @@ module Orchestration
     end
 
     def destroy
-      if @run.deletable?
-        @run.destroy
+      if @run.with_lock { @run.deletable? && @run.destroy }
         redirect_to orchestration_pipeline_pipeline_runs_path(@pipeline), notice: "Run deleted."
       else
         redirect_to orchestration_pipeline_pipeline_run_path(@pipeline, @run), alert: "Only unfinished runs can be deleted."

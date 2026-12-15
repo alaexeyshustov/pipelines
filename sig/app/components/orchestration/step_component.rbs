@@ -10,11 +10,12 @@ module Orchestration
     @startable: bool
     @first_enabled: bool
 
-    def initialize: (step: Step, step_counter: Integer, step_iteration: ActionView::PartialIteration, pipeline: Pipeline, actions: Action::relation, ?upstream_schemas_per_step: Hash[Integer, Hash[String, json_object?]], ?validator_results_per_step: Hash[Integer, Array[PipelineValidator::StepResult]], ?startable: bool, ?first_enabled: bool) -> void
+    def initialize: (step: Step, step_counter: Integer, step_iteration: ActionView::PartialIteration, pipeline: Pipeline, actions: Action::relation, ?upstream_schemas_per_step: Hash[Integer, Hash[String, json_object?]], ?validator_results_per_step: Hash[Integer, Array[PipelineValidator::StepResult]], ?startable_step_ids: Array[Integer], ?first_enabled_step_id: Integer?) -> void
     def before_render: () -> void
     def run_button?: () -> bool
     def run_dialog?: () -> bool
     def run_button_hint: () -> String
+    def run_button_classes: () -> String
     def run_dialog_options: () -> { schema: json_object?, step_id: Integer, name_prefix: String }
     def move_up?: () -> bool
     def move_down?: () -> bool

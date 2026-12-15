@@ -1,13 +1,9 @@
-<% @steps.each_with_index do |step, index| %>
-  <%= render Orchestration::StepComponent.new(
-        step: step,
-        step_counter: index,
-        step_iteration: iteration_for(index),
-        pipeline: @pipeline,
-        actions: @actions,
-        upstream_schemas_per_step: @upstream_schemas_per_step,
-        validator_results_per_step: @validator_results_per_step,
-        startable: @startable_step_ids.include?(step.id),
-        first_enabled: step.id == @first_enabled_step_id
-      ) %>
-<% end %>
+<%= render Orchestration::StepComponent.with_collection(
+      @steps,
+      pipeline: @pipeline,
+      actions: @actions,
+      upstream_schemas_per_step: @upstream_schemas_per_step,
+      validator_results_per_step: @validator_results_per_step,
+      startable_step_ids: @startable_step_ids,
+      first_enabled_step_id: @first_enabled_step_id
+    ) %>

@@ -267,6 +267,26 @@ RSpec.describe Orchestration::Pipeline do
       expect(pipeline.startable_step_ids.to_a).to contain_exactly(second_step.id)
     end
 
+    context "when a step has no step actions" do
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "failed") }
+      let(:first_action) { create(:orchestration_step_action, step: first_step, position: 1) }
+      let(:third_action) { create(:orchestration_step_action, step: third_step, position: 1) }
+
+      it "does not let an empty step bridge a failed step" do
+        create(:orchestration_action_run, pipeline_run: run, step_action: first_action, status: "failed")
+        third_action
+
+        expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id)
+      end
+
+      it "lets an empty step pass through a completed step" do
+        create(:orchestration_action_run, pipeline_run: run, step_action: first_action, status: "completed")
+        third_action
+
+        expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id, second_step.id, third_step.id)
+      end
+    end
+
     it "answers for one step with #startable_step?" do
       expect(pipeline.startable_step?(first_step)).to be(true)
       expect(pipeline.startable_step?(second_step)).to be(false)

@@ -46,14 +46,11 @@
                                              size: :md,
                                              body_component: Orchestration::StepRunInputComponent,
                                              body_options: run_dialog_options) %>
-        <% elsif @startable %>
-          <%= button_to "Run this step", run_orchestration_pipeline_path(@pipeline),
-                method: :post, params: { step_id: @step.id }, form: { data: { turbo_frame: "_top" } },
-                class: "text-indigo-600 bg-transparent border border-indigo-200 rounded px-2 py-1 text-xs cursor-pointer hover:bg-indigo-50 transition-colors" %>
         <% else %>
           <%= button_to "Run this step", run_orchestration_pipeline_path(@pipeline),
-                method: :post, params: { step_id: @step.id }, form: { data: { turbo_frame: "_top" } }, disabled: true, title: run_button_hint,
-                class: "text-gray-400 bg-transparent border border-gray-200 rounded px-2 py-1 text-xs cursor-not-allowed" %>
+                method: :post, params: { step_id: @step.id }, form: { data: { turbo_frame: "_top" } },
+                disabled: !@startable, title: (run_button_hint unless @startable),
+                class: run_button_classes %>
         <% end %>
       <% end %>
       <% if move_up? %>

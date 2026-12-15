@@ -5,8 +5,12 @@ module Orchestration
     renders_many :detach_buttons, UI::LegacyDialogComponent
     renders_one :remove_button, UI::LegacyDialogComponent
 
+    RUN_STARTABLE_CLASSES = %w[text-indigo-600 border-indigo-200 cursor-pointer hover:bg-indigo-50 transition-colors].freeze
+    RUN_BLOCKED_CLASSES = %w[text-gray-400 border-gray-200 cursor-not-allowed].freeze
+
     def initialize(step:, step_counter:, step_iteration:, pipeline:, actions:,
-                   upstream_schemas_per_step: {}, validator_results_per_step: {}, startable: false, first_enabled: false)
+                   upstream_schemas_per_step: {}, validator_results_per_step: {},
+                   startable_step_ids: [], first_enabled_step_id: nil)
       @step = step
       @step_counter = step_counter
       @step_iteration = step_iteration
@@ -14,8 +18,8 @@ module Orchestration
       @actions = actions
       @upstream_schemas = upstream_schemas_per_step.fetch(step.id, { "_initial" => nil })
       @validator_results = validator_results_per_step.fetch(step.id, [])
-      @startable = startable
-      @first_enabled = first_enabled
+      @startable = startable_step_ids.include?(step.id)
+      @first_enabled = step.id == first_enabled_step_id
     end
 
     def before_render
@@ -73,6 +77,11 @@ module Orchestration
 
     def run_button_hint
       "Run the previous step first, or wait for the current run to finish."
+    end
+
+    def run_button_classes
+      text, border, *rest = @startable ? RUN_STARTABLE_CLASSES : RUN_BLOCKED_CLASSES
+      "#{text} bg-transparent border #{border} rounded px-2 py-1 text-xs #{rest.join(' ')}"
     end
 
     def run_dialog_options

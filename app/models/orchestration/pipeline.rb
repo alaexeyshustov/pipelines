@@ -56,7 +56,12 @@ module Orchestration
     private
 
     def startable_after_completed(steps, done)
-      steps.each_index.filter_map { |i| steps.fetch(i).id if i.zero? || completed?(steps.fetch(i - 1), done) }
+      startable = true
+      steps.filter_map do |step|
+        id = step.id if startable
+        startable &&= completed?(step, done)
+        id
+      end
     end
 
     def completed?(step, done_step_action_ids)
