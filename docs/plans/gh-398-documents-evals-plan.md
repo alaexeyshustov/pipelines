@@ -93,23 +93,24 @@ Rejected:
   - **No `Result#cost` and no price constant in app code.** Nothing in the app would read them. The $0.004/page constant, with its source and date, goes in `evals/support/`. Moving it is a one-liner if the dashboard ever prices OCR.
 - **Evals run through our own RSpec helper, not `evaluates`.** This fixes two problems the handoff missed (Handoff gaps, a). The helper:
   - defines one example per case;
-  - runs `klass.run(dataset: [case]) { |trial| Evals::ArtifactWriter.write(klass, trial) }`;
+  - runs `klass.run(dataset: [case]) { |trial| … }`, then writes `report.json` (`report.save`) and `artifact.json` (Step 4);
   - passes when the status is `:passed` or `:measured`;
   - fails on `:failed`, `:error` or `:unassessed`, with `report.to_s` as the message.
 - **`perform` returns a per-case `Data` run object**: outputs, step seconds, pages, model, effective thresholds, captured probabilities.
-  - `adapt RunClass { … }` gives the judge only the evidence it should read: OCR text for A1; title, text and decision for B/C.
-  - The artifact writer reads `trial.result`.
+  - `adapt(Evals::Support::Run) { |run| run.evidence }` turns it into the evidence: OCR text for A1; title, text and decision for B/C.
+  - **The judge also sees the Case's `inputs` and `metadata`** (`runner.rb:70` sends `test_case.to_h.except(:name).merge(actual: evidence)`). So `metadata` holds only what the judge may read: for A1, the reference text. `expected` is never in `metadata` (review 2, Q2).
+  - `artifact.json` reads `trial.result`.
   - The handoff's warning about `perform` still holds: the judge never sees metrics.
 - **How A1 and A2 get pages and model.**
   - A1 reads `Result#pages` and `#model`.
   - A2 uses an `ocr.ruby_llm` subscriber, because a failed Result has nil `pages` and `IngestEmailAttachments` turns the error into a string.
   - The event payload carries `result` and `response_model` (`ruby_llm-2.2.3/lib/ruby_llm/accounting/operation.rb:60-70`).
 - **Email retrieval for A2: the repo's existing fake, not stubs on `Emails`.**
-  - Build an in-memory `Emails::Adapters::FixtureAdapter.new(provider: "gmail", mailbox:)` from the context, with binary `data` read from the file.
-  - Install it the way `spec/support/helpers/email_adapter_helpers.rb` does: `allow(Emails::Adapters::GmailAdapter).to receive(:from_env).and_return(adapter)`, then `Emails.configure(gmail: {})`, then `after { Emails.configure }`.
+  - A2's `evaluation.rb` builds an in-memory `Emails::Adapters::FixtureAdapter.new(provider: "gmail", mailbox:)` from the context, with binary `data` read from the file. `account` is adapter configuration, hardcoded in the builder.
+  - A2's spec installs it the way `spec/support/helpers/email_adapter_helpers.rb` does: `allow(Emails::Adapters::GmailAdapter).to receive(:from_env).and_return(adapter)`, then `Emails.configure(gmail: {})`, then `after { Emails.configure }`. `Emails.registry` is private (`lib/emails.rb:98-101`), so `from_env` is the seam. No shared email helper (review 2, O2).
   - `Emails.use_fixtures(path)` doesn't fit: binary PDF bytes can't go in its JSON.
   - **No Drive fetcher fake:** no case uses Drive.
-- **Judge:** `Evals::StepJudge < RubyLLM::Judge; model { LlmModels.judge }`, defined in `evals/support/`. Don't `require` `spec/evals/support/agent_evaluation.rb`; that would also load the agent gate's base class.
+- **Judge:** `Evals::Support::StepJudge < RubyLLM::Judge; model { LlmModels.judge }`, defined in `evals/support/`. Don't `require` `spec/evals/support/agent_evaluation.rb`; that would also load the agent gate's base class.
   - A1's 3-level `faithful_transcription` score is declared as a score question on a per-case Judge subclass.
   - `evaluation :faithful_transcription` then refers to it without instructions.
   - `no_invented_text` (A1) and `content_over_filename` (B/C) are `evaluation :name, "…"` probability criteria with no `minimum:` (decision 7).
@@ -122,13 +123,14 @@ Rejected:
   - `source` and `mime_type` default to `drive` and `application/pdf` when the context omits them (D's `documents.json` does).
   - It calls `Tag.seed_defaults!` and writes no `Setting`.
   - It records `Tag.threshold` and `DocumentDuplicate.threshold` in the artifact.
-- **Case D (Ollama, live).** An `around` hook for D's examples:
-  - probes `GET <OLLAMA_API_BASE or http://localhost:11434/v1>/models` for `LlmModels.embedding`, and skips with "Ollama unreachable / model not pulled (ollama pull qwen3-embedding:0.6b)";
-  - runs the example inside `VCR.turned_off`;
-  - sets `RubyLLM.config.ollama_api_base` to the real base and restores it in `ensure`;
-  - when the host isn't localhost (for example inside a sandbox box), also allows it in WebMock;
+  - It writes documents and the email only. No taggings or duplicate pairs: every context has them empty (review 2, O3).
+- **Case D (Ollama, live).** An `around` hook in D's own `evaluation_spec.rb` (its only user; review 2, O1):
+  - reads the base from `ENV.fetch("OLLAMA_API_BASE", "http://localhost:11434/v1")`; skips with a message when the host isn't localhost;
+  - probes `GET <base>/models` for `LlmModels.embedding`, and skips with "Ollama unreachable / model not pulled (ollama pull qwen3-embedding:0.6b)";
+  - sets `RubyLLM.config.ollama_api_base` to the real base (the test config sets `http://ollama.test/v1`, `spec/support/ruby_llm.rb:9`) and restores it in `ensure`;
+  - no `VCR.turned_off` and no WebMock change: localhost is ignored by VCR (`spec/support/vcr.rb:23`) and allowed by WebMock (`spec/rails_helper.rb:30`);
   - D's examples carry `prosopite: false` metadata (the documented opt-out, `spec/support/prosopite.rb:8, 45`); no `Prosopite.pause` in the evaluation class.
-- **Cost of D:** record `0.0` plus input tokens, as the handoff says; update `case.md`, which says "nil".
+- **Cost of D:** cost nil plus input tokens, as `case.md` says (review 2, O5: no `local_cost`).
 - **Fixtures:**
   - `evals/support/generate_fixtures.rb` (Ferrum) writes `ocr_blanked_paragraph/context/scan.png` and `ocr_empty_scan/context/blank.pdf`, and the binaries are committed.
   - Cassettes match on the request body, which contains the file's base64. So regenerating a fixture means deleting that case's cassette and recording again (documented in `evals/README.md`).
@@ -304,14 +306,19 @@ Rejected:
 
 ### 3. `evals/` tooling and fixtures (decisions 14, 16; work items 3 and 5)
 
+*Revised after architect review 2 (2026-12-15).*
+
 - **Files** (no layer):
   - `.rubocop.yml`:
     - add `'evals/**/*'` to `Metrics/BlockLength` `Exclude`;
-    - add the helper name (for example `evaluates_step`) to `RSpec: Language: Includes: Examples`, next to `evaluates`.
+    - add `evaluates_step` to `RSpec: Language: Includes: Examples`, next to `evaluates`.
   - `.gitignore`: `/evals/runs/`.
-  - `evals/support/generate_fixtures.rb`: a Ferrum script. It renders HTML from `source.md` with paragraph 3 white-on-white to `scan.png`, and one blank A4 page to `blank.pdf`. Run it with `bundle exec ruby evals/support/generate_fixtures.rb`.
+  - `evals/support/generate_fixtures.rb`: a Ferrum script.
+    - It renders HTML from `source.md` with paragraph 3 white-on-white to `scan.png`, about 1000 px wide (its base64 sits in the cassette's request body).
+    - It writes one blank A4 page to `blank.pdf`.
+    - Run it with `bundle exec ruby evals/support/generate_fixtures.rb`.
   - `evals/support/vcr.rb`:
-    - a second persister, `config.cassette_persisters[:evals]`, rooted at `evals/cassettes`;
+    - a second persister, `config.cassette_persisters[:evals] = Object.new.extend(VCR::Cassette::Persisters::FileSystem).tap { _1.storage_location = Rails.root.join("evals/cassettes").to_s }` (`FileSystem` is a module that extends itself);
     - eval cassettes use `persist_with: :evals`, `record: :once` and `match_requests_on: %i[method uri body]`;
     - the defaults in `spec/support/vcr.rb` (`new_episodes`, method and uri) stay unchanged.
   - Committed binaries: `evals/documents/ocr_blanked_paragraph/context/scan.png` and `evals/documents/ocr_empty_scan/context/blank.pdf`.
@@ -325,57 +332,87 @@ Rejected:
 
 ### 4. `evals/support/` shared code (work item 2)
 
-- **Files** (no layer; load them with `require_relative`, not Zeitwerk):
+*Revised after architect review 2 (2026-12-15).*
+
+- **Files** (no layer). Load them with `require_relative`, not Zeitwerk. Everything under `evals/support/` is namespaced `Evals::Support::*`.
   - `step_evaluation.rb`:
-    - `Evals::StepEvaluation < RubyLLM::Evaluation`, with `case_dir(path)` and the dataset coming from the context loader;
-    - `Evals::StepJudge`.
-  - `context.rb`: reads `context/*.json`, plus binary files referenced as `"file"`, into one `RubyLLM::Evaluation::Case` (`name`, `inputs`, `metadata:` with `expected`).
-  - `db_context.rb`: the context writer (documents, email, taggings, pairs) and the effective thresholds.
-  - `email_context.rb`: the in-memory `FixtureAdapter` built from the context.
-  - `captures.rb`:
-    - `Evals::Captures.judgments { … }` for `judgment.ruby_llm`: every probability by question name, only around the step's call, so grading calls are excluded;
-    - `Evals::Captures.ocr { … }` for `ocr.ruby_llm`: pages and `response_model`.
-  - `costs.rb`:
-    - `OCR_PRICE_PER_PAGE = 0.004`, commented "Mistral OCR 4.1, $4/1,000 pages, docs.mistral.ai/inference/pricing, checked 2026-12-15";
-    - `ocr_cost(pages)`;
-    - `local_cost(tokens)`, which returns 0.0.
-  - `artifact_writer.rb` writes `evals/runs/<case>/<UTC yyyymmddThhmmssZ>/`:
-    - `artifact.json`: the case's outputs, metrics, step seconds, `trial.duration`, `task_cost` and `evaluator_cost` (or the computed cost), tokens, `ocr.model`, thresholds;
-    - `trial.json`: `trial.to_h`.
-  - `rspec.rb`:
-    - `evaluates_step(klass, **metadata)`;
-    - the email adapter hooks;
-    - the Ollama `around` hook (Decisions).
-  - `ollama.rb`: the reachability and model probe.
+    - `Evals::Support::StepEvaluation < RubyLLM::Evaluation`:
+      - `case_dir(path)`;
+      - the dataset comes from the context loader;
+      - `adapt(Evals::Support::Run) { |run| run.evidence }`, declared once (adapters are inherited, `evaluation.rb:25`).
+    - `Evals::Support::Run`: a module that each case's run `Data` includes. It defines `#evidence`: the judge's view, or `{}` without an evaluator.
+    - `Evals::Support::StepJudge < RubyLLM::Judge; model { LlmModels.judge }`.
+    - `OCR_PRICE_PER_PAGE = 0.004` and `ocr_cost(pages)`.
+      - Comment: "Mistral OCR 4.1, $4/1,000 pages, docs.mistral.ai/inference/pricing, checked 2026-12-15".
+      - No `costs.rb` and no `local_cost` (review 2, O5).
+  - `context.rb`: `Evals::Support::Context` reads `context/*.json` into one `RubyLLM::Evaluation::Case`.
+    - **No binary file goes into the Case: not its bytes, not its path** (B1; user, review 2). `JSON.generate` on the bytes raises in `Evaluation#prepare` (`evaluation.rb:271`), outside the Runner's rescue.
+      - Each case's `perform` reads its own file with `File.binread(case_dir.join("context", "<file>"))`.
+    - **`expected` is never in `metadata`.** The judge sees the Case's inputs and metadata (`runner.rb:70`).
+      - Assertions and metrics read `expected` through the context loader.
+      - `metadata` holds only what the judge may read: A1's reference text.
+  - `db_context.rb`: `Evals::Support::DbContext`.
+    - It writes documents and the email from the context, with explicit ids.
+    - It calls `Tag.seed_defaults!` and writes no `Setting`.
+    - It returns the effective `Tag.threshold` and `DocumentDuplicate.threshold`.
+    - No taggings or pairs (O3).
+  - `captures.rb`: one generic `Evals::Support::Captures.events(name) { … }`.
+    - It uses the block-scoped `ActiveSupport::Notifications.subscribed`, not the gem's `:nodoc:` helper.
+    - It returns the block's value and the payloads of `name`, captured only around the step's call, so grading calls are excluded.
+    - Used with `"judgment.ruby_llm"` (probabilities by question) and `"ocr.ruby_llm"` (`result` and `response_model`, `accounting/operation.rb:63-64`).
+  - `rspec.rb`: `evaluates_step(klass, **metadata)`.
+    - It defines one example per case and passes `metadata` through (for example `prosopite: false`).
+    - It runs `klass.run { |trial| … }` and writes to `evals/runs/<case>/<UTC yyyymmddThhmmssZ>/`:
+      - `report.json` with `report.save` (native, `evaluation/report.rb:69-72`);
+      - `artifact.json`: `trial.result.to_h` plus cost, `trial.duration`, `task_cost`, `evaluator_cost` and tokens.
+    - No separate writer class (O4).
+    - It passes on `:passed` or `:measured`, and fails on `:failed`, `:error` or `:unassessed` with `report.to_s` as the message.
+  - **Dropped (review 2):**
+    - `costs.rb` (O5), `artifact_writer.rb` (O4);
+    - `email_context.rb` and the shared email hooks (O2: in A2);
+    - `ollama.rb` and the shared Ollama hook (O1: in D).
 - **Red first:** none in `spec/`. The implementor writes the offline examples in `evals/` (Open question 3).
-- **How it is proven:** offline examples with no `:eval` tag, run by plain `bundle exec rspec evals/` with no network. They live in the case spec files and in `evals/support/<name>_spec.rb` for the `Evals::Support::*` classes (`RSpec/SpecFilePathFormat`):
-  - the context loader builds one case per folder, with binary files intact (sha256 matches);
-  - the DB context writer creates the rows, and they are gone after the example;
-  - `Tag.seed_defaults!` yields `job_application/interview_invite`;
-  - the artifact writer writes to a tmp root.
+- **How it is proven:** offline examples with no `:eval` tag, run by plain `bundle exec rspec evals/` with no network.
+  - `evals/support/context_spec.rb`:
+    - the loader builds one case per folder;
+    - no input or metadata value is binary, and none holds `expected`;
+    - every fixture file a case reads exists.
+  - The seed check (`Tag.seed_defaults!` yields `job_application/interview_invite`) moves to B/C's offline examples (O6).
 - **Acceptance:** `bundle exec rspec evals/` (without `EVALS`) is green with no HTTP calls.
 
 ### 5. The four cases, spec wiring, recorded cassettes (work item 4; decisions 1, 4, 7, 10, 13, 18)
 
-- **Files**, per case under `evals/documents/<case>/`: `evaluation.rb`, `evaluation_spec.rb` (`require "rails_helper"`, live example tagged `:eval`), and `evals/cassettes/documents/<case>.yml`. D has no cassette.
+*Revised after architect review 2 (2026-12-15).*
+
+- **Files**, per case under `evals/documents/<case>/`:
+  - `evaluation.rb`;
+  - `evaluation_spec.rb` (`require "rails_helper"`, live example tagged `:eval`);
+  - `evals/cassettes/documents/<case>.yml`. D has no cassette.
+- **A provider error fails the trial (S2).** A1 and B/C `perform` do `raise result.error if result.failure?`, so the trial status is `:error` and an outage can't pass on empty output. A2 doesn't: there the error is the expected outcome.
+- **The cases:**
   - **`ocr_blanked_paragraph`:**
-    - `perform` times `TextExtractor.call` on `scan.png`;
-    - the judge gets the OCR text;
-    - criteria: `faithful_transcription` (score), `no_invented_text` (probability);
+    - `perform` reads `scan.png` from the context and times `TextExtractor.call`;
+    - **the judge grades against the reference text** (user, review 2, Q3).
+      - `metadata` carries `reference_text`: `source.md` with the blanked paragraph removed.
+      - It also carries the gap (`after` / `before`).
+      - Evidence is the OCR text.
+    - criteria: `faithful_transcription` (score, against `reference_text`), `no_invented_text` (probability);
     - metrics: `word_recall`, `order_kept`, `gap_empty`;
     - assertion: `gap_empty` (minimum 1);
     - cost: `Result#pages` × price.
   - **`ocr_empty_scan`:**
+    - context first: add the Email fields `from_address`, `to`, `subject`, `date` and `body` to `context/expected.json` (moved from Step 6, S4; `app/models/email.rb:14`, `fixture_adapter.rb:89-94`);
     - `setup` writes Email 1;
-    - the email adapter comes from the context;
-    - `perform` runs `IngestEmailAttachments.call(email)` inside `Captures.ocr`;
-    - `evaluator false`;
+    - `evaluation.rb` builds the `FixtureAdapter` from the context, with `account` hardcoded. The spec installs it (Decisions, email retrieval);
+    - `perform` runs `IngestEmailAttachments.call(email)` inside `Captures.events("ocr.ruby_llm")`;
+    - `evaluator false`; run `#evidence` is `{}`;
     - assertions: `empty_reported`, `blank_not_stored`, `others_ingested`;
-    - the artifact also records the `document_extraction_failures` row.
+    - the artifact also records the `document_extraction_failures` row as plain attributes;
+    - cost: pages from the `ocr.ruby_llm` capture × price.
   - **`tags_misleading_filename`:**
     - `setup` seeds tags and writes Document 101;
-    - `perform` runs `Tags::Classifier.call` inside `Captures.judgments`;
-    - the judge gets title, text, kept tags and subtags for `content_over_filename`;
+    - `perform` runs `Tags::Classifier.call` inside `Captures.events("judgment.ruby_llm")`;
+    - **the judge gets title, text, kept tags and subtags for `content_over_filename`, never the expected tags** (user, review 2, Q2);
     - metrics: `expected_tags_match`, `subtag_correct` (exact, none or wrong), `filename_ignored`, margins;
     - assertion: `filename_ignored`;
     - cost: `trial.task_cost`; grading cost: `trial.evaluator_cost`.
@@ -383,15 +420,17 @@ Rejected:
     - `setup` writes Documents 201–203;
     - `perform` runs `Embeddings::Embed.call(docs)`, then `DetectDuplicates` for each document;
     - similarities come from the stored vectors in Ruby;
-    - `evaluator false`;
+    - `evaluator false`; run `#evidence` is `{}`;
     - metrics: `flagged_set_correct`, both margins, `documents_unchanged` (attributes and `updated_at` before and after);
-    - assertion: `documents_unchanged` only; the other CV being flagged is reported through `flagged_set_correct`, not gated (Open question 1);
-    - tagged for the Ollama hook.
-  - Offline examples in each spec, with hand-written outputs:
-    - the metric functions on the source itself (recall 1.0, gap empty);
-    - on an output with invented text in the gap (`gap_empty` false);
-    - on kept `finance` (`filename_ignored` false);
-    - on a flagged `(v1, other)` pair.
+    - assertion: `documents_unchanged` only. The other CV being flagged is reported through `flagged_set_correct`, not gated (Open question 1);
+    - the spec has the Ollama `around` hook (Decisions) and `prosopite: false`;
+    - cost: nil, plus input tokens.
+- **Offline examples** in each spec, with hand-written outputs:
+  - the metric functions on the source itself (recall 1.0, gap empty);
+  - on an output with invented text in the gap (`gap_empty` false);
+  - on kept `finance` (`filename_ignored` false);
+  - on a flagged `(v1, other)` pair;
+  - B/C: the seeds contain `job_application/interview_invite`.
 - **Red first:** none in `spec/`. `ocr_empty_scan` was proven red at unit level in Step 1.
 - **How it is proven:**
   1. `EVALS=1 MISTRAL_API_KEY=… OPENAI_API_KEY=… bundle exec rspec evals/` records the three cassettes and writes four run folders.
@@ -400,23 +439,35 @@ Rejected:
   4. Check cassettes for secrets: `grep -E 'sk-|Bearer [A-Za-z0-9]{20}'` finds nothing.
 - **Acceptance:**
   - all four examples pass or are measured; D passes or is measured when Ollama runs;
-  - every `artifact.json` has cost, step time, quality metrics, and `ocr.model` (A) or thresholds (B/C, D).
+  - every `artifact.json` has cost (nil for D), step time, quality metrics, and `ocr.model` (A) or thresholds (B/C, D);
+  - every run folder has `report.json`.
 
 ### 6. Docs (work item 6)
 
+*Revised after architect review 2 (2026-12-15).*
+
 - **Files** (no layer):
   - `evals/README.md`:
-    - Running: commands, keys, the Ollama model, never `COVERAGE=true`;
-    - re-recording;
-    - regenerating fixtures (delete the cassette);
-    - thresholds come from ENV or defaults in the test DB (Handoff gaps, j).
-  - `docs/evals.md`: a short pointer to `evals/README.md` that separates these step cases from the `spec/evals/` agent regression gate.
+    - **Rewrite "How results are recorded"** (S5). The current text says ruby_llm 2.2.2, "the `run` block records the numbers" and "not returned from `perform`". Replace it with the run `Data` + `adapt` design and `report.json` / `artifact.json`.
+    - Running:
+      - local only: the evals run neither in CI nor in pre-commit (user, review 2, Q1);
+      - commands, keys and the Ollama model; never `COVERAGE=true`;
+      - keys: `MISTRAL_API_KEY` and `OPENAI_API_KEY` come from a 1Password Environment via `op run`. `.env` (gitignored) holds only `export OP_ENV=pipelines`, so the keys never reach the normal test runs. Run `source .env && EVALS=1 op run --env-file <(op environment secret list "$OP_ENV" --reveal --format=dotenv) -- bundle exec rspec evals/` (user, 2026-12-15). `op run --environment` accepts only the Environment's ID, not its name; `secret list` accepts the name.
+    - Re-recording. B/C's replay depends on `TAGGING_THRESHOLD`: the kept set decides which subtag question is asked, so a different threshold changes the request body and replay fails (S6).
+    - Regenerating fixtures: delete that case's cassette.
+    - Thresholds come from ENV or defaults in the test DB (Handoff gaps, j).
+  - `docs/evals.md`: a short pointer to `evals/README.md`.
+    - It separates these step cases from the `spec/evals/` agent regression gate.
+    - It says why step cases use `evaluates_step` (`:measured` trials fail `evaluates`).
   - `case.md` fixes:
-    - A2's `find_by(checksum:)` row becomes "DB: the empty test DB" (decision 10);
-    - A2's artifacts are "stored and rolled back";
-    - D's cost row becomes "$0, tokens";
-    - D's `case.md` notes that its unacceptable failure is reported, not gated (Open question 1).
-  - The A2 context gets the Email `from`, `to`, `date` and `body` fields (Handoff gaps, d).
+    - A1:
+      - add an `order_kept` row to the metrics table;
+      - the judge grades against the reference text (the visible paragraphs of `source.md`).
+    - A2:
+      - the `find_by(checksum:)` row becomes "DB: the empty test DB" (decision 10);
+      - artifacts are "stored and rolled back";
+      - the cost row names the `ocr.ruby_llm` capture, not `TextExtractor`'s page count.
+    - D: unchanged. Its cost stays "nil, tokens", and the "reported, not gated" note is already there.
   - `docs/plans/gh-398-documents-evals.md`: set the Status line and link this plan.
 - **Red first:** none.
 - **Acceptance:** links resolve, and the README's commands match Step 5.
@@ -436,6 +487,7 @@ Rejected:
 - `bundle exec rubocop` (covers `evals/` and `.rubocop.yml`)
 - `bundle exec rspec`, to show the default run still ignores `evals/`
 - `bundle exec rspec evals/` offline, then `EVALS=1 bundle exec rspec evals/`, never with `COVERAGE=true`
+- Local only: CI and pre-commit stay unchanged and never run `evals/` (user, review 2, Q1).
 - Not needed:
   - archspec, steep, rigor and brakeman don't see `evals/`;
   - no `archspec reflect`: no model, `config/` or Gemfile change. `.rubocop.yml` and `.gitignore` are not reflect inputs.
@@ -514,7 +566,7 @@ h. **Email re-listing is overstated.**
    - Decision 12 still covers both paths.
 i. The handoff says "the dashboard can show the datasets". It can't (work item 7, point 6).
 j. **Settings in the test DB.** The test DB holds no `Setting` rows, so the effective thresholds are ENV, else the default. A threshold tuned in the dev DB isn't used. To try other values, set `TAGGING_THRESHOLD` or `DOCUMENT_DEDUP_THRESHOLD`. This is consistent with decision 18; it is documented in Step 6.
-k. "WebMock allows localhost already" holds only when `OLLAMA_API_BASE` is localhost. Inside a sandbox box, the hook must allow the host.
+k. "WebMock allows localhost already" holds only when `OLLAMA_API_BASE` is localhost. D skips when it isn't (review 2, O1).
 l. Prosopite will flag D's loop over `DetectDuplicates` (the same KNN query three times). It is paused there.
 m. A domain model may not reference `TextExtractor`'s errors, so the caller passes `permanent:`.
 n. `SyncDriveJob` is at 109/110 `ClassLength`, so the logic goes into a collaborator and `sync` is rewritten with guard clauses (Step 2).
@@ -549,7 +601,7 @@ Reviewed against `c950f151` (after #384; ruby_llm 2.2.3, vcr 6.4.1). Steps 1–2
   - Namespace the support code as `Evals::Support::*`, with specs at `evals/support/<name>_spec.rb`. Don't relax `RSpec/SpecFilePathFormat`.
   - Add `Evals::Run` and the shared `adapt` (Blocking 4).
   - `Captures` use the block-scoped `ActiveSupport::Notifications.subscribed(callback, "…ruby_llm") { … }`, not the gem's `:nodoc:` instrumentation helper.
-  - The context writer looks up tags for taggings in one query (`Tag.where(name:).index_by(&:name)`) after `Tag.seed_defaults!`.
+  - ~~The context writer looks up tags for taggings in one query.~~ Superseded: it writes no taggings (review 2, O3).
   - The Ollama probe uses the same default base as `LlmTestBackend` (`ENV.fetch("OLLAMA_API_BASE", "http://localhost:11434/v1")`) and checks `LlmModels.embedding`. Opt out of Prosopite with `prosopite: false` metadata, passed through `evaluates_step`.
 - **Step 5:**
   - A2's artifact stores the failure row as plain attributes, not the record.
@@ -586,3 +638,35 @@ New in 2.2.3: `RubyLLM.config.price`. It has no per-page unit, so the OCR price 
 ### `RETRY_AFTER`: declined by the user (2026-12-15)
 
 No time-based retry: it is over-engineering for now. A transient failure that settles after `MAX_ATTEMPTS` stays skipped until its rows are deleted by hand. The warning logged on settle flags it, and `docs/schemas.md` documents the manual reset.
+
+## Architect review 2: Steps 3–6 (2026-12-15)
+
+Reviewed on `feat/gh-398-documents-evals-runners` (stacked on 241ea42c). Steps 3–6 and the Decisions above already include these changes.
+
+**Findings applied:**
+- **B1. Binary files stay out of the Case.** The user decided neither bytes nor paths go into it; each `perform` reads its file from `context/`.
+- **S1. The judge sees the Case's inputs and metadata.** So `expected` stays out of `metadata`.
+- **S2.** A1 and B/C raise the service's error so the trial is `:error`.
+- **S3.** Use `Evals::Support::*` throughout.
+- **S4.** A2's Email fields move to Step 5.
+- **S5.** README "How results are recorded" is rewritten; small `case.md` fixes.
+- **S6.** B/C replay depends on `TAGGING_THRESHOLD` (README).
+- **O1–O6 simplifications:**
+  - the Ollama hook lives in D's spec, with no `VCR.turned_off` or WebMock change;
+  - the email adapter lives in A2;
+  - no taggings or pairs in the context writer;
+  - `report.save` plus `artifact.json` replace a writer class;
+  - no `costs.rb`;
+  - two support specs are dropped.
+
+**User answers:**
+1. The evals run locally only, not in CI or pre-commit.
+2. B/C: the judge never sees the expected tags.
+3. A1: the judge grades against the reference text (`source.md` without the blanked paragraph), not the image.
+
+**Confirmed, no change:**
+- tooling: Steep, Rigor, rbs_audit, Archspec, Brakeman and Zeitwerk don't see `evals/`;
+- the second VCR persister;
+- `evaluates_step`;
+- the seams of all four cases;
+- no ADR needed.
