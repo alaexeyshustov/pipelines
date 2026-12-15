@@ -3,10 +3,16 @@ CREATE TABLE IF NOT EXISTS "ar_internal_metadata" ("key" varchar NOT NULL PRIMAR
 CREATE TABLE IF NOT EXISTS "interviews" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "company" varchar NOT NULL, "job_title" varchar NOT NULL, "status" varchar DEFAULT 'pending_reply', "applied_at" date, "rejected_at" date, "first_interview_at" date, "second_interview_at" date, "third_interview_at" date, "fourth_interview_at" date, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_interviews_on_company_and_job_title" ON "interviews" ("company", "job_title") /*application='ApplicationPipeline'*/;
 CREATE TABLE IF NOT EXISTS "ruby_llm_models" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "model_id" varchar NOT NULL, "name" varchar NOT NULL, "provider" varchar NOT NULL, "family" varchar, "model_created_at" datetime(6), "context_window" integer, "max_output_tokens" integer, "knowledge_cutoff" date, "modalities" json DEFAULT '{}', "capabilities" json DEFAULT '[]', "pricing" json DEFAULT '{}', "metadata" json DEFAULT '{}', "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "unlisted_at" datetime(6) /*application='ApplicationPipeline'*/);
-CREATE TABLE IF NOT EXISTS "orchestration_pipeline_runs" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "pipeline_id" integer NOT NULL, "status" varchar DEFAULT 'pending' NOT NULL, "triggered_by" varchar, "started_at" datetime(6), "finished_at" datetime(6), "error" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "initial_input" json /*application='ApplicationPipeline'*/, "heartbeat_at" datetime(6), "claim_token" varchar, CONSTRAINT "fk_rails_7774d88070"
+CREATE TABLE IF NOT EXISTS "orchestration_pipeline_runs" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "pipeline_id" integer NOT NULL, "status" varchar DEFAULT 'pending' NOT NULL, "triggered_by" varchar, "started_at" datetime(6), "finished_at" datetime(6), "error" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "initial_input" json /*application='ApplicationPipeline'*/, "heartbeat_at" datetime(6), "claim_token" varchar, "target_step_id" integer, "source_pipeline_run_id" integer, CONSTRAINT "fk_rails_7774d88070"
 FOREIGN KEY ("pipeline_id")
   REFERENCES "orchestration_pipelines" ("id")
-);
+, CONSTRAINT "fk_rails_96c7b7eeff"
+FOREIGN KEY ("target_step_id")
+  REFERENCES "orchestration_steps" ("id")
+ ON DELETE RESTRICT, CONSTRAINT "fk_rails_1d91a83424"
+FOREIGN KEY ("source_pipeline_run_id")
+  REFERENCES "orchestration_pipeline_runs" ("id")
+ ON DELETE SET NULL);
 CREATE TABLE IF NOT EXISTS "orchestration_pipelines" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar NOT NULL, "description" text, "enabled" boolean DEFAULT TRUE NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "cron_expression" varchar, "model" varchar /*application='ApplicationPipeline'*/, "initial_input_schema" json /*application='ApplicationPipeline'*/);
 CREATE TABLE IF NOT EXISTS "ruby_llm_monitoring_events" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "allocations" integer, "cost" float, "cpu_time" float, "duration" float, "end" float, "gc_time" float, "idle_time" float, "name" varchar, "payload" json, "time" float, "transaction_id" varchar, "provider" varchar GENERATED ALWAYS AS (payload->>'provider') STORED, "model" varchar GENERATED ALWAYS AS (payload->>'model') STORED, "input_tokens" integer GENERATED ALWAYS AS (CAST(payload->>'input_tokens' AS INTEGER)) STORED, "output_tokens" integer GENERATED ALWAYS AS (CAST(payload->>'output_tokens' AS INTEGER)) STORED, "exception_class" varchar GENERATED ALWAYS AS (json_extract(payload, '$.exception[0]')) STORED, "exception_message" varchar GENERATED ALWAYS AS (json_extract(payload, '$.exception[1]')) STORED, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "thinking_tokens" integer GENERATED ALWAYS AS (CAST(payload->>'thinking_tokens' AS INTEGER)) STORED);
 CREATE TABLE IF NOT EXISTS "orchestration_action_runs" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "pipeline_run_id" integer NOT NULL, "step_action_id" integer NOT NULL, "status" varchar DEFAULT 'pending' NOT NULL, "input" json, "output" json, "error" text, "started_at" datetime(6), "finished_at" datetime(6), "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "chat_id" integer, "agent_snapshot" json /*application='ApplicationPipeline'*/, "error_details" json /*application='ApplicationPipeline'*/, CONSTRAINT "fk_rails_98c536e7ea"
@@ -41,6 +47,8 @@ CREATE INDEX "index_orchestration_pipelines_on_enabled_and_cron_expression" ON "
 CREATE INDEX "idx_on_pipeline_id_created_at_7642cfe1dd" ON "orchestration_pipeline_runs" ("pipeline_id", "created_at") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_orchestration_pipeline_runs_on_status" ON "orchestration_pipeline_runs" ("status") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_orchestration_pipeline_runs_on_pipeline_id" ON "orchestration_pipeline_runs" ("pipeline_id") /*application='ApplicationPipeline'*/;
+CREATE INDEX "index_orchestration_pipeline_runs_on_target_step_id" ON "orchestration_pipeline_runs" ("target_step_id") /*application='ApplicationPipeline'*/;
+CREATE INDEX "index_orchestration_pipeline_runs_on_source_pipeline_run_id" ON "orchestration_pipeline_runs" ("source_pipeline_run_id") /*application='ApplicationPipeline'*/;
 CREATE UNIQUE INDEX "index_orchestration_steps_on_pipeline_id_and_position" ON "orchestration_steps" ("pipeline_id", "position") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_orchestration_steps_on_pipeline_id" ON "orchestration_steps" ("pipeline_id") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_orchestration_action_runs_on_chat_id" ON "orchestration_action_runs" ("chat_id") /*application='ApplicationPipeline'*/;
@@ -236,6 +244,7 @@ CREATE INDEX "index_emails_on_provider_and_classification_status" ON "emails" ("
 CREATE INDEX "index_documents_on_classification_status" ON "documents" ("classification_status");
 CREATE UNIQUE INDEX "idx_on_pipeline_run_id_step_action_id_bea49a9b0c" ON "orchestration_action_runs" ("pipeline_run_id", "step_action_id");
 INSERT INTO "schema_migrations" (version) VALUES
+('20261215090000'),
 ('20261201090100'),
 ('20261201090000'),
 ('20261124090100'),

@@ -545,4 +545,91 @@ RSpec.describe Orchestration::PipelineRun do
       expect { pipeline_run.destroy }.to change(Orchestration::ActionRun, :count).by(-1)
     end
   end
+
+  # GH #179: single-step runs.
+  describe "single-step runs" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+    let(:step) { create(:orchestration_step, pipeline:, position: 1) }
+
+    it "has no target step or source run by default" do
+      run = create(:orchestration_pipeline_run, pipeline:)
+
+      expect(run).to have_attributes(target_step: nil, source_run: nil)
+    end
+
+    it "stores a target step and a source run" do
+      source = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+      run = create(:orchestration_pipeline_run, pipeline:, target_step: step, source_run: source)
+
+      expect(run.reload).to have_attributes(target_step: step, source_run: source)
+    end
+
+    describe ".full and .single_step" do
+      let!(:full_run) { create(:orchestration_pipeline_run, pipeline:) }
+      let!(:single_run) { create(:orchestration_pipeline_run, pipeline:, target_step: step) }
+
+      it "separates the runs by whether they have a target step" do
+        expect(described_class.full).to contain_exactly(full_run)
+        expect(described_class.single_step).to contain_exactly(single_run)
+      end
+    end
+
+    describe "#single_step?" do
+      it "is true with a target step" do
+        expect(build(:orchestration_pipeline_run, pipeline:, target_step: step)).to be_single_step
+      end
+
+      it "is false without one" do
+        expect(build(:orchestration_pipeline_run, pipeline:)).not_to be_single_step
+      end
+    end
+
+    describe "#source_chain" do
+      it "is just the run itself without a source" do
+        run = create(:orchestration_pipeline_run, pipeline:)
+
+        expect(run.source_chain).to eq([ run ])
+      end
+
+      it "lists the sources from the oldest to the run itself" do
+        first = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+        second = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step, source_run: first)
+        third = create(:orchestration_pipeline_run, pipeline:, target_step: step, source_run: second)
+
+        expect(third.source_chain).to eq([ first, second, third ])
+      end
+    end
+
+    describe "#deletable?" do
+      it "is true for a failed full run" do
+        expect(build(:orchestration_pipeline_run, status: "failed")).to be_deletable
+      end
+
+      it "is true for a single-step run, even a completed one" do
+        expect(build(:orchestration_pipeline_run, status: "completed", target_step: step)).to be_deletable
+      end
+
+      it "is false for a completed full run" do
+        expect(build(:orchestration_pipeline_run, status: "completed")).not_to be_deletable
+      end
+
+      it "is false for a run in progress" do
+        run = build(:orchestration_pipeline_run, status: "running", started_at: 1.minute.ago, heartbeat_at: 1.minute.ago,
+                                                 target_step: step)
+
+        expect(run).not_to be_deletable
+      end
+    end
+
+    describe "destroying a source run" do
+      it "keeps the runs that pointed to it, without a source" do
+        source = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+        run = create(:orchestration_pipeline_run, pipeline:, target_step: step, source_run: source)
+
+        source.destroy!
+
+        expect(run.reload.source_run).to be_nil
+      end
+    end
+  end
 end

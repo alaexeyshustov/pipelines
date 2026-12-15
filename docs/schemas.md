@@ -252,7 +252,7 @@ An Orchestration pipeline definition.
 | created_at | DATETIME | NO | — | |
 | updated_at | DATETIME | NO | — | |
 
-**Associations:** `has_many :steps` (ordered by position, `dependent: :destroy`), `has_many :pipeline_runs` (`dependent: :destroy`)
+**Associations:** `has_many :pipeline_runs` (`dependent: :destroy`, declared before steps so single-step runs go first), `has_many :steps` (ordered by position, `dependent: :destroy`)
 
 ---
 
@@ -334,10 +334,14 @@ A single execution of a pipeline.
 | finished_at | DATETIME | YES | — | |
 | error | TEXT | YES | — | Set on failure |
 | claim_token | STRING | YES | — | Token of the worker that owns the run (`PipelineRun.claim`); only that worker's writes land (`#owned_update`). See [Resuming a run](orchestration.md#resuming-a-run) |
+| target_step_id | INTEGER | YES | — | FK → steps (restrict). Set for a single-step run, which runs only that step; nil for a full run. See [Running one step](orchestration.md#running-one-step) |
+| source_pipeline_run_id | INTEGER | YES | — | FK → pipeline_runs (nullify). The run whose outputs a single-step run continues from; nil for a full run and for a run of the first step |
 | created_at | DATETIME | NO | — | |
 | updated_at | DATETIME | NO | — | |
 
-**Indexes:** `status`
+**Indexes:** `status`, `target_step_id`, `source_pipeline_run_id`
+
+Scopes: `full` (no target step), `single_step`. `#source_chain` lists the source runs oldest to newest, ending with the run itself; `#deletable?` is true for a run that is not in progress and not a completed full run.
 
 A `pending`/`running` run whose `COALESCE(heartbeat_at, started_at, created_at)` is older than `PipelineRun::STALE_AFTER` (10 minutes) is stale: its job is assumed dead, and `PipelineRun.blocking` (used by `Pipeline#run_in_progress?` and `SchedulerJob`) no longer counts it.
 
@@ -508,6 +512,6 @@ RubyLLM's usage ledger. `owner_type`/`owner_id` point at the `Evaluation::Experi
 
 - `Interview.as_rows` returns `Array<Hash<String, String|nil>>` — safe to pass directly to LLM tool responses.
 - All `STATUSES` / `TRIGGERED_BY` constants are frozen arrays — use them for validation or display without querying the DB.
-- Orchestration objects cascade on destroy: `Pipeline → Steps → StepActions`; `PipelineRun → ActionRuns`. Actions block deletion if any `StepAction` references them.
+- Orchestration objects cascade on destroy: `Pipeline → Steps → StepActions`; `PipelineRun → ActionRuns`. A step that single-step runs target cannot be destroyed (`restrict_with_error`) until those runs are deleted. Actions block deletion if any `StepAction` references them.
 - `Chat` → `Message` (has_many), `Message` → `ToolCall` (has_many) — load with `Chat.includes(messages: :tool_calls)` to avoid N+1.
 - Schema is loaded via `db/structure.sql`, not `db/schema.rb` — run `rails db:schema:load` (not `rails db:migrate`) on a fresh database.

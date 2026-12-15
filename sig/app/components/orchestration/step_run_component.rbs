@@ -4,8 +4,9 @@ module Orchestration
     @action_run_records: Array[ActionRun]
     @derived_status: String
     @available_outputs: Hash[String, json_object]?
+    @in_run: bool
 
-    def initialize: (entry: { step: Step, action_runs: Array[ActionRun], derived_status: String }) -> void
+    def initialize: (entry: { step: Step, action_runs: Array[ActionRun], derived_status: String, ?in_run: bool, ?available_outputs: Hash[String, json_object] }) -> void
     def before_render: () -> void
     def status_badge: () -> RunStatusBadgeComponent?
     def action_run_items: () -> Array[ActionRunComponent]

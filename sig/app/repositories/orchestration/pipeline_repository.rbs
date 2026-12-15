@@ -3,6 +3,7 @@ module Orchestration
     EXPORT_GRAPH: Hash[Symbol, Hash[Symbol, Hash[Symbol, Symbol]]]
 
     def self.enabled_steps: (Pipeline pipeline) -> Array[Step]
+    def self.step_with_actions: (Step step) -> Step
     def self.name_taken?: (String name) -> bool
     def self.preload_for_export: (Array[Pipeline] pipelines) -> void
   end

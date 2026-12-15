@@ -213,4 +213,90 @@ RSpec.describe "Orchestration::PipelineRuns" do
       end
     end
   end
+
+  # GH #179: run scope and deleting unfinished runs.
+  describe "single-step runs in the history" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+    let(:step) { create(:orchestration_step, pipeline:, position: 1, name: "Classify") }
+
+    it "shows the scope of each run" do
+      create(:orchestration_pipeline_run, pipeline:, status: "completed")
+      create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step)
+
+      get orchestration_pipeline_pipeline_runs_path(pipeline)
+
+      expect(response.body).to include("Scope", "Full", "Classify")
+    end
+
+    it "offers Delete only for deletable runs", :aggregate_failures do
+      failed = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+      done = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+
+      get orchestration_pipeline_pipeline_runs_path(pipeline)
+
+      page = Nokogiri::HTML(response.body)
+      expect(page.css("form[action='#{orchestration_pipeline_pipeline_run_path(pipeline, failed)}']")).to be_present
+      expect(page.css("form[action='#{orchestration_pipeline_pipeline_run_path(pipeline, done)}']")).to be_empty
+    end
+
+    it "shows the target step and the source run on the run page", :aggregate_failures do
+      source = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+      run = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step, source_run: source)
+
+      get orchestration_pipeline_pipeline_run_path(pipeline, run)
+
+      expect(response.body).to include("Classify")
+      expect(response.body).to include(orchestration_pipeline_pipeline_run_path(pipeline, source))
+    end
+  end
+
+  describe "DELETE /orchestration/pipelines/:pipeline_id/pipeline_runs/:id" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+
+    it "deletes a failed run", :aggregate_failures do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+
+      expect { delete orchestration_pipeline_pipeline_run_path(pipeline, run) }
+        .to change(Orchestration::PipelineRun, :count).by(-1)
+
+      expect(response).to have_http_status(:redirect)
+      expect(flash[:notice]).to be_present
+    end
+
+    it "deletes a completed single-step run along with its action runs" do
+      step = create(:orchestration_step, pipeline:, position: 1)
+      run = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step)
+      create(:orchestration_action_run, pipeline_run: run, status: "completed")
+
+      expect { delete orchestration_pipeline_pipeline_run_path(pipeline, run) }
+        .to change(Orchestration::ActionRun, :count).by(-1)
+    end
+
+    it "refuses a completed full run", :aggregate_failures do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+
+      expect { delete orchestration_pipeline_pipeline_run_path(pipeline, run) }
+        .not_to change(Orchestration::PipelineRun, :count)
+
+      expect(response).to have_http_status(:redirect)
+      expect(flash[:alert]).to be_present
+    end
+
+    it "refuses a run in progress", :aggregate_failures do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "running", started_at: 1.minute.ago, heartbeat_at: 1.minute.ago)
+
+      expect { delete orchestration_pipeline_pipeline_run_path(pipeline, run) }
+        .not_to change(Orchestration::PipelineRun, :count)
+
+      expect(flash[:alert]).to be_present
+    end
+
+    it "is not found for a run of another pipeline" do
+      run = create(:orchestration_pipeline_run, status: "failed")
+
+      delete orchestration_pipeline_pipeline_run_path(pipeline, run)
+
+      expect(response).to have_http_status(:not_found)
+    end
+  end
 end

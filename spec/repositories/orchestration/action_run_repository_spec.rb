@@ -77,4 +77,37 @@ RSpec.describe Orchestration::ActionRunRepository do
     expect(action_run.reload).to have_attributes(chat_id: chat.id, updated_at:,
                                                  agent_snapshot: { "model" => "gpt", "prompt" => "p", "tools" => [ "T" ], "output_schema" => nil })
   end
+
+  # GH #179
+  describe ".completed_outputs" do
+    def action_run_for(run, output_key, status:, output:)
+      create(:orchestration_action_run, pipeline_run: run, status:, output:,
+                                        step_action: create(:orchestration_step_action, output_key:))
+    end
+
+    it "maps the output keys of the completed runs to their outputs" do
+      action_run_for(pipeline_run, "a", status: "completed", output: { "x" => 1 })
+      action_run_for(pipeline_run, "b", status: "completed", output: { "y" => 2 })
+
+      expect(described_class.completed_outputs(pipeline_run)).to eq({ "a" => { "x" => 1 }, "b" => { "y" => 2 } })
+    end
+
+    it "leaves out runs that are not completed and runs of other pipeline runs" do
+      action_run_for(pipeline_run, "failed_one", status: "failed", output: nil)
+      action_run_for(pipeline_run, "pending_one", status: "pending", output: nil)
+      action_run_for(create(:orchestration_pipeline_run), "other", status: "completed", output: { "z" => 3 })
+
+      expect(described_class.completed_outputs(pipeline_run)).to eq({})
+    end
+
+    it "reads them in one query" do
+      3.times { |i| action_run_for(pipeline_run, "k#{i}", status: "completed", output: { "i" => i }) }
+      queries = []
+      counter = ->(*, payload) { queries << payload[:sql] unless payload[:name] == "SCHEMA" }
+
+      ActiveSupport::Notifications.subscribed(counter, "sql.active_record") { described_class.completed_outputs(pipeline_run) }
+
+      expect(queries.size).to eq(1)
+    end
+  end
 end

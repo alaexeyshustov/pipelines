@@ -6,9 +6,15 @@ module Orchestration
     @upstream_schemas_per_step: Hash[Integer, Hash[String, json_object?]]
     @validator_results_per_step: Hash[Integer, Array[PipelineValidator::StepResult]]
 
+    @startable_step_ids: Array[Integer]
+    @first_enabled_step_id: Integer?
+
     def initialize: (pipeline: Pipeline, steps: Array[Step], actions: Array[Action]) -> void
+    def iteration_for: (Integer index) -> ActionView::PartialIteration
 
     private
+
+    def startable_step_ids: () -> Array[Integer]
 
     def compute_upstream_schemas_per_step: () -> Hash[Integer, Hash[String, json_object?]]
     def compute_validator_results_per_step: () -> Hash[Integer, Array[PipelineValidator::StepResult]]

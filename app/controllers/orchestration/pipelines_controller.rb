@@ -30,7 +30,8 @@ module Orchestration
     end
 
     def run
-      form = Orchestration::PipelineRunForm.new(pipeline: @pipeline, initial_input_params: params[:initial_input])
+      form = Orchestration::PipelineRunForm.new(pipeline: @pipeline, initial_input_params: params[:initial_input],
+                                                target_step: target_step)
       path = orchestration_pipeline_path(@pipeline)
 
       if form.save
@@ -69,6 +70,10 @@ module Orchestration
     end
 
     private
+
+    def target_step
+      @pipeline.steps.find(params[:step_id]) if params[:step_id].present?
+    end
 
     def send_json_export(pipelines, filename)
       payload = Orchestration::PipelineExporter.call(pipelines)

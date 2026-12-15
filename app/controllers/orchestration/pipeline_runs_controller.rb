@@ -1,10 +1,10 @@
 module Orchestration
   class PipelineRunsController < ApplicationController
     before_action :set_pipeline
-    before_action :set_run, only: %i[show resume]
+    before_action :set_run, only: %i[show resume destroy]
 
     def index
-      @pagy, @runs = pagy(:offset, @pipeline.pipeline_runs.recent_first)
+      @pagy, @runs = pagy(:offset, @pipeline.pipeline_runs.includes(:target_step).recent_first)
     end
 
     def show
@@ -20,6 +20,15 @@ module Orchestration
         redirect_to orchestration_pipeline_pipeline_run_path(@pipeline, @run), notice: "Run resumed."
       else
         redirect_to orchestration_pipeline_pipeline_run_path(@pipeline, @run), alert: @run.errors.full_messages.to_sentence
+      end
+    end
+
+    def destroy
+      if @run.deletable?
+        @run.destroy
+        redirect_to orchestration_pipeline_pipeline_runs_path(@pipeline), notice: "Run deleted."
+      else
+        redirect_to orchestration_pipeline_pipeline_run_path(@pipeline, @run), alert: "Only unfinished runs can be deleted."
       end
     end
 

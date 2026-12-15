@@ -19,6 +19,7 @@ module Orchestration
 
     private
 
+    def target_step: () -> Step?
     def set_pipeline: () -> void
     def pipeline_params: () -> ActionController::Parameters
     def extract_initial_input: () -> json_object?

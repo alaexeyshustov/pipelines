@@ -290,4 +290,96 @@ RSpec.describe Orchestration::StepComponent, type: :component do
       expect(rendered.text).to include(error_message)
     end
   end
+
+  # GH #179: "Run this step".
+  describe "the Run this step button" do
+    include Rails.application.routes.url_helpers
+
+    def build_component(startable:, step: self.step, pipeline: self.pipeline, first_enabled: false)
+      described_class.new(step:, step_counter: 1, step_iteration: iteration, pipeline:, actions:, startable:, first_enabled:)
+    end
+
+    def run_form(rendered)
+      rendered.css("form[action='#{run_orchestration_pipeline_path(pipeline)}']").find { |f| f.css("input[name='step_id']").any? }
+    end
+
+    context "when the step is startable" do
+      subject(:rendered) { render_inline(build_component(startable: true)) }
+
+      it "posts the step id to the pipeline's run action", :aggregate_failures do
+        form = run_form(rendered)
+
+        expect(form.css("input[name='step_id']").first["value"]).to eq("10")
+        expect(form.text).to include("Run this step")
+        expect(form.css("button, input[type='submit']").first["disabled"]).to be_nil
+      end
+
+      it "targets the whole page, so the flash is shown" do
+        expect(run_form(rendered)["data-turbo-frame"]).to eq("_top")
+      end
+    end
+
+    context "when the step is not startable" do
+      subject(:rendered) { render_inline(build_component(startable: false)) }
+
+      it "shows a disabled button with a hint", :aggregate_failures do
+        button = rendered.css("button").find { |b| b.text.include?("Run this step") }
+
+        expect(button["disabled"]).to be_present
+        expect(button["title"]).to be_present
+      end
+    end
+
+    context "when the step is disabled" do
+      subject(:rendered) { render_inline(build_component(startable: true, step: disabled_step)) }
+
+      let(:disabled_step) do
+        build_stubbed(:orchestration_step, id: 10, pipeline:, position: 2, enabled: false).tap do |s|
+          allow(s).to receive_messages(step_actions: [])
+        end
+      end
+
+      it "offers no button" do
+        expect(rendered.text).not_to include("Run this step")
+      end
+    end
+
+    context "when it is the first enabled step and the pipeline has an initial input schema" do
+      subject(:rendered) { render_inline(build_component(startable: true, pipeline: schema_pipeline, first_enabled: true)) }
+
+      let(:schema_pipeline) do
+        build_stubbed(:orchestration_pipeline, id: 1, initial_input_schema: {
+                        "type" => "object", "properties" => { "email_body" => { "type" => "string" } }
+                      })
+      end
+
+      it "opens the input dialog, which posts the step id with the input", :aggregate_failures do
+        expect(rendered.text).to include("Run this step")
+        expect(rendered.css("input[name='initial_input[email_body]']")).to be_present
+        expect(rendered.css("input[name='step_id'][value='10']")).to be_present
+      end
+
+      it "submits the dialog form to the whole page" do
+        form = rendered.css("dialog form").find { |f| f.css("input[name='step_id']").any? }
+
+        expect(form["data-turbo-frame"]).to eq("_top")
+      end
+    end
+
+    context "when it is first by position but not the first enabled step" do
+      subject(:rendered) { render_inline(build_component(startable: true, pipeline: schema_pipeline)) }
+
+      let(:iteration) { OpenStruct.new(first?: true, last?: false) }
+      let(:schema_pipeline) do
+        build_stubbed(:orchestration_pipeline, id: 1, initial_input_schema: {
+                        "type" => "object", "properties" => { "email_body" => { "type" => "string" } }
+                      })
+      end
+
+      it "posts directly without asking for the initial input", :aggregate_failures do
+        expect(rendered.css("input[name='initial_input[email_body]']")).to be_empty
+        expect(run_form(rendered)).to be_present
+      end
+    end
+  end
 end

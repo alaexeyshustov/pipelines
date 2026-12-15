@@ -167,4 +167,32 @@ RSpec.describe Orchestration::RunDetailCardComponent, type: :component do
       end
     end
   end
+
+  # GH #179
+  context "when the run targets a step" do
+    include Rails.application.routes.url_helpers
+
+    let(:step) { build_stubbed(:orchestration_step, name: "Classify") }
+    let(:source) { build_stubbed(:orchestration_pipeline_run, pipeline: run_pipeline) }
+    let(:run_pipeline) { build_stubbed(:orchestration_pipeline) }
+    let(:run) do
+      build_stubbed(:orchestration_pipeline_run, pipeline: run_pipeline, target_step: step, source_run: source,
+                                                 started_at: nil, finished_at: nil, initial_input: nil, error: nil)
+    end
+
+    it "shows the target step" do
+      expect(rendered.css("[data-testid='run-detail-card']").text).to include("Classify")
+    end
+
+    it "links to the source run" do
+      expect(rendered.css("a[href='#{orchestration_pipeline_pipeline_run_path(run_pipeline, source)}']")).to be_present
+    end
+  end
+
+  context "when the run is a full run" do
+    it "shows no target step or source link", :aggregate_failures do
+      expect(rendered.text).not_to include("Source run")
+      expect(rendered.css("a")).to be_empty
+    end
+  end
 end

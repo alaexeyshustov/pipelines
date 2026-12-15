@@ -7,7 +7,7 @@
     <h2 class="dialog-title text-base font-semibold text-gray-900 mb-4"><%= @dialog_title %></h2>
 
     <% if @method == :post %>
-      <%= form_with url: @url, method: :post do |f| %>
+      <%= form_with url: @url, method: :post, data: { turbo_frame: "_top" } do |f| %>
         <% if body? %>
           <div class="mb-4"><%= render_body(f) %></div>
         <% end %>

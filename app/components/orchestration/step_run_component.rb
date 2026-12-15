@@ -10,6 +10,7 @@ module Orchestration
       @action_run_records = entry[:action_runs]
       @derived_status = entry[:derived_status]
       @available_outputs = entry[:available_outputs]
+      @in_run = entry.fetch(:in_run, true)
     end
 
     def before_render

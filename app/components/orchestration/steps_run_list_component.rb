@@ -11,8 +11,17 @@ module Orchestration
 
     private
 
+    # What a step can read before any of this run's own steps: the source chain's outputs and the initial input.
+    def seed_outputs
+      Orchestration::UpstreamOutputs.for(@run.source_run).merge({ "_initial" => @run.initial_input }.compact)
+    end
+
+    def in_run?(step)
+      !@run.single_step? || @run.target_step_id == step.id
+    end
+
     def compute_steps_with_action_runs
-      accumulated_outputs = { "_initial" => @run.initial_input }.compact
+      accumulated_outputs = seed_outputs
 
       @pipeline.steps.map do |step|
         available_outputs = accumulated_outputs.dup
@@ -22,6 +31,7 @@ module Orchestration
           step:           step,
           action_runs:    action_runs,
           derived_status: Orchestration::Step.derive_status(action_runs),
+          in_run:         in_run?(step),
           available_outputs: available_outputs
         }
       end

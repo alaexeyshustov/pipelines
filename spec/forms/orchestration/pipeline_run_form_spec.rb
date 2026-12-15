@@ -198,4 +198,139 @@ RSpec.describe Orchestration::PipelineRunForm do
       end
     end
   end
+
+  # GH #179: running one step.
+  describe "with a target step" do
+    subject(:form) { described_class.new(pipeline:, target_step:) }
+
+    let!(:first_step) { create(:orchestration_step, pipeline:, position: 1, name: "Fetch") }
+    let!(:second_step) { create(:orchestration_step, pipeline:, position: 2, name: "Classify") }
+    let!(:first_action) { create(:orchestration_step_action, step: first_step, position: 1, output_key: "fetched") }
+    let!(:second_action) do
+      create(:orchestration_step_action, step: second_step, position: 1, output_key: "classified",
+                                         input_mapping: { "items" => { "from" => "fetched" } })
+    end
+    let(:target_step) { second_step }
+    let!(:previous_run) do
+      create(:orchestration_pipeline_run, pipeline:, status: "completed", initial_input: { "q" => 1 }, created_at: 1.hour.ago)
+    end
+
+    def complete(run, step_action, output: { "n" => 1 })
+      create(:orchestration_action_run, pipeline_run: run, step_action:, status: "completed", output:)
+    end
+
+    context "when the previous step completed in the latest run" do
+      before { complete(previous_run, first_action) }
+
+      it "creates a pending manual run that targets the step and continues the latest run", :aggregate_failures do
+        expect { expect(form.save).to be(true) }.to change(Orchestration::PipelineRun, :count).by(1)
+
+        expect(form.pipeline_run).to have_attributes(status: "pending", triggered_by: "manual", target_step: second_step,
+                                                     source_run: previous_run)
+      end
+
+      it "copies the initial input of the oldest run of the source chain" do
+        form.save
+
+        expect(form.pipeline_run.initial_input).to eq({ "q" => 1 })
+      end
+
+      it "copies it from the chain root when the latest run is itself a single-step run" do
+        latest = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: second_step, source_run: previous_run)
+        complete(latest, second_action)
+
+        form.save
+
+        expect(Orchestration::PipelineRun.recent_first.first).to have_attributes(source_run: latest, initial_input: { "q" => 1 })
+      end
+    end
+
+    context "when the previous step has not completed" do
+      it "refuses and names the step to run first", :aggregate_failures do
+        expect { expect(form.save).to be(false) }.not_to change(Orchestration::PipelineRun, :count)
+
+        expect(form.errors.full_messages).to include("Run step Fetch first.")
+      end
+    end
+
+    context "when the pipeline has no runs" do
+      let!(:previous_run) { nil }
+
+      it "refuses a later step" do
+        expect(form.save).to be(false)
+      end
+    end
+
+    context "when the step is disabled" do
+      let!(:second_step) { create(:orchestration_step, pipeline:, position: 2, name: "Classify", enabled: false) }
+
+      it "refuses" do
+        expect(form.save).to be(false)
+        expect(form.errors).not_to be_empty
+      end
+    end
+
+    context "when a run is in progress" do
+      before do
+        complete(previous_run, first_action)
+        create(:orchestration_pipeline_run, pipeline:, status: "running", started_at: 1.minute.ago, heartbeat_at: 1.minute.ago)
+      end
+
+      it "refuses like a full run does" do
+        expect(form.save).to be(false)
+        expect(form.errors.full_messages).to include("A run is already pending.")
+      end
+    end
+
+    context "when a needed output is not available upstream" do
+      let!(:second_action) do
+        create(:orchestration_step_action, step: second_step, position: 1, output_key: "classified",
+                                           input_mapping: { "items" => { "from" => "no_such_output" } })
+      end
+
+      before { complete(previous_run, first_action) }
+
+      it "refuses with the step and the missing output", :aggregate_failures do
+        expect(form.save).to be(false)
+
+        expect(form.errors.full_messages.first).to match(/Classify needs output.*no_such_output/)
+      end
+    end
+
+    context "when the step is the first one" do
+      let(:target_step) { first_step }
+
+      before { allow(PipelineRunJob).to receive(:perform_later) }
+
+      it "starts without a source run, even after earlier runs", :aggregate_failures do
+        expect(form.save).to be(true)
+
+        expect(form.pipeline_run).to have_attributes(target_step: first_step, source_run: nil, initial_input: nil)
+      end
+    end
+
+    context "when the first step is run from a pipeline with an initial input schema" do
+      let(:target_step) { first_step }
+      let(:pipeline) do
+        create(:orchestration_pipeline,
+               initial_input_schema: { "type" => "object", "required" => [ "date" ],
+                                       "properties" => { "date" => { "type" => "string" } } })
+      end
+
+      it "stores the input of the dialog" do
+        form = described_class.new(pipeline:, target_step: first_step,
+                                   initial_input_params: ActionController::Parameters.new("date" => "2026-04-03"))
+
+        expect(form.save).to be(true)
+        expect(form.pipeline_run.initial_input).to eq({ "date" => "2026-04-03" })
+      end
+
+      it "refuses an input that misses a required field" do
+        form = described_class.new(pipeline:, target_step: first_step, initial_input_params: ActionController::Parameters.new({}))
+
+        expect(form.save).to be(false)
+        expect(form.errors.full_messages.first).to include("missing required key")
+      end
+    end
+  end
 end

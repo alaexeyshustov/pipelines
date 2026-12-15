@@ -6,7 +6,7 @@ module Orchestration
     renders_one :remove_button, UI::LegacyDialogComponent
 
     def initialize(step:, step_counter:, step_iteration:, pipeline:, actions:,
-                   upstream_schemas_per_step: {}, validator_results_per_step: {})
+                   upstream_schemas_per_step: {}, validator_results_per_step: {}, startable: false, first_enabled: false)
       @step = step
       @step_counter = step_counter
       @step_iteration = step_iteration
@@ -14,6 +14,8 @@ module Orchestration
       @actions = actions
       @upstream_schemas = upstream_schemas_per_step.fetch(step.id, { "_initial" => nil })
       @validator_results = validator_results_per_step.fetch(step.id, [])
+      @startable = startable
+      @first_enabled = first_enabled
     end
 
     def before_render
@@ -51,6 +53,7 @@ module Orchestration
             "Yes, remove",
             helpers.orchestration_pipeline_step_path(@pipeline, @step),
             method: :delete,
+            form: { data: { turbo_frame: "_top" } },
             class: "px-4 py-2 text-sm text-white font-medium bg-red-600 rounded-lg hover:bg-red-700 cursor-pointer"
           )
         end
@@ -58,6 +61,23 @@ module Orchestration
     end
 
     public
+
+    def run_button?
+      @step.enabled?
+    end
+
+    # The first enabled step with an initial input schema asks for the input first, as "Run now" does.
+    def run_dialog?
+      @startable && @first_enabled && @pipeline.initial_input_schema.present?
+    end
+
+    def run_button_hint
+      "Run the previous step first, or wait for the current run to finish."
+    end
+
+    def run_dialog_options
+      { schema: @pipeline.initial_input_schema, step_id: @step.id, name_prefix: "initial_input" }
+    end
 
     def move_up?
       !@step_iteration.first?

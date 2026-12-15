@@ -5,7 +5,9 @@
     <%= status_badge %>
   </div>
 
-  <% if @action_run_records.empty? %>
+  <% if !@in_run %>
+    <p class="px-6 py-4 text-sm text-gray-400" data-testid="not-in-run">Step not in this run.</p>
+  <% elsif @action_run_records.empty? %>
     <p class="px-6 py-4 text-sm text-gray-400" data-testid="no-action-runs">No action runs recorded for this step.</p>
   <% else %>
     <div class="divide-y divide-gray-100">

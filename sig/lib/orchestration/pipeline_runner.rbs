@@ -20,6 +20,7 @@ module Orchestration
 
     def skip_unclaimed: () -> void
     def build_initial_outputs: () -> Hash[String, json_object]
+    def steps_to_run: () -> Array[Step]
     def process_steps: (Hash[String, json_object] previous_outputs) -> void
     def process_step: (Step step, Hash[String, json_object] previous_outputs) -> bool
     def beat: () -> void
