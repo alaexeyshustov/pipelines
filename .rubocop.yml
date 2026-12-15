@@ -61,6 +61,7 @@ Metrics/BlockLength:
     - 'app/schemas/**/*'
     - 'db/**/*'
     - 'config/**/*'
+    - 'evals/**/*'
 Metrics/MethodLength:
   Enabled: true
   Max: 10
@@ -107,6 +108,7 @@ RSpec:
     Includes:
       Examples:
         - evaluates
+        - evaluates_step
 RSpec/MultipleMemoizedHelpers:
   Enabled: false
 Style/FrozenStringLiteralComment:
