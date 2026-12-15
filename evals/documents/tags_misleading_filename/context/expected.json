@@ -1,0 +1,18 @@
+{
+  "manual_taggings": [],
+  "expected": {
+    "kept_tags": [
+      "job_application"
+    ],
+    "subtags": {
+      "job_application": "interview_invite"
+    },
+    "must_not_keep": [
+      "finance",
+      "subscription"
+    ],
+    "must_not_choose_subtag": [
+      "invoice"
+    ]
+  }
+}
