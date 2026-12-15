@@ -7,6 +7,9 @@ module Evals
 
     def self.ocr_cost(pages) = pages && (pages * OCR_PRICE_PER_PAGE)
 
+    # A deterministic metric is 1 or 0.
+    def self.flag(condition) = condition ? 1 : 0
+
     # Included by each case's run Data (what +perform+ returns). +evidence+ is the judge's view of the run;
     # +cost+ is the step's own cost when the provider reports none (nil when unknown).
     module Run
@@ -32,6 +35,12 @@ module Evals
       end
 
       def context = self.class.context
+
+      # [the block's value, its wall-clock seconds]: the step's own time (Trial#duration also covers grading).
+      def timed
+        started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        [ yield, Process.clock_gettime(Process::CLOCK_MONOTONIC) - started ]
+      end
     end
   end
 end
