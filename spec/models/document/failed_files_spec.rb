@@ -29,6 +29,16 @@ RSpec.describe Document::FailedFiles do
       )
     end
 
+    it "counts the failure on the row a concurrent run inserted after the preload", :aggregate_failures do
+      files # preloaded before the other run's insert
+      create(:document_extraction_failure, source: "drive", source_key: "f1", version: "md5-1", attempts: 1)
+
+      expect { record(files) }.not_to raise_error
+
+      expect(Document::ExtractionFailure.where(source: "drive", source_key: "f1").count).to eq(1)
+      expect(failure).to have_attributes(attempts: 2, error_class: "StandardError", message: "ocr down")
+    end
+
     it "records a file with an empty name without raising", :aggregate_failures do
       expect { files.record!("f1", version: "md5-1", filename: "", error:, permanent: false) }.not_to raise_error
 

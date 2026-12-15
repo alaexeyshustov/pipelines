@@ -18,13 +18,18 @@ class Document::FailedFiles
   end
 
   # A new failure, or one more for the same version; a new version starts over. Warns once when a transient failure
-  # settles, since the file is then skipped until its row is deleted.
+  # settles, since the file is then skipped until its row is deleted. A row another run inserted after the preload
+  # (overlapping runs) is loaded and updated instead.
   def record!(key, version:, filename:, error:, permanent:)
     row = @rows[key] || Document::ExtractionFailure.new(source: @source, source_key: key, attempts: 0)
-    row.attempts = row.version == version ? row.attempts + 1 : 1
+    row.attempts = next_attempt(row, version)
     row.update!(version:, filename:, error_class: error.class.name, message: error.message, permanent:)
     @rows[key] = row
     warn_settled(row) if !permanent && row.attempts == Document::ExtractionFailure::MAX_ATTEMPTS
+  rescue ActiveRecord::RecordNotUnique
+    raise unless adopt_concurrent(key)
+
+    retry
   end
 
   def clear(key)
@@ -32,6 +37,17 @@ class Document::FailedFiles
   end
 
   private
+
+  # Loads the row another run inserted for +key+; false when the row was already known (the conflict is not a race).
+  def adopt_concurrent(key)
+    return false if @rows.key?(key)
+
+    @rows[key] = Document::ExtractionFailure.find_by!(source: @source, source_key: key)
+    true
+  end
+
+  # One more failure on the same version; a new version starts over.
+  def next_attempt(row, version) = row.version == version ? row.attempts + 1 : 1
 
   def load(keys)
     return [] if keys == []
