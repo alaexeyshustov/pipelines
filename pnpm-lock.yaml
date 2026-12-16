@@ -6,6 +6,7 @@ settings:
 
 overrides:
   minimatch: ^11.0.10
+  semver@>=7.0.0 <7.8.6: ^7.8.6
 
 importers:
 
@@ -769,8 +770,8 @@ packages:
     engines: {node: '>= 0.4'}
     hasBin: true
 
-  semver@7.8.1:
-    resolution: {integrity: sha512-rkVq3IXh+4FDGch+KwzX3aV9W3kO54GyEgpvBzSyctDA6Xtd7RJQV1xmXbeQp5v7+VzLOfVqiutSE6GICgPFvg==}
+  semver@7.8.6:
+    resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
     engines: {node: '>=10'}
     hasBin: true
 
@@ -1177,7 +1178,7 @@ snapshots:
       '@typescript-eslint/visitor-keys': 8.74.0
       debug: 4.4.3
       minimatch: 11.0.10
-      semver: 7.8.1
+      semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@6.0.3)
       typescript: 6.0.3
@@ -1532,7 +1533,7 @@ snapshots:
       path-parse: 1.0.7
       supports-preserve-symlinks-flag: 1.0.0
 
-  semver@7.8.1: {}
+  semver@7.8.6: {}
 
   shebang-command@2.0.0:
     dependencies:
