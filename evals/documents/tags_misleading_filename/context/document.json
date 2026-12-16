@@ -1,0 +1,7 @@
+{
+  "id": 101,
+  "title": "invoice.pdf",
+  "mime_type": "application/pdf",
+  "source": "email_attachment",
+  "text": "# Northwind Example Logistics GmbH\n\nBerlin, 3 November 2026\n\nDear Ms. Testperson,\n\n**Subject: Interview invitation – Backend Developer (Ref. NX-4471)**\n\nThank you for your application. We would like to invite you to a first interview with our engineering lead on Tuesday, 17 November 2026, at 10:30 at our Berlin office, room 3.14.\n\nThe interview will take about 60 minutes. Please confirm the date by replying to this letter by 10 November 2026, or suggest two alternative dates.\n\nKind regards,\n\nErika Example\nTalent Acquisition"
+}

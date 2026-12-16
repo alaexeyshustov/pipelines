@@ -36,6 +36,8 @@ Prosopite.allow_stack_paths = [
   /Document::SyncDriveJob#process/,
   # An attachment's checksum is known only after its download, so the content lookup runs per attachment.
   /Document::IngestEmailAttachments#document_id/,
+  # One lookup per email; the attachment keys are known only after its listing.
+  /Document::FailedFiles#initialize/,
   # Reads one setting per model role while the agent classes load.
   /LlmModels\./
 ]

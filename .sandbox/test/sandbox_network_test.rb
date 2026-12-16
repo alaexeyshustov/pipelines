@@ -49,7 +49,8 @@ end
 
 class GatewaySourceTest < Minitest::Test
   EXPECTED_DOMAINS = %w[
-    rubygems.org index.rubygems.org registry.npmjs.org api.anthropic.com api.openai.com api.mistral.ai
+    rubygems.org index.rubygems.org registry.npmjs.org api.anthropic.com claude.ai platform.claude.com
+    api.openai.com api.mistral.ai
     gmail.googleapis.com www.googleapis.com oauth2.googleapis.com cdn.playwright.dev
     playwright.download.prss.microsoft.com deb.debian.org github.com api.github.com
     *.actions.githubusercontent.com *.blob.core.windows.net storage.googleapis.com
@@ -561,7 +562,7 @@ class SandboxNetworkUnitTest < Minitest::Test
 
   # Without SETUID/SETGID, apt cannot drop to _apt: `apt-get update` fails with
   # "setgroups 0 failed". Each profile image keeps apt running as root instead.
-  %w[claude-matt].each do |profile|
+  %w[claude-matt pi].each do |profile|
     define_method("test_#{profile.tr("-", "_")}_image_runs_apt_without_dropping_privileges") do
       containerfile = File.read(File.join(SANDBOX_DIR, "profiles", profile, "Containerfile"))
 

@@ -1,0 +1,24 @@
+class Document
+  class ExtractionFailure < ApplicationRecord
+    MAX_ATTEMPTS: Integer
+
+    def source: () -> String
+    def source=: (String) -> String
+    def source_key: () -> String
+    def source_key=: (String) -> String
+    def version: () -> String?
+    def version=: (String?) -> String?
+    def filename: () -> String
+    def filename=: (String) -> String
+    def error_class: () -> String
+    def error_class=: (String) -> String
+    def message: () -> String?
+    def message=: (String?) -> String?
+    def permanent: () -> bool
+    def permanent=: (bool) -> bool
+    def attempts: () -> Integer
+    def attempts=: (Integer) -> Integer
+
+    def settled?: (String? version) -> bool
+  end
+end

@@ -1,0 +1,74 @@
+FROM node:24-bookworm-slim AS node
+
+# Matches the application's .ruby-version.
+FROM ruby:4.0.10-trixie
+
+ARG PI_VERSION=1.5.0
+ARG CLAUDE_CODE_VERSION=2.1.303
+ARG PNPM_VERSION=11.12.0
+ARG RUBYDEX_VERSION=0.2.7
+
+COPY --from=node /usr/local /usr/local
+
+# chromium backs the Cuprite system specs; sqlite3 is the application database.
+RUN apt-get update \
+  && apt-get install --no-install-recommends -y \
+    ca-certificates \
+    build-essential \
+    chromium \
+    curl \
+    gh \
+    git \
+    jq \
+    libsqlite3-dev \
+    libyaml-dev \
+    pkg-config \
+    procps \
+    ripgrep \
+    sqlite3 \
+    tmux \
+  && find /var/lib/apt/lists -mindepth 1 -delete \
+  && gh --version \
+  && npm install --global "pnpm@${PNPM_VERSION}"
+
+# Boxes run without SETUID/SETGID (ADR 0003), so apt cannot drop to its _apt
+# user: an agent's `apt-get update` fails with "setgroups 0 failed".
+RUN printf 'APT::Sandbox::User "root";\n' > /etc/apt/apt.conf.d/99-sandbox-no-apt-user
+
+RUN npm install --global \
+    "@earendil-works/pi-coding-agent@${PI_VERSION}" \
+    "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+  && rm -rf /root/.npm /tmp/*
+
+RUN gem install rubydex --version "${RUBYDEX_VERSION}" --no-document
+
+# Bake Pi extensions into /opt/pi-agent at build time because runtime egress is
+# locked down by the nono gateway (pi-session links npm/ and git/ into the box's
+# /root/.pi/agent volume and seeds settings.json + pi-router.json on first boot).
+ENV PI_CODING_AGENT_DIR=/opt/pi-agent
+RUN mkdir -p /opt/pi-agent \
+  && for pkg in \
+      "npm:pi-subagents" \
+      "git:github.com/earendil-works/pi-claude-code" \
+      "git:github.com/jiangge/pi-router" \
+      "npm:pi-mcp-adapter" \
+      "npm:pi-web-access" \
+      "git:github.com/jayshah5696/pi-agent-extensions"; do \
+    pi install --no-approve "$pkg"; \
+  done \
+  && rm -rf /root/.npm /tmp/*
+
+COPY settings.json /opt/pi-agent/settings.json
+COPY pi-router.json /opt/pi-agent/pi-router.json
+COPY --from=lib session-common.sh /usr/local/lib/session-common.sh
+COPY --chmod=0755 pi-session /usr/local/bin/pi-session
+
+ENV BUNDLE_PATH=/bundle \
+    BROWSER_PATH=/usr/bin/chromium \
+    CLAUDE_CONFIG_DIR=/root/.claude \
+    PI_CODING_AGENT_DIR=/root/.pi/agent \
+    PATH=/usr/local/bundle/bin:$PATH
+
+WORKDIR /workspace
+
+ENTRYPOINT ["/usr/local/bin/pi-session"]

@@ -1,0 +1,22 @@
+{
+  "documents": [
+    {
+      "key": "v1",
+      "id": 201,
+      "title": "CV_Alex_Sample.pdf",
+      "text": "# Alex Sample\nBackend Developer · Berlin · alex.sample@example.com\n\n## Summary\nBackend developer with seven years of experience in Ruby on Rails, PostgreSQL and event-driven systems.\n\n## Experience\n\n### Senior Backend Developer, Fictional Payments AG (2022–present)\n- Built a ledger service in Rails processing 2M transactions a day.\n- Led the migration from a monolith to three bounded services.\n\n### Backend Developer, Placeholder Travel GmbH (2019–2022)\n- Maintained the booking API and its PostgreSQL schema.\n- Introduced contract tests between the API and the mobile apps.\n\n### Junior Developer, Example Agency (2017–2019)\n- Built client websites in Rails and Sinatra.\n\n## Skills\nRuby, Rails, PostgreSQL, Redis, Kafka, Docker, RSpec\n\n## Education\nB.Sc. Computer Science, Example University of Applied Sciences, 2017\n\n## Languages\nEnglish (fluent), German (C1)"
+    },
+    {
+      "key": "v2",
+      "id": 202,
+      "title": "CV_Alex_Sample_2026.pdf",
+      "text": "# Alex Sample\nBackend Developer · Berlin · alex.sample@example.com\n\n## Summary\nBackend developer with seven years of experience in Ruby on Rails, PostgreSQL and event-driven systems.\n\n## Experience\n\n### Senior Backend Developer, Fictional Payments AG (2022–present)\n- Built a ledger service in Rails processing 2M transactions a day.\n- Led the migration from a monolith to three bounded services.\n- Mentored four engineers and ran the on-call rotation.\n\n### Backend Developer, Placeholder Travel GmbH (2019–2022)\n- Maintained the booking API and its PostgreSQL schema.\n- Introduced contract tests between the API and the mobile apps.\n\n### Junior Developer, Example Agency (2017–2019)\n- Built client websites in Rails and Sinatra.\n\n## Skills\nRuby, Rails, PostgreSQL, Redis, Kafka, Docker, RSpec\n\n## Education\nB.Sc. Computer Science, Example University of Applied Sciences, 2017\n\n## Languages\nEnglish (fluent), German (C1)"
+    },
+    {
+      "key": "other",
+      "id": 203,
+      "title": "CV_Jordan_Demo.pdf",
+      "text": "# Jordan Demo\nBackend Developer · Hamburg · jordan.demo@example.com\n\n## Summary\nBackend developer with six years of experience in Ruby on Rails, MySQL and API design.\n\n## Experience\n\n### Backend Developer, Sample Retail SE (2021–present)\n- Built the order management API in Rails serving three storefronts.\n- Cut checkout latency by 40% with query and cache work.\n\n### Backend Developer, Mock Media GmbH (2018–2021)\n- Maintained the content API and its MySQL schema.\n- Added background processing with Sidekiq.\n\n### Working Student, Demo Startup (2016–2018)\n- Built internal tools in Rails.\n\n## Skills\nRuby, Rails, MySQL, Redis, Sidekiq, Docker, RSpec\n\n## Education\nB.Sc. Business Informatics, Example Technical University, 2018\n\n## Languages\nEnglish (fluent), German (native)"
+    }
+  ]
+}

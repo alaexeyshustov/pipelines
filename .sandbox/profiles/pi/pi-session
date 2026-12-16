@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+source /usr/local/lib/session-common.sh
+
+configure_sandbox_ca
+
+ticket="${1:-}"
+export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-/root/.pi/agent}"
+mkdir -p "$PI_CODING_AGENT_DIR"
+
+# Link image-baked Pi packages into the box's persistent home volume so image
+# rebuilds automatically refresh extensions while keeping sessions intact.
+ln -sfn /opt/pi-agent/npm "$PI_CODING_AGENT_DIR/npm"
+ln -sfn /opt/pi-agent/git "$PI_CODING_AGENT_DIR/git"
+[[ -f "$PI_CODING_AGENT_DIR/settings.json" ]] || cp /opt/pi-agent/settings.json "$PI_CODING_AGENT_DIR/settings.json"
+[[ -f "$PI_CODING_AGENT_DIR/pi-router.json" ]] || cp /opt/pi-agent/pi-router.json "$PI_CODING_AGENT_DIR/pi-router.json"
+
+# Seed local Ollama provider via the egress gateway's socat relay when absent.
+if [[ -n "${OLLAMA_API_BASE:-}" && ! -f "$PI_CODING_AGENT_DIR/models.json" ]]; then
+  cat > "$PI_CODING_AGENT_DIR/models.json" <<JSON
+{
+  "providers": {
+    "ollama": {
+      "baseUrl": "${OLLAMA_API_BASE}",
+      "api": "openai-completions",
+      "apiKey": "ollama",
+      "compat": {
+        "supportsStore": false,
+        "supportsDeveloperRole": false,
+        "supportsReasoningEffort": false
+      },
+      "models": [
+        { "id": "qwen2.5-coder:14b" }
+      ]
+    }
+  }
+}
+JSON
+fi
+
+# Claude Code bridge auth (long-lived OAuth token mounted read-only from host).
+seed_claude_home
+load_claude_auth
+
+install_workspace_dependencies
+configure_github_https
+
+if [[ -n "${TERM:-}" ]] && ! infocmp "$TERM" >/dev/null 2>&1; then
+  export TERM=xterm-256color
+fi
+
+if [[ "$ticket" =~ ^GH-([0-9]+)$ ]]; then
+  exec pi "Make an overview of GitHub issue #${BASH_REMATCH[1]} (use \`gh issue view ${BASH_REMATCH[1]} --comments\`)."
+fi
+
+exec pi

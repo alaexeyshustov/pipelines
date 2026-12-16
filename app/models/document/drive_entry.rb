@@ -19,12 +19,15 @@ class Document::DriveEntry
   end
 
   # Drive's md5 when it has one; Google Docs have none, so their modifiedTime.
+  def version
+    entry.md5 || entry.modified_time
+  end
+
+  # False for a file with no Document yet.
   def unchanged?(document)
-    if entry.md5
-      document.source_ref["md5"] == entry.md5
-    else
-      document.source_ref["modified_time"] == entry.modified_time
-    end
+    return false unless document
+
+    document.source_ref[entry.md5 ? "md5" : "modified_time"] == version
   end
 
   def attributes(file, text, checksum)

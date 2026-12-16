@@ -1,0 +1,12 @@
+{
+  "email": { "id": 1, "provider": "gmail", "provider_message_id": "fake-msg-0001", "subject": "Scans from the office" },
+  "attachments": [
+    { "id": "att-1", "filename": "scan.pdf", "mime_type": "application/pdf", "file": "blank.pdf" },
+    { "id": "att-2", "filename": "notes.txt", "mime_type": "text/plain", "content": "Call the recruiter back on Monday about the second interview." }
+  ],
+  "expected": {
+    "failed_filenames": ["scan.pdf"],
+    "failed_message_pattern": "(?i)empty|no text",
+    "ingested_filenames": ["notes.txt"]
+  }
+}

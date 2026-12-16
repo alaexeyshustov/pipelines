@@ -9,10 +9,10 @@ fail() {
 
 usage() {
   cat <<'USAGE'
-Usage: .sandbox/bin/attach-worktree [issue-or-scratch-name] [profile] [--profile=<name>]
+Usage: .sandbox/bin/attach-worktree [issue-or-scratch-name] [profile] [--profile=<name>|--pi]
 
 profile defaults to claude-matt. Available profiles live as directories under
-.sandbox/profiles/.
+.sandbox/profiles/. Pass --pi as shorthand for --profile=pi.
 
 Set SANDBOX_OP_ENVIRONMENT to a 1Password Environment name or ID to pass its
 secrets into a newly launched container (needs `op signin` or
@@ -34,6 +34,7 @@ profile=""
 positional=()
 for arg in "$@"; do
   case "$arg" in
+    --pi) profile="pi" ;;
     --profile=*) profile="${arg#--profile=}" ;;
     --profile) fail "--profile requires a value, e.g. --profile=claude-matt" ;;
     -h|--help) usage; exit 0 ;;
@@ -118,11 +119,21 @@ container_name="pipelines-${profile}-${worktree_name}"
   || fail "Invalid computed sandbox container name: $container_name"
 
 # shellcheck disable=SC1090
+SANDBOX_OPTIONAL_AUTH_MOUNTS=()
 source "$profile_env"
 [[ -n "${SANDBOX_AGENT_HOME_CONTAINER_PATH:-}" ]] || fail "profile.env did not set SANDBOX_AGENT_HOME_CONTAINER_PATH"
 [[ -n "${SANDBOX_AUTH_HOST_PATH:-}" ]] || fail "profile.env did not set SANDBOX_AUTH_HOST_PATH"
 [[ -n "${SANDBOX_AUTH_CONTAINER_PATH:-}" ]] || fail "profile.env did not set SANDBOX_AUTH_CONTAINER_PATH"
 [[ -f "$SANDBOX_AUTH_HOST_PATH" ]] || fail "Host authentication not found for profile $profile: $SANDBOX_AUTH_HOST_PATH"
+
+optional_auth_mounts=()
+for mapping in "${SANDBOX_OPTIONAL_AUTH_MOUNTS[@]+"${SANDBOX_OPTIONAL_AUTH_MOUNTS[@]}"}"; do
+  opt_host="${mapping%%:*}"
+  opt_dst="${mapping#*:}"
+  if [[ -n "$opt_host" && -n "$opt_dst" && -f "$opt_host" ]]; then
+    optional_auth_mounts+=(--mount "type=bind,src=$opt_host,dst=$opt_dst,ro")
+  fi
+done
 
 # Worktree copies of the profile files can lag behind the primary checkout.
 # Always build from the primary copy so fixes apply to every existing
@@ -344,6 +355,7 @@ case "$container_status" in
       --mount "type=volume,src=$node_modules_volume,dst=$repo_root/node_modules" \
       --mount "type=volume,src=$home_volume,dst=$SANDBOX_AGENT_HOME_CONTAINER_PATH" \
       --mount "type=bind,src=$SANDBOX_AUTH_HOST_PATH,dst=$SANDBOX_AUTH_CONTAINER_PATH,ro" \
+      "${optional_auth_mounts[@]+"${optional_auth_mounts[@]}"}" \
       "$image_tag" ${ticket:+"$ticket"} \
       || container_status_code=$?
     exit "$container_status_code"

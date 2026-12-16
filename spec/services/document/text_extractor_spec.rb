@@ -10,12 +10,15 @@ RSpec.describe Document::TextExtractor do
     result.error
   end
 
-  def stub_ocr(pages: [ { "index" => 0, "markdown" => "# Page one" }, { "index" => 1, "markdown" => "Page two" } ])
+  def stub_ocr(pages: [ { "index" => 0, "markdown" => "# Page one" }, { "index" => 1, "markdown" => "Page two" } ],
+               model: "mistral-ocr-latest", usage_info: nil)
     stub_request(:post, "https://api.mistral.ai/v1/ocr").to_return(
       status: 200, headers: { "Content-Type" => "application/json" },
-      body: { model: "mistral-ocr-latest", pages: pages }.to_json
+      body: { model:, pages:, usage_info: }.compact.to_json
     )
   end
+
+  def docx_without_text = docx([])
 
   def docx(paragraphs)
     body = paragraphs.map { |t| "<w:p><w:r><w:t>#{t}</w:t></w:r></w:p>" }.join
@@ -143,5 +146,72 @@ RSpec.describe Document::TextExtractor do
     data = Zip::OutputStream.write_buffer { |zip| zip.put_next_entry("word/document.xml"); zip.write(xml) }.string
 
     expect(extract(data:, mime_type: described_class::DOCX, filename: "a.docx")).to eq("One\nTwo\tThree\n\nFour")
+  end
+
+  describe "page count and model" do
+    it "returns the page count and model from Mistral's usage_info", :aggregate_failures do
+      stub_ocr(model: "mistral-ocr-2512", usage_info: { pages_processed: 2 })
+
+      result = described_class.call(data: "%PDF-1.4", mime_type: "application/pdf", filename: "cv.pdf")
+
+      expect(result).to have_attributes(success?: true, pages: 2, model: "mistral-ocr-2512")
+    end
+
+    it "has no page count when usage_info is missing" do
+      stub_ocr
+
+      result = described_class.call(data: "%PDF-1.4", mime_type: "application/pdf", filename: "cv.pdf")
+
+      expect(result).to have_attributes(pages: nil, model: "mistral-ocr-latest")
+    end
+
+    it "has no page count or model for docx and text/plain", :aggregate_failures do
+      docx_result = described_class.call(data: docx([ "Hello" ]), mime_type: described_class::DOCX, filename: "a.docx")
+      text_result = described_class.call(data: "just text", mime_type: "text/plain", filename: "n.txt")
+
+      expect(docx_result).to have_attributes(success?: true, pages: nil, model: nil)
+      expect(text_result).to have_attributes(success?: true, pages: nil, model: nil)
+    end
+  end
+
+  describe "text that is empty" do
+    def empty_failure(**)
+      result = described_class.call(**)
+      expect(result).to have_attributes(failure?: true, text: nil, pages: nil, model: nil, error: an_instance_of(described_class::Empty))
+      result.error
+    end
+
+    it "returns an Empty failure for blank or whitespace-only OCR markdown", :aggregate_failures do
+      stub_ocr(pages: [ { "index" => 0, "markdown" => "" }, { "index" => 1, "markdown" => " \n" } ], usage_info: { pages_processed: 2 })
+
+      error = empty_failure(data: "%PDF-1.4", mime_type: "application/pdf", filename: "scan.pdf")
+
+      expect(error.message).to match(/empty|no text/i)
+    end
+
+    it "returns Empty for a docx without text" do
+      expect(empty_failure(data: docx_without_text, mime_type: described_class::DOCX, filename: "a.docx").message).to match(/empty|no text/i)
+    end
+
+    it "returns Empty for blank text/plain" do
+      expect(empty_failure(data: "  \n", mime_type: "text/plain", filename: "n.txt").message).to match(/empty|no text/i)
+    end
+  end
+
+  describe "which errors are permanent" do
+    it "makes Empty and Unsupported Unextractable", :aggregate_failures do
+      expect(described_class::Empty).to be < described_class::Unextractable
+      expect(described_class::Unsupported).to be < described_class::Unextractable
+      expect(described_class::Unextractable).to be < StandardError
+    end
+
+    it "does not make an OCR provider error Unextractable" do
+      stub_request(:post, "https://api.mistral.ai/v1/ocr").to_return(status: 400, body: { message: "bad" }.to_json)
+
+      error = described_class.call(data: "%PDF-1.4", mime_type: "application/pdf", filename: "cv.pdf").error
+
+      expect(error).to be_a(RubyLLM::Error)
+      expect(error).not_to be_a(described_class::Unextractable)
+    end
   end
 end

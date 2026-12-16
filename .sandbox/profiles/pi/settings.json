@@ -1,0 +1,26 @@
+{
+  "lastChangelogVersion": "1.5.0",
+  "packages": [
+    "npm:pi-subagents",
+    "git:github.com/earendil-works/pi-claude-code",
+    "git:github.com/jiangge/pi-router",
+    "npm:pi-mcp-adapter",
+    "npm:pi-web-access",
+    {
+      "source": "git:github.com/jayshah5696/pi-agent-extensions",
+      "extensions": [
+        "extensions/sessions/index.ts",
+        "extensions/ask-user/index.ts",
+        "extensions/handoff/index.ts",
+        "extensions/notify/index.ts",
+        "extensions/answer/index.ts",
+        "extensions/files/index.ts",
+        "extensions/session-breakdown/index.ts",
+        "extensions/control/index.ts",
+        "extensions/workflow/index.ts",
+        "extensions/whimsical/index.ts",
+        "extensions/powerline-footer/index.ts"
+      ]
+    }
+  ]
+}
