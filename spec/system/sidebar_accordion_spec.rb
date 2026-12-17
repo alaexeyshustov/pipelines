@@ -84,8 +84,11 @@ RSpec.describe "Sidebar accordion", :js do
   it "keeps accordion behaviour after a Turbo navigation to another section" do
     visit chats_path
     toggle_section("Settings")
-    first("[data-testid='sidebar'] details[open] [data-testid='sidebar-item']").click
-    expect(page).to have_css("[data-testid='sidebar'] details[open] summary", text: /settings/i)
+    expect_only_open("Settings")
+    link = first("[data-testid='sidebar'] details[open] [data-testid='sidebar-item']")
+    href = link[:href]
+    link.click
+    expect(page).to have_current_path(href)
 
     toggle_section("Mails")
 
