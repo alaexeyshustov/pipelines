@@ -8,6 +8,7 @@ export default class AccordionController extends Controller {
 
   toggle(event: Event) {
     const opened = event.target as HTMLDetailsElement;
+    if (!opened.open) return;
     this.detailsTargets.forEach((details) => {
       if (details !== opened) details.removeAttribute('open');
     });
