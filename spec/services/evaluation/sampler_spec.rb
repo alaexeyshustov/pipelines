@@ -109,6 +109,63 @@ RSpec.describe Evaluation::Sampler do
       expect(sample.output).to eq(final_output)
     end
 
+    it "stores the agent's non-cached input and output tokens summed over both calls" do
+      expect(sample).to have_attributes(input_tokens: 250, output_tokens: 50)
+    end
+
+    it "stores the trial duration as non-negative integer milliseconds" do
+      expect(sample.duration_ms).to be_an(Integer).and be >= 0
+    end
+
+    it "stores the agent cost as a BigDecimal when the model has registry pricing" do
+      expect(sample.cost).to be_a(BigDecimal).and be > 0
+    end
+
+    # A dropped connection is retried by RubyLLM and recorded as a failed usage entry with no tokens (cost nil),
+    # which makes Trial#task_cost.total nil. (A plain HTTP 500 is recorded with zero tokens, so it does not.)
+    context "when a provider attempt failed before the call that succeeded" do
+      let(:json) { { "Content-Type" => "application/json" } }
+
+      before do
+        stub_request(:post, "https://api.mistral.ai/v1/chat/completions")
+          .to_raise(Faraday::ConnectionFailed.new("connection dropped after the request was sent"))
+          .then.to_return({ status: 200, body: mistral_tool_call_response.to_json, headers: json })
+          .then.to_return({ status: 200, body: mistral_final_response.to_json, headers: json })
+      end
+
+      it "prices only the succeeded attempts, so the failed one does not nil the cost" do
+        expected = BigDecimal("0")
+        price = RubyLLM.models.find("mistral-large-latest").pricing.text_tokens.standard
+        [ [ 100, 20 ], [ 150, 30 ] ].each do |input, output|
+          expected += ((BigDecimal(input.to_s) * BigDecimal(price.input_per_million.to_s)) +
+                       (BigDecimal(output.to_s) * BigDecimal(price.output_per_million.to_s))) / 1_000_000
+        end
+
+        expect(sample).to have_attributes(input_tokens: 250, output_tokens: 50)
+        expect(sample.cost).to be_a(BigDecimal).and eq(expected)
+      end
+    end
+
+    context "when the sample model has no known price (Ollama)" do
+      let(:experiment) do
+        create(:evaluation_experiment, prompt: classify_prompt, sample_model: "ollama/qwen3")
+      end
+
+      before do
+        stub_request(:post, "#{RubyLLM.config.ollama_api_base}/chat/completions").to_return(
+          status: 200, headers: { "Content-Type" => "application/json" },
+          body: { id: "chatcmpl-3", object: "chat.completion", model: "qwen3",
+                  choices: [ { index: 0, message: { role: "assistant", content: final_output }, finish_reason: "stop" } ],
+                  usage: { prompt_tokens: 40, completion_tokens: 8, total_tokens: 48 } }.to_json
+        )
+      end
+
+      it "stores nil cost but keeps tokens and duration" do
+        expect(sample).to have_attributes(cost: nil, input_tokens: 40, output_tokens: 8)
+        expect(sample.duration_ms).to be_an(Integer)
+      end
+    end
+
     it "logs blocked write tool calls" do
       allow(Rails.logger).to receive(:info)
       sample

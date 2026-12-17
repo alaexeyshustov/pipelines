@@ -27,6 +27,11 @@ module RubyLLM
   module Accounting
     class Usage
       def self.owner: () -> ApplicationRecord?
+
+      class Entry
+        def succeeded?: () -> bool
+        def cost: () -> Cost
+      end
     end
   end
 

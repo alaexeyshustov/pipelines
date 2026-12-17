@@ -113,6 +113,7 @@ module Evaluation
         baseline_experiment: @experiment,
         candidate_experiment: @candidate
       )
+      @measurements = measurements_by_experiment(@experiment, @candidate)
     end
 
     def activate

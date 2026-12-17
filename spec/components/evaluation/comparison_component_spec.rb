@@ -78,4 +78,99 @@ RSpec.describe Evaluation::ComparisonComponent, type: :component do
       expect(rendered.text).to include("—")
     end
   end
+
+  describe "measurements" do
+    let(:result) do
+      Evaluation::Comparison::ComparisonResult.new(
+        baseline_score: nil, candidate_score: nil, baseline_metrics: {}, candidate_metrics: {},
+        metric_deltas: {}, overall_delta: nil
+      )
+    end
+    let(:fields) { %i[p50_ms p95_ms total_cost mean_cost measured_count cost_partial] }
+    let(:measurement_class) { Data.define(*fields) }
+    let(:empty) do
+      measurement_class.new(p50_ms: nil, p95_ms: nil, total_cost: nil, mean_cost: nil, measured_count: 0, cost_partial: false)
+    end
+    let(:baseline_measurements) do
+      measurement_class.new(p50_ms: 850, p95_ms: 1900, total_cost: BigDecimal("0.04"), mean_cost: BigDecimal("0.02"),
+                            measured_count: 2, cost_partial: false)
+    end
+    let(:candidate_measurements) do
+      measurement_class.new(p50_ms: 1200, p95_ms: 2500, total_cost: BigDecimal("0.06"), mean_cost: BigDecimal("0.03"),
+                            measured_count: 2, cost_partial: false)
+    end
+    let(:component) do
+      described_class.new(result: result, baseline_experiment: baseline, candidate_experiment: candidate,
+                          baseline_measurements: baseline_measurements, candidate_measurements: candidate_measurements)
+    end
+
+    it "shows both latencies and the p50 delta" do
+      expect(rendered.text).to include("Latency p50 / p95", "850 ms / 1.9 s", "1.2 s / 2.5 s", "+350 ms")
+    end
+
+    it "shows the delta even when the experiments ran on different models" do
+      allow(baseline).to receive(:runner_model).and_return("gpt-5.4")
+      allow(candidate).to receive(:runner_model).and_return("mistral-large-latest")
+
+      expect(rendered.text).to include("+350 ms")
+    end
+
+    it "shows the agent cost side by side without a delta" do
+      expect(rendered.text).to include("Agent cost", "$0.0400", "$0.0600")
+      expect(rendered.text).not_to match(/[+-]\$/)
+    end
+
+    context "when a side has unpriced samples" do
+      let(:candidate_measurements) do
+        measurement_class.new(p50_ms: 1200, p95_ms: 2500, total_cost: BigDecimal("0.06"), mean_cost: BigDecimal("0.06"),
+                              measured_count: 2, cost_partial: true)
+      end
+
+      it "marks only that side's agent cost as partial" do
+        expect(rendered.text).to include("$0.0600 (partial)").and include("$0.0400")
+        expect(rendered.text.scan("(partial)").size).to eq(1)
+      end
+    end
+
+    context "when a side has measured latency but no priced sample" do
+      let(:candidate_measurements) do
+        measurement_class.new(p50_ms: 1200, p95_ms: 2500, total_cost: nil, mean_cost: nil, measured_count: 2, cost_partial: true)
+      end
+
+      it "shows the latency but an em dash for its cost" do
+        expect(rendered.text).to include("1.2 s / 2.5 s", "$0.0400", Evaluation::ScoreFormatter::PLACEHOLDER)
+        expect(rendered.text).not_to include("$0.0600")
+      end
+    end
+
+    it "applies no pass/fail colours to latency or cost" do
+      expect(rendered.css(".text-green-600, .text-red-600")).to be_empty
+    end
+
+    context "when the baseline has no measurements" do
+      let(:baseline_measurements) { empty }
+
+      it "shows em dashes for the baseline and for the delta" do
+        expect(rendered.text).to include("1.2 s / 2.5 s", "$0.0600", "—")
+        expect(rendered.text).not_to include("+350 ms")
+      end
+    end
+
+    context "when the candidate has no measurements" do
+      let(:candidate_measurements) { empty }
+
+      it "shows the baseline and em dashes for the rest" do
+        expect(rendered.text).to include("850 ms / 1.9 s", "$0.0400", "—")
+      end
+    end
+
+    context "when neither side has measurements" do
+      let(:baseline_measurements) { empty }
+      let(:candidate_measurements) { empty }
+
+      it "renders without error" do
+        expect(rendered.text).to include("—")
+      end
+    end
+  end
 end

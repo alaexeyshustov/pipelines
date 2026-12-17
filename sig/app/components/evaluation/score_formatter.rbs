@@ -5,6 +5,8 @@ module Evaluation
     def self.percent: (Numeric? score, ?digits: Integer) -> String
     def self.points: (Numeric? delta) -> String
     def self.cost: (Numeric? amount) -> String
+    def self.latency: (Numeric? milliseconds) -> String
+    def self.latency_delta: (Numeric? milliseconds) -> String
     def self.tokens: (Integer count) -> String
   end
 end

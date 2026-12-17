@@ -12,11 +12,12 @@ module Evaluation
     @sample_count: Integer
     @metric_weights: Hash[String?, Float]?
     @usage: ExperimentUsageQuery::Usage?
+    @measurements: ExperimentMeasurementsQuery::Measurements?
     @pass_rate: Float?
     @metric_pass_rates: Hash[String, Float]
     @active_prompt: PromptDiffer::promptish?
 
-    def initialize: (experiment: Experiment, metrics: Array[Metric], sample_count: Integer, ?usage: ExperimentUsageQuery::Usage?, ?pass_rate: Float?, ?metric_pass_rates: Hash[String, Float], ?active_prompt: PromptDiffer::promptish?) -> void
+    def initialize: (experiment: Experiment, metrics: Array[Metric], sample_count: Integer, ?usage: ExperimentUsageQuery::Usage?, ?measurements: ExperimentMeasurementsQuery::Measurements?, ?pass_rate: Float?, ?metric_pass_rates: Hash[String, Float], ?active_prompt: PromptDiffer::promptish?) -> void
 
     def before_render: () -> void
     def metrics: () -> Array[Metric]
@@ -30,6 +31,10 @@ module Evaluation
     def pass_rate_label: () -> String?
     def usage?: () -> bool
     def cost_label: () -> String
+    def judge_cost_label: () -> String
+    def measurements?: () -> bool
+    def latency_label: () -> String?
+    def agent_cost_label: () -> String
     def tokens_label: () -> String?
     def models_label: () -> String?
     def progress_label: () -> String?

@@ -79,6 +79,24 @@ RSpec.describe Evaluation::SampleJob do
       expect(Evaluation::Sampler).not_to have_received(:call)
       expect(Evaluation::Grader).not_to have_received(:call)
     end
+
+    context "when the job is retried after a measured sample was stored" do
+      let!(:measured) do
+        create(:evaluation_sample, experiment: experiment, dataset_sample: dataset_sample,
+                                   duration_ms: 1234, input_tokens: 250, output_tokens: 50, cost: BigDecimal("0.0123"))
+      end
+
+      before { described_class.perform_now(experiment.id, dataset_sample.id) }
+
+      it "does not sample again or duplicate the sample" do
+        expect(Evaluation::Sampler).not_to have_received(:call)
+        expect(experiment.samples.count).to eq(1)
+      end
+
+      it "keeps the measurements unchanged" do
+        expect(measured.reload).to have_attributes(duration_ms: 1234, input_tokens: 250, output_tokens: 50, cost: BigDecimal("0.0123"))
+      end
+    end
   end
 
   describe "when RubyLLM fails (already retried by RubyLLM)" do

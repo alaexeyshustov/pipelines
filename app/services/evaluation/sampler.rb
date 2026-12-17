@@ -60,8 +60,27 @@ module Evaluation
         dataset_sample_id: @dataset_sample.id,
         prompt_id:         @prompt&.id,
         tool_calls:        tool_calls_from(trial.evidence&.deep_stringify_keys),
-        output:            output.is_a?(String) ? output : output.to_json
+        output:            output.is_a?(String) ? output : output.to_json,
+        **measurements_from(trial)
       )
+    end
+
+    # What the agent itself cost: its time, non-cached tokens and price. The judge's usage is not included; it is in
+    # the experiment's usage rows (ExperimentUsageQuery).
+    def measurements_from(trial)
+      tokens = trial.task_tokens
+      { duration_ms: (trial.duration * 1000).round, input_tokens: tokens.input, output_tokens: tokens.output,
+        cost: succeeded_cost(trial.result) }
+    end
+
+    # Sums the succeeded provider attempts of the agent's chat. Failed attempts (a retried dropped connection)
+    # are skipped, as ExperimentUsageQuery does; nil when there are none or one has no registry price.
+    def succeeded_cost(agent)
+      entries = agent.chat.ruby_llm_usage_entries.select(&:succeeded?)
+      totals = entries.map { |entry| entry.cost.total }
+      return if totals.empty? || totals.any?(&:nil?)
+
+      totals.sum(BigDecimal("0")) { |total| BigDecimal(total.to_s) }
     end
 
     # Pairs each tool call (assistant messages) with its result (tool messages)
