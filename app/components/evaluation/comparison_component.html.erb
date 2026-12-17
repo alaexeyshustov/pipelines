@@ -28,4 +28,18 @@
       </span>
     </div>
   </div>
+
+  <div class="grid grid-cols-3 gap-4 text-sm py-1 border-t border-gray-300">
+    <div class="font-medium text-gray-700">Latency p50 / p95</div>
+    <div class="text-center text-gray-600"><%= baseline_latency %></div>
+    <div class="text-center text-gray-600">
+      <%= candidate_latency %>
+      <span class="text-xs ml-1">(<%= latency_delta_label %>)</span>
+    </div>
+  </div>
+  <div class="grid grid-cols-3 gap-4 text-sm py-1 border-b border-gray-100">
+    <div class="font-medium text-gray-700">Agent cost</div>
+    <div class="text-center text-gray-600"><%= baseline_agent_cost %></div>
+    <div class="text-center text-gray-600"><%= candidate_agent_cost %></div>
+  </div>
 </div>

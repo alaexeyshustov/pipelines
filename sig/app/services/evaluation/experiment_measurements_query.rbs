@@ -1,0 +1,33 @@
+module Evaluation
+  class ExperimentMeasurementsQuery
+    class Measurements
+      attr_reader p50_ms: Integer?
+      attr_reader p95_ms: Integer?
+      attr_reader total_cost: BigDecimal?
+      attr_reader mean_cost: BigDecimal?
+      attr_reader measured_count: Integer
+      attr_reader cost_partial: bool
+
+      def self.new: (p50_ms: Integer?, p95_ms: Integer?, total_cost: BigDecimal?, mean_cost: BigDecimal?, measured_count: Integer, cost_partial: bool) -> instance
+    end
+
+    EMPTY: Measurements
+
+    class Result < Data
+      attr_reader by_experiment: Hash[Integer, Measurements]
+
+      def self.new: (by_experiment: Hash[Integer, Measurements]) -> instance
+    end
+
+    def self.call: (experiment_ids: Array[Integer]) -> Result
+
+    @experiment_ids: Array[Integer]
+
+    def initialize: (experiment_ids: Array[Integer]) -> void
+    def call: () -> Result
+
+    private
+
+    def build: (Array[[Integer, Integer, BigDecimal?]] rows) -> Measurements
+  end
+end

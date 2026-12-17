@@ -62,7 +62,7 @@ FOREIGN KEY ("dataset_id")
 );
 CREATE INDEX "index_evaluation_dataset_samples_on_dataset_id" ON "evaluation_dataset_samples" ("dataset_id") /*application='ApplicationPipeline'*/;
 CREATE UNIQUE INDEX "index_eval_dataset_samples_on_dataset_and_source_run" ON "evaluation_dataset_samples" ("dataset_id", "source_run_id") WHERE source_run_id IS NOT NULL /*application='ApplicationPipeline'*/;
-CREATE TABLE IF NOT EXISTS "evaluation_samples" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "experiment_id" integer NOT NULL, "dataset_sample_id" integer NOT NULL, "prompt_id" integer NOT NULL, "tool_calls" json, "output" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, CONSTRAINT "fk_rails_b9ea01d6cf"
+CREATE TABLE IF NOT EXISTS "evaluation_samples" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "experiment_id" integer NOT NULL, "dataset_sample_id" integer NOT NULL, "prompt_id" integer NOT NULL, "tool_calls" json, "output" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "duration_ms" integer, "input_tokens" integer, "output_tokens" integer, "cost" decimal(16,10), CONSTRAINT "fk_rails_b9ea01d6cf"
 FOREIGN KEY ("experiment_id")
   REFERENCES "evaluation_experiments" ("id")
 , CONSTRAINT "fk_rails_bd05e89dc1"
@@ -246,6 +246,7 @@ CREATE UNIQUE INDEX "idx_on_pipeline_run_id_step_action_id_bea49a9b0c" ON "orche
 CREATE TABLE IF NOT EXISTS "document_extraction_failures" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "source" varchar NOT NULL, "source_key" varchar NOT NULL, "version" varchar, "filename" varchar NOT NULL, "error_class" varchar NOT NULL, "message" text, "permanent" boolean DEFAULT FALSE NOT NULL, "attempts" integer DEFAULT 1 NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_document_extraction_failures_on_source_and_source_key" ON "document_extraction_failures" ("source", "source_key") /*application='ApplicationPipeline'*/;
 INSERT INTO "schema_migrations" (version) VALUES
+('20261217090000'),
 ('20261215100000'),
 ('20261215090000'),
 ('20261201090100'),

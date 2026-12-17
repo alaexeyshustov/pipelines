@@ -35,4 +35,40 @@ RSpec.describe Evaluation::ExperimentUsageQuery do
   it "returns an empty usage for experiments without rows" do
     expect(described_class.call(experiment_ids: [ experiment.id ]).by_experiment[experiment.id]).to eq(described_class::EMPTY)
   end
+
+  describe "Usage" do
+    it "requires judge_cost" do
+      expect do
+        described_class::Usage.new(input_tokens: 0, output_tokens: 0, total_tokens: 0, cache_read_tokens: 0,
+                                   cost: BigDecimal("0"), calls: 0, models: {})
+      end.to raise_error(ArgumentError, /judge_cost/)
+    end
+  end
+
+  describe "judge_cost" do
+    it "sums only succeeded judgment rows owned by the experiment, leaving the total cost to all rows" do
+      usage(experiment, operation: "judgment", total_cost: 0.004)
+      usage(experiment, operation: "judgment", total_cost: 0.006)
+      usage(experiment, operation: "judgment", total_cost: 1, status: "failed")
+      usage(experiment, total_cost: 0.5) # prompt improver: in the total only
+      usage(experiment, total_cost: 0.01)
+      usage(other, operation: "judgment", total_cost: 2)
+
+      result = described_class.call(experiment_ids: [ experiment.id, other.id ]).by_experiment
+
+      expect(result[experiment.id]).to have_attributes(judge_cost: BigDecimal("0.01"), cost: BigDecimal("0.52"), calls: 4)
+      expect(result[other.id].judge_cost).to eq(2)
+    end
+
+    it "is zero for an experiment with usage but no judgment rows" do
+      usage(experiment)
+      usage(experiment, operation: "judgment", total_cost: nil)
+
+      expect(described_class.call(experiment_ids: [ experiment.id ]).by_experiment[experiment.id].judge_cost).to eq(0)
+    end
+
+    it "is zero on EMPTY" do
+      expect(described_class::EMPTY.judge_cost).to eq(0)
+    end
+  end
 end

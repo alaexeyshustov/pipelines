@@ -49,7 +49,7 @@ RSpec.describe Evaluation::DashboardComponent, type: :component do
     let(:usage) do
       Evaluation::ExperimentUsageQuery::Usage.new(
         input_tokens: 1200, output_tokens: 300, total_tokens: 1500, cache_read_tokens: 0,
-        cost: BigDecimal("0.0123"), calls: 4, models: { "gpt-5.4" => 4 }
+        cost: BigDecimal("0.0123"), judge_cost: BigDecimal("0.0045"), calls: 4, models: { "gpt-5.4" => 4 }
       )
     end
     let(:component) { described_class.new(summary: summary, pass_rate: 0.9, usage: usage) }

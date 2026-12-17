@@ -19,7 +19,9 @@
       <%= render Evaluation::ComparisonComponent.new(
         result: @result,
         baseline_experiment: @experiment,
-        candidate_experiment: @candidate
+        candidate_experiment: @candidate,
+        baseline_measurements: @measurements[@experiment.id],
+        candidate_measurements: @measurements[@candidate.id]
       ) %>
     </div>
 

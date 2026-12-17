@@ -24,6 +24,8 @@ module RubyLLM
     def with_temperature: (Numeric temperature) -> self
     def ask: (String prompt) -> Message
     def id: () -> String?
+    # Rails mode (our agents' chat is the ::Chat record): one entry per persisted provider attempt.
+    def ruby_llm_usage_entries: () -> Array[Accounting::Usage::Entry]
   end
 
   class Agent

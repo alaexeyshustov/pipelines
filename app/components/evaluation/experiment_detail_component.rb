@@ -6,14 +6,16 @@ module Evaluation
       Evaluation::ExperimentMetricRowComponent.new(metric: metric, avg: avg, experiment: @experiment, pass_rate: @metric_pass_rates[metric.name])
     }
 
+    # measurements: Evaluation::ExperimentMeasurementsQuery::Measurements (agent latency and cost per sample);
     # metrics: the agent's Evaluation::Metric rows; usage: Evaluation::ExperimentUsageQuery::Usage;
     # pass_rate / metric_pass_rates: Evaluation::PassRateQuery (callers load them);
     # active_prompt: the live version of the agent (or an AgentDefaultPrompt), diffed against this experiment's prompt.
-    def initialize(experiment:, metrics:, sample_count:, usage: nil, pass_rate: nil, metric_pass_rates: {}, active_prompt: nil)
+    def initialize(experiment:, metrics:, sample_count:, usage: nil, measurements: nil, pass_rate: nil, metric_pass_rates: {}, active_prompt: nil)
       @experiment = experiment
       @metrics = metrics
       @sample_count = sample_count
       @usage = usage
+      @measurements = measurements
       @pass_rate = pass_rate
       @metric_pass_rates = metric_pass_rates
       @active_prompt = active_prompt
@@ -88,6 +90,27 @@ module Evaluation
     end
 
     def cost_label = ScoreFormatter.cost(@usage&.cost)
+    def judge_cost_label = ScoreFormatter.cost(@usage&.judge_cost)
+
+    def measurements?
+      !@measurements.nil? && @measurements.measured_count.positive?
+    end
+
+    def latency_label
+      measurements = @measurements
+      return unless measurements
+
+      "#{ScoreFormatter.latency(measurements.p50_ms)} / #{ScoreFormatter.latency(measurements.p95_ms)}"
+    end
+
+    # Total and mean per priced sample; "(partial)" when some samples have no price and so are missing from the sum.
+    def agent_cost_label
+      measurements = @measurements
+      return ScoreFormatter::PLACEHOLDER unless measurements&.total_cost
+
+      label = "#{ScoreFormatter.cost(measurements.total_cost)} total · #{ScoreFormatter.cost(measurements.mean_cost)} / sample"
+      measurements.cost_partial ? "#{label} (partial)" : label
+    end
 
     def tokens_label
       usage = @usage

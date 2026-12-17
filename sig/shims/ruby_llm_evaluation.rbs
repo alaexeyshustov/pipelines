@@ -14,6 +14,10 @@ module RubyLLM
       def output: () -> (String | json_object_value)
       def evidence: () -> json_object?
       def error: () -> StandardError?
+      def duration: () -> Float
+      def task_tokens: () -> Tokens
+      def task_cost: () -> Cost
+      def result: () -> RubyLLM::Agent
     end
 
     class Report

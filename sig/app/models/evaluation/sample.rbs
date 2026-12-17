@@ -13,6 +13,15 @@ module Evaluation
     def output: () -> String?
     def output=: (String?) -> String?
 
+    def duration_ms: () -> Integer?
+    def duration_ms=: (Integer?) -> Integer?
+    def input_tokens: () -> Integer?
+    def input_tokens=: (Integer?) -> Integer?
+    def output_tokens: () -> Integer?
+    def output_tokens=: (Integer?) -> Integer?
+    def cost: () -> BigDecimal?
+    def cost=: (BigDecimal?) -> BigDecimal?
+
     def experiment: () -> Experiment?
     def experiment=: (Experiment?) -> Experiment?
     def evaluation_results: () -> EvaluationResult::relation

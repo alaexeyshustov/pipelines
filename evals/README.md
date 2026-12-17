@@ -35,7 +35,7 @@ evals/
 - **Judge metrics:** `evaluation :name, "...", minimum:` on the evaluation class. They become `Trial#evaluations`.
 - **Deterministic metrics:** one pure metrics function per case, used twice. The `assertions` hook gates pass/fail with `assert*`/`refute*` (only metrics that have a minimum). The `run` block records the numbers. They are not returned from `perform`, because that output is the evidence the judge reads. RubyLLM has no custom-scorer hook, and `Trial`/`Result` are frozen.
 - **Time:** `Trial#duration` is the wall clock of `perform` plus the judge. The step's own time is measured inside `perform` and written to the run artifact.
-- **Cost:** `Trial#task_cost` (calls made by the step) and `Trial#evaluator_cost` (grading) come from RubyLLM's usage events.
+- **Cost:** `Trial#task_cost` (calls made by the step) and `Trial#evaluator_cost` (grading) come from RubyLLM's usage events. A per-sample agent cost (`task_cost`) is a different number from an experiment's total LLM cost, which also includes the judge and prompt improvement (`Evaluation::ExperimentUsageQuery`).
   - Exception: OCR has no native cost (`usage: false`, empty registry pricing). It is counted as pages (`OCR#raw["usage_info"]["pages_processed"]`) × Mistral's price: **$4 per 1,000 pages ($0.004/page) for OCR 4.1**, which `mistral-ocr-latest` aliases (docs.mistral.ai/inference/pricing, checked 2026-12-15). This needs `Document::TextExtractor` to expose the page count.
   - Embeddings via local Ollama record tokens with no price.
 
