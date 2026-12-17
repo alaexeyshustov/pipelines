@@ -148,4 +148,50 @@ RSpec.describe "Pipeline run flow", :js do
       expect(page).to have_no_button("Resume")
     end
   end
+
+  # GH #179: run one step from the pipeline page (system specs run jobs inline).
+  describe "running a single step" do
+    let(:step_two) { create(:orchestration_step, pipeline: pipeline, name: "summarize", position: 2) }
+    let(:second_step_action) do
+      create(:orchestration_step_action, step: step_two, position: 1, output_key: "summary",
+             action: create(:orchestration_action, agent: classify_agent_record))
+    end
+    let(:first_step_action) { Orchestration::StepAction.find_by!(step: step) }
+
+    before { second_step_action }
+
+    it "runs step 2 once step 1 completed and lists it in the history as a single-step run", :aggregate_failures do # rubocop:disable RSpec/ExampleLength
+      stub_mistral_classification
+      # Step 1 already completed in an earlier run (seeded, so only step 2 reaches the stubbed LLM).
+      earlier = create(:orchestration_pipeline_run, pipeline: pipeline, status: "completed")
+      create(:orchestration_action_run, pipeline_run: earlier, step_action: first_step_action,
+                                        status: "completed", output: { "results" => [] })
+
+      visit orchestration_pipeline_path(pipeline)
+      within(:xpath, "//*[contains(@class,'px-6')][.//p[normalize-space()='summarize']]", match: :first) do
+        click_button "Run this step"
+      end
+
+      expect(page).to have_content("Pipeline run triggered", wait: 5)
+      expect(Orchestration::PipelineRun.recent_first.first).to have_attributes(target_step: step_two, status: "completed")
+      click_link "Run History"
+      expect(page).to have_content("summarize", wait: 5)
+    end
+
+    it "disables Run this step for a step whose predecessor has not completed" do
+      visit orchestration_pipeline_path(pipeline)
+
+      expect(page).to have_button("Run this step", disabled: true, count: 1)
+    end
+
+    it "deletes an unfinished run from the history" do
+      create(:orchestration_pipeline_run, pipeline: pipeline, status: "failed", error: "boom")
+
+      visit orchestration_pipeline_pipeline_runs_path(pipeline)
+      accept_confirm { click_button "Delete" }
+
+      expect(page).to have_content("No runs yet", wait: 5)
+      expect(Orchestration::PipelineRun.count).to eq(0)
+    end
+  end
 end

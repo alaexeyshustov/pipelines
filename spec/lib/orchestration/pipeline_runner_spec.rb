@@ -1919,4 +1919,85 @@ RSpec.describe Orchestration::PipelineRunner do
       end
     end
   end
+
+  describe 'single-step runs (GH #179)' do
+    include_context 'with recording service steps'
+
+    let!(:sa_first)  { add_step_action(add_step(1), "s1") }
+    let!(:sa_second) do
+      add_step_action(add_step(2), "s2", mapping: { "upstream" => { "from" => "out_s1" }, "init" => { "from" => "_initial" } })
+    end
+    let!(:sa_third) { add_step_action(add_step(3), "s3", mapping: { "upstream" => { "from" => "out_s2" } }) }
+    let(:step_two) { sa_second.step }
+    let(:source_run) do
+      create(:orchestration_pipeline_run, pipeline:, status: "completed", initial_input: { "q" => 1 }).tap do |run|
+        seed_action_run(run, sa_first, output: { "tag" => "s1", "from" => "source" })
+      end
+    end
+    let(:single_run) do
+      create(:orchestration_pipeline_run, pipeline:, status: "pending", target_step: step_two, source_run:,
+                                          initial_input: { "q" => 1 })
+    end
+
+    it 'runs only the target step and completes the run', :aggregate_failures do
+      described_class.new(single_run).run
+
+      expect(called_tags).to eq(%w[s2])
+      expect(Orchestration::ActionRun.where(pipeline_run: single_run).pluck(:step_action_id)).to eq([ sa_second.id ])
+      expect(stored(single_run).status).to eq("completed")
+    end
+
+    it 'feeds the target step the outputs of the source chain and the initial input' do
+      described_class.new(single_run).run
+
+      expect(calls.first).to include(upstream: { "tag" => "s1", "from" => "source" }, init: { "q" => 1 })
+    end
+
+    it 'takes the outputs of earlier runs along the whole chain' do
+      middle = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step_two, source_run:)
+      seed_action_run(middle, sa_second, output: { "tag" => "s2", "from" => "middle" })
+      last = create(:orchestration_pipeline_run, pipeline:, status: "pending", target_step: sa_third.step, source_run: middle)
+
+      described_class.new(last).run
+
+      expect(calls.first).to include(upstream: { "tag" => "s2", "from" => "middle" })
+    end
+
+    it 'fails the action run when a needed output is missing, without running others', :aggregate_failures do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "pending", target_step: step_two)
+
+      described_class.new(run).run
+
+      expect(called_tags).to be_empty
+      expect(stored(run).status).to eq("failed")
+      expect(action_run_for(run, sa_second).error).to include("out_s1")
+    end
+
+    it 'does not change a full run', :aggregate_failures do
+      full = create(:orchestration_pipeline_run, pipeline:, status: "pending", initial_input: { "q" => 1 })
+
+      described_class.new(full).run
+
+      expect(called_tags).to eq(%w[s1 s2 s3])
+      expect(stored(full)).to have_attributes(status: "completed", target_step_id: nil)
+    end
+
+    context 'when the target step fails and the run is resumed' do
+      let(:failing) { [ "s2" ] }
+
+      it 'runs only the target step again, reusing its action run', :aggregate_failures do
+        described_class.new(single_run).run
+        expect(stored(single_run).status).to eq("failed")
+        failing.clear
+        calls.clear
+
+        expect(stored(single_run).resume).to be(true)
+        described_class.new(stored(single_run)).run
+
+        expect(called_tags).to eq(%w[s2])
+        expect(stored(single_run).status).to eq("completed")
+        expect(Orchestration::ActionRun.where(pipeline_run: single_run).count).to eq(1)
+      end
+    end
+  end
 end

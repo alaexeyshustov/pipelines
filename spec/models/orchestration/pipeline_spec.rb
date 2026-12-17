@@ -187,4 +187,120 @@ RSpec.describe Orchestration::Pipeline do
       expect(described_class.with_step_counts.map(&:name)).to eq(%w[Alpha Bravo Charlie])
     end
   end
+
+  # GH #179: which steps can start on their own.
+  describe "#startable_step_ids and #startable_step?" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+    let!(:first_step) { create(:orchestration_step, pipeline:, position: 1) }
+    let!(:second_step) { create(:orchestration_step, pipeline:, position: 2) }
+    let!(:third_step) { create(:orchestration_step, pipeline:, position: 3) }
+    let!(:fourth_step) { create(:orchestration_step, pipeline:, position: 4) }
+    let(:step_actions) do
+      [ first_step, second_step, third_step, fourth_step ].index_with { |s| create(:orchestration_step_action, step: s, position: 1) }
+    end
+
+    def record(run, step, status)
+      create(:orchestration_action_run, pipeline_run: run, step_action: step_actions.fetch(step), status:)
+    end
+
+    it "offers only the first step when there are no runs" do
+      expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id)
+    end
+
+    it "offers the steps up to the one a failed full run stopped at" do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+      record(run, first_step, "completed")
+      record(run, second_step, "completed")
+      record(run, third_step, "failed")
+
+      expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id, second_step.id, third_step.id)
+    end
+
+    it "offers every step after a completed full run" do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+      [ first_step, second_step, third_step, fourth_step ].each { |s| record(run, s, "completed") }
+
+      expect(pipeline.startable_step_ids.to_a).to match_array([ first_step, second_step, third_step, fourth_step ].map(&:id))
+    end
+
+    it "keeps the earlier outputs reachable through a single-step run's source chain" do
+      full = create(:orchestration_pipeline_run, pipeline:, status: "failed", created_at: 2.hours.ago)
+      record(full, first_step, "completed")
+      record(full, second_step, "failed")
+      single = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: second_step, source_run: full)
+      record(single, second_step, "completed")
+
+      expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id, second_step.id, third_step.id)
+    end
+
+    it "is reset by a new run of the first step" do
+      full = create(:orchestration_pipeline_run, pipeline:, status: "failed", created_at: 2.hours.ago)
+      record(full, first_step, "completed")
+      record(full, second_step, "completed")
+      record(full, third_step, "failed")
+      restart = create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: first_step)
+      record(restart, first_step, "completed")
+
+      expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id, second_step.id)
+    end
+
+    it "does not count a step with an unfinished step action as done" do
+      second_action = create(:orchestration_step_action, step: first_step, position: 2)
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+      record(run, first_step, "completed")
+      create(:orchestration_action_run, pipeline_run: run, step_action: second_action, status: "failed")
+
+      expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id)
+    end
+
+    it "skips a disabled previous step" do
+      second_step.update!(enabled: false)
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed")
+      record(run, first_step, "completed")
+
+      expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id, third_step.id)
+    end
+
+    it "treats the first enabled step as the one that can always start" do
+      first_step.update!(enabled: false)
+
+      expect(pipeline.startable_step_ids.to_a).to contain_exactly(second_step.id)
+    end
+
+    context "when a step has no step actions" do
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "failed") }
+      let(:first_action) { create(:orchestration_step_action, step: first_step, position: 1) }
+      let(:third_action) { create(:orchestration_step_action, step: third_step, position: 1) }
+
+      it "does not let an empty step bridge a failed step" do
+        create(:orchestration_action_run, pipeline_run: run, step_action: first_action, status: "failed")
+        third_action
+
+        expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id)
+      end
+
+      it "lets an empty step pass through a completed step" do
+        create(:orchestration_action_run, pipeline_run: run, step_action: first_action, status: "completed")
+        third_action
+
+        expect(pipeline.startable_step_ids.to_a).to contain_exactly(first_step.id, second_step.id, third_step.id)
+      end
+    end
+
+    it "answers for one step with #startable_step?" do
+      expect(pipeline.startable_step?(first_step)).to be(true)
+      expect(pipeline.startable_step?(second_step)).to be(false)
+    end
+  end
+
+  describe "destroying a pipeline with single-step runs" do
+    it "removes the runs and the steps they target" do
+      pipeline = create(:orchestration_pipeline)
+      step = create(:orchestration_step, pipeline:, position: 1)
+      create(:orchestration_pipeline_run, pipeline:, target_step: step)
+
+      expect { pipeline.destroy! }.to change(Orchestration::PipelineRun, :count).by(-1)
+                                  .and change(Orchestration::Step, :count).by(-1)
+    end
+  end
 end

@@ -60,6 +60,15 @@ A failed run, or a stale in-progress one, can be resumed (run page, "Resume"; `P
 - **Job.** `PipelineRunJob` retries `Busy` after `STALE_AFTER + 1.minute`, 3 attempts, then logs and drops it (the run is not failed); `Superseded` is discarded. A graceful worker shutdown re-queues the job, which resumes the run after the wait. After a hard crash the job is marked failed and the run must be resumed from the UI.
 - **Accepted gap.** A worker that was taken over may finish its in-flight action and, because the reset is in place, overwrite the same `ActionRun` row. It needs one item that takes longer than `STALE_AFTER`.
 
+## Running one step
+
+A step can run on its own ("Run this step" on the pipeline page; `POST /orchestration/pipelines/:id/run` with `step_id`). It creates a manual `PipelineRun` with `target_step_id` and, for a step after the first, `source_pipeline_run_id` (the latest run). See [ADR 0021](adr/0021-single-step-pipeline-runs.md).
+
+- **Which steps.** The first enabled step can always start and begins a new chain. Another step can start once every action of the previous enabled step completed somewhere in the latest run's source chain (`Pipeline#startable_step_ids`). The button is disabled otherwise and while any run is in progress.
+- **Inputs.** `PipelineRunner` seeds its outputs with `Orchestration::UpstreamOutputs.for(source_run)` (the completed outputs along the chain, newer over older) and `_initial`, then runs only `steps_to_run`. `PipelineRunForm` dry-runs the step's input mappings and refuses with the missing output. For the first step with an `initial_input_schema` the button opens the same input dialog as "Run now".
+- **Scheduler and history.** `SchedulerJob` reads only `PipelineRun.full`. The history shows a Scope column; failed and single-step runs can be deleted (`PipelineRun#deletable?`), which nullifies the source link of the runs that continued from them.
+- **Resume** works as for a full run: the runner re-reads the target step.
+
 ## Configuration
 
 Pipelines and Actions can be configured via the Web UI:

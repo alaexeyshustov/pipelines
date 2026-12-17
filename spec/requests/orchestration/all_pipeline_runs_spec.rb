@@ -15,4 +15,18 @@ RSpec.describe "Orchestration::AllPipelineRuns" do
       expect(response.body.index("Running")).to be < response.body.index("Completed")
     end
   end
+
+  # GH #179
+  describe "GET /orchestration/pipeline_runs scope and delete" do
+    it "shows the scope and a Delete button for a failed single-step run", :aggregate_failures do
+      pipeline = create(:orchestration_pipeline)
+      step = create(:orchestration_step, pipeline:, position: 1, name: "Classify")
+      run = create(:orchestration_pipeline_run, pipeline:, status: "failed", target_step: step)
+
+      get orchestration_pipeline_runs_path
+
+      expect(response.body).to include("Scope", "Classify")
+      expect(Nokogiri::HTML(response.body).css("form[action='#{orchestration_pipeline_pipeline_run_path(pipeline, run)}']")).to be_present
+    end
+  end
 end

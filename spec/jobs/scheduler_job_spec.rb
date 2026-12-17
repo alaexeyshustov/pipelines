@@ -161,4 +161,30 @@ RSpec.describe SchedulerJob do
       end
     end
   end
+
+  # GH #179
+  describe "#perform with single-step runs" do
+    include ActiveSupport::Testing::TimeHelpers
+
+    before { travel_to Time.zone.local(2026, 5, 1, 12, 0, 30) } # mid-minute: a run finished seconds ago is not yet due
+
+    let!(:pipeline) do
+      create(:orchestration_pipeline, enabled: true, cron_expression: "* * * * *").tap { |p| p.update_column(:created_at, 2.hours.ago) }
+    end
+
+    it "is not delayed by a recently finished single-step run" do
+      step = create(:orchestration_step, pipeline:, position: 1)
+      create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step,
+                                          started_at: 10.seconds.ago, finished_at: 5.seconds.ago)
+
+      expect { described_class.new.perform }.to change(Orchestration::PipelineRun.full, :count).by(1)
+                                            .and have_enqueued_job(PipelineRunJob)
+    end
+
+    it "still waits for the next tick after a recently finished full run" do
+      create(:orchestration_pipeline_run, pipeline:, status: "completed", started_at: 10.seconds.ago, finished_at: 5.seconds.ago)
+
+      expect { described_class.new.perform }.not_to change(Orchestration::PipelineRun, :count)
+    end
+  end
 end

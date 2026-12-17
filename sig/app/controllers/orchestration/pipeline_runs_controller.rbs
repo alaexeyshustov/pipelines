@@ -9,6 +9,7 @@ module Orchestration
     def index: () -> void
     def show: () -> void
     def resume: () -> void
+    def destroy: () -> void
 
     private
 

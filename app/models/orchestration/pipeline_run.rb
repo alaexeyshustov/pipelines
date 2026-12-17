@@ -12,12 +12,29 @@ module Orchestration
     # The moment of the latest sign of life; shared by +stale+, +blocking+ and +unblocked_sql+ so they never disagree.
     LAST_SIGN_OF_LIFE_SQL = "COALESCE(heartbeat_at, started_at, created_at)".freeze
 
+    # The sources of a run (bound: the id of its direct source), the oldest first.
+    SOURCE_CHAIN_SQL = <<~SQL.squish.freeze
+      WITH RECURSIVE chain(id, source_id, depth) AS (
+        SELECT id, source_pipeline_run_id, 0 FROM orchestration_pipeline_runs WHERE id = ?
+        UNION ALL
+        SELECT runs.id, runs.source_pipeline_run_id, chain.depth + 1
+        FROM orchestration_pipeline_runs runs JOIN chain ON runs.id = chain.source_id
+      )
+      SELECT runs.* FROM orchestration_pipeline_runs runs JOIN chain ON chain.id = runs.id ORDER BY chain.depth DESC
+    SQL
+
     belongs_to :pipeline, class_name: "Orchestration::Pipeline"
     has_many :action_runs, class_name: "Orchestration::ActionRun", dependent: :destroy
+    # A run that targets one step; its target step and the run whose outputs it continues from (nil: a chain root).
+    belongs_to :target_step, class_name: "Orchestration::Step", optional: true, inverse_of: false
+    belongs_to :source_run, class_name: "Orchestration::PipelineRun", foreign_key: :source_pipeline_run_id, optional: true,
+                            inverse_of: false
 
     validates :status, presence: true, inclusion: { in: STATUSES }
     validates :triggered_by, inclusion: { in: TRIGGERED_BY }, allow_nil: true
 
+    scope :full, -> { where(target_step_id: nil) }
+    scope :single_step, -> { where.not(target_step_id: nil) }
     scope :recent_first, -> { order(created_at: :desc) }
     scope :in_progress, -> { where(status: ACTIVE_STATUSES) }
     scope :blocking, -> { in_progress.where("#{LAST_SIGN_OF_LIFE_SQL} >= ?", STALE_AFTER.ago) }
@@ -55,6 +72,28 @@ module Orchestration
       assign_attributes(attributes)
       clear_attribute_changes(attributes.keys.map(&:to_s))
       true
+    end
+
+    # The sources this run continues from, oldest first, ending with the run itself, read in one query.
+    def source_chain
+      return [ self ] unless source_pipeline_run_id
+
+      self.class.find_by_sql([ SOURCE_CHAIN_SQL, source_pipeline_run_id ]) + [ self ]
+    end
+
+    def single_step?
+      !target_step_id.nil?
+    end
+
+    def scope_label
+      target_step&.name || "Full"
+    end
+
+    # Finished or failed work that can be cleared: not in progress, and not a completed full run (the pipeline's record).
+    def deletable?
+      return false if ACTIVE_STATUSES.include?(status)
+
+      status != "completed" || single_step?
     end
 
     def stale?

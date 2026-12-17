@@ -193,4 +193,21 @@ RSpec.describe Orchestration::Step do
       expect(pipeline.steps.to_a).to eq([ step1, step2 ])
     end
   end
+
+  # GH #179
+  describe "targeted runs" do
+    let(:step) { create(:orchestration_step) }
+
+    it "refuses to destroy a step that single-step runs target" do
+      create(:orchestration_pipeline_run, pipeline: step.pipeline, target_step: step)
+
+      expect(step.destroy).to be(false)
+      expect(step.errors[:base]).to be_present
+      expect(described_class.exists?(step.id)).to be(true)
+    end
+
+    it "destroys a step nobody targets" do
+      expect(step.destroy).to be_truthy
+    end
+  end
 end

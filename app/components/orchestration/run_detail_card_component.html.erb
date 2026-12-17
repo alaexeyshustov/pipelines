@@ -16,6 +16,21 @@
       <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Duration</dt>
       <dd class="mt-1 text-gray-900"><%= duration %></dd>
     </div>
+    <% if @run.single_step? %>
+      <div>
+        <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Target step</dt>
+        <dd class="mt-1 text-gray-900"><%= @run.target_step.name %></dd>
+      </div>
+      <% if @run.source_run %>
+        <div>
+          <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Source run</dt>
+          <dd class="mt-1 text-gray-900">
+            <%= link_to "Run ##{@run.source_run.id}", orchestration_pipeline_pipeline_run_path(@run.pipeline, @run.source_run),
+                  class: "text-indigo-600 hover:text-indigo-800" %>
+          </dd>
+        </div>
+      <% end %>
+    <% end %>
   </dl>
 
   <% if @run.initial_input.present? %>

@@ -4,11 +4,18 @@ module Orchestration
       @pipeline = pipeline
       @steps    = steps
       @actions  = actions
+      @startable_step_ids = startable_step_ids
+      @first_enabled_step_id = @steps.find(&:enabled?)&.id
       @upstream_schemas_per_step  = compute_upstream_schemas_per_step
       @validator_results_per_step = compute_validator_results_per_step
     end
 
     private
+
+    # Asked once for the whole list; none while a run is in progress, as a new run would be refused.
+    def startable_step_ids
+      @pipeline.run_in_progress? ? [] : @pipeline.startable_step_ids
+    end
 
     def compute_upstream_schemas_per_step
       seen = { "_initial" => @pipeline.initial_input_schema }

@@ -4,6 +4,8 @@ module Orchestration
 
     belongs_to :pipeline, class_name: "Orchestration::Pipeline", inverse_of: :steps
     has_many :step_actions, -> { order(:position) }, class_name: "Orchestration::StepAction", dependent: :destroy, inverse_of: :step
+    has_many :targeted_runs, class_name: "Orchestration::PipelineRun", foreign_key: :target_step_id, dependent: :restrict_with_error,
+                             inverse_of: false
     has_many :actions, through: :step_actions, class_name: "Orchestration::Action"
 
     validates :name, presence: true

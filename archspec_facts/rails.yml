@@ -2,7 +2,7 @@
 version: 2
 producer: rails
 env:
-  RAILS_ENV: test
+  RAILS_ENV: development
 inputs:
 - config/**/*.{rb,yml,yaml}
 - Gemfile
@@ -48,12 +48,12 @@ snapshot:
   app/models/orchestration/action.rb: 18b6b1434a382d16cab9cdb5d1fb22825338a2266404dbc80d6279215842997d
   app/models/orchestration/action_run.rb: 5a50d8d8b77b841c75c920e28c4eaedd3a793cbee566594976f09f6d608afe3a
   app/models/orchestration/agent.rb: a88ff5e8b71bb4645cd9bfc5b710c5c38f7a5a8cbff00468c7ec3bcc002599ce
-  app/models/orchestration/pipeline.rb: cad47a12491aa50b3d4de8cd442cc504a79b763f309491b3149263b20efc8b56
-  app/models/orchestration/pipeline_run.rb: dd7956f92c6c14236e7d515f5f5a14bc2f8f4303ec3332dca84c5404bd8acfc6
+  app/models/orchestration/pipeline.rb: 37db1a39b134e0c6cbc27c478e8af8a4cf0dce60d776309aa0e9ccd96b83bcd7
+  app/models/orchestration/pipeline_run.rb: c6c42584a62d7d981ae565b770f8b05883ed6a7bb0fff0fcfa1bfba21afbd372
   app/models/orchestration/schema_builder.rb: 4577ef501d99e12993d3ac426d6bd6fb413e19b50a7a57de5278b23e4b496574
   app/models/orchestration/schema_builder/parser.rb: fde26417e42f06684948173ae91cc0594a269251369e2744c27ebc55506cc975
   app/models/orchestration/schema_builder/serializer.rb: 88b74dc98846936866127c95c73fcbe17382f1314f685cf9f6e86ce03230f329
-  app/models/orchestration/step.rb: 4f39f100fc511fa869360e4978b8b007314af808d8e22d1182493cf2db2c4920
+  app/models/orchestration/step.rb: c46d5aa7bfe2ff14dc0d10f734b95213e1547f2de9ae7093f1713823a7fa0255
   app/models/orchestration/step_action.rb: d12179ac81a5392e71f5dcc30e85ca4234c3c91a82439c8da5ba2ca6325f3041
   app/models/session.rb: 35cfbd4a46c96c5258df4ab38ebdc5f197d5f14de0d9482ffba84ee939e090ac
   app/models/setting.rb: '05867ac14faeef87d1c4af0a1407c5f278b4f2eff1462d3f89baa53476404261'
@@ -88,7 +88,7 @@ snapshot:
   config/puma.rb: d1f67568aa22ac7404904351aa738829623d45312a32dc560a4640bcf9eceb3d
   config/queue.yml: b850e3ac994276a0211a032c1d2865b97ea05fb948f326df58ea18ea7c60cb21
   config/recurring.yml: b88669d4686076293b67b0d0c3b3ec50f74e5adc8ea7efb9414b98f95559f839
-  config/routes.rb: 9ba64c53f75160fecf042c467649857c9684b55f83a6c8b97bda648c1cbeb025
+  config/routes.rb: faf38381246d155a537f84bfa3cd40b6f0e05605f957cd22b4ecf8d7ad30fc64
 references:
 - path: app/models/chat.rb
   line: 6
@@ -411,33 +411,49 @@ references:
   source: Orchestration::Pipeline
   target: Orchestration::PipelineRun
 - path: app/models/orchestration/pipeline.rb
-  line: 5
+  line: 7
   column: 5
-  end_line: 5
+  end_line: 7
   end_column: 124
   source_path: app/models/orchestration/pipeline.rb
   source: Orchestration::Pipeline
   target: Orchestration::Step
 - path: app/models/orchestration/pipeline_run.rb
-  line: 16
+  line: 27
   column: 5
-  end_line: 16
+  end_line: 27
   end_column: 87
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::ActionRun
 - path: app/models/orchestration/pipeline_run.rb
-  line: 15
+  line: 26
   column: 5
-  end_line: 15
+  end_line: 26
   end_column: 64
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::Pipeline
-- path: app/models/orchestration/step.rb
-  line: 7
+- path: app/models/orchestration/pipeline_run.rb
+  line: 30
   column: 5
-  end_line: 7
+  end_line: 31
+  end_column: 46
+  source_path: app/models/orchestration/pipeline_run.rb
+  source: Orchestration::PipelineRun
+  target: Orchestration::PipelineRun
+- path: app/models/orchestration/pipeline_run.rb
+  line: 29
+  column: 5
+  end_line: 29
+  end_column: 98
+  source_path: app/models/orchestration/pipeline_run.rb
+  source: Orchestration::PipelineRun
+  target: Orchestration::Step
+- path: app/models/orchestration/step.rb
+  line: 9
+  column: 5
+  end_line: 9
   end_column: 83
   source_path: app/models/orchestration/step.rb
   source: Orchestration::Step
@@ -458,6 +474,14 @@ references:
   source_path: app/models/orchestration/step.rb
   source: Orchestration::Step
   target: Orchestration::StepAction
+- path: app/models/orchestration/step.rb
+  line: 7
+  column: 5
+  end_line: 8
+  end_column: 47
+  source_path: app/models/orchestration/step.rb
+  source: Orchestration::Step
+  target: Orchestration::PipelineRun
 - path: app/models/orchestration/step_action.rb
   line: 8
   column: 5
@@ -1122,9 +1146,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline.rb
-  line: 5
+  line: 7
   column: 5
-  end_line: 5
+  end_line: 7
   end_column: 124
   source_path: app/models/orchestration/pipeline.rb
   owner: Orchestration::Pipeline
@@ -1136,9 +1160,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 16
+  line: 27
   column: 5
-  end_line: 16
+  end_line: 27
   end_column: 87
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1150,9 +1174,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 15
+  line: 26
   column: 5
-  end_line: 15
+  end_line: 26
   end_column: 64
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1163,10 +1187,38 @@ methods:
   visibility: public
   mode: if_missing
   signatures: []
-- path: app/models/orchestration/step.rb
-  line: 7
+- path: app/models/orchestration/pipeline_run.rb
+  line: 30
   column: 5
-  end_line: 7
+  end_line: 31
+  end_column: 46
+  source_path: app/models/orchestration/pipeline_run.rb
+  owner: Orchestration::PipelineRun
+  names:
+  - source_run
+  - source_run=
+  scope: instance
+  visibility: public
+  mode: if_missing
+  signatures: []
+- path: app/models/orchestration/pipeline_run.rb
+  line: 29
+  column: 5
+  end_line: 29
+  end_column: 98
+  source_path: app/models/orchestration/pipeline_run.rb
+  owner: Orchestration::PipelineRun
+  names:
+  - target_step
+  - target_step=
+  scope: instance
+  visibility: public
+  mode: if_missing
+  signatures: []
+- path: app/models/orchestration/step.rb
+  line: 9
+  column: 5
+  end_line: 9
   end_column: 83
   source_path: app/models/orchestration/step.rb
   owner: Orchestration::Step
@@ -1201,6 +1253,20 @@ methods:
   names:
   - step_actions
   - step_actions=
+  scope: instance
+  visibility: public
+  mode: if_missing
+  signatures: []
+- path: app/models/orchestration/step.rb
+  line: 7
+  column: 5
+  end_line: 8
+  end_column: 47
+  source_path: app/models/orchestration/step.rb
+  owner: Orchestration::Step
+  names:
+  - targeted_runs
+  - targeted_runs=
   scope: instance
   visibility: public
   mode: if_missing

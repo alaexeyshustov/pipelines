@@ -7,6 +7,8 @@ module Orchestration
       include ::Enumerable[PipelineRun]
       include ::ActiveRecord::Relation::Methods[PipelineRun, ::Integer]
 
+      def full: () -> PipelineRun::relation
+      def single_step: () -> PipelineRun::relation
       def recent_first: () -> PipelineRun::relation
       def in_progress: () -> PipelineRun::relation
       def blocking: () -> PipelineRun::relation
@@ -21,8 +23,11 @@ module Orchestration
     TRIGGERED_BY: Array[String]
     STALE_AFTER: ActiveSupport::Duration
     LAST_SIGN_OF_LIFE_SQL: String
+    SOURCE_CHAIN_SQL: String
 
     def self.table_name: () -> String
+    def self.full: () -> relation
+    def self.single_step: () -> relation
     def self.recent_first: () -> relation
     def self.in_progress: () -> relation
     def self.blocking: () -> relation
@@ -33,11 +38,17 @@ module Orchestration
     def self.claim: (Integer id) -> String?
 
     def owned_update: (String? token, owned_attributes attributes) -> bool
+    def source_chain: () -> Array[PipelineRun]
+    def single_step?: () -> bool
+    def scope_label: () -> String
+    def deletable?: () -> bool
     def stale?: () -> bool
     def resumable?: () -> bool
     def resume: () -> bool
 
     def pipeline_id: () -> Integer
+    def target_step_id: () -> Integer?
+    def source_pipeline_run_id: () -> Integer?
     def claim_token: () -> String?
     def claim_token=: (String?) -> String?
     def status: () -> String?
@@ -57,6 +68,10 @@ module Orchestration
 
     def pipeline: () -> Pipeline
     def pipeline=: (Pipeline) -> Pipeline
+    def target_step: () -> Step?
+    def target_step=: (Step?) -> Step?
+    def source_run: () -> PipelineRun?
+    def source_run=: (PipelineRun?) -> PipelineRun?
     def action_runs: () -> ActionRun::ActiveRecord_Associations_CollectionProxy
 
     private

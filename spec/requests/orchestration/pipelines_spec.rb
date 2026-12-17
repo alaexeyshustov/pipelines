@@ -90,6 +90,17 @@ RSpec.describe "Orchestration::Pipelines" do
       expect(response).to have_http_status(:ok)
       expect(response.body).to include("Completed")
     end
+
+    it "shows the scope of the latest run", :aggregate_failures do
+      pipeline = create(:orchestration_pipeline)
+      step = create(:orchestration_step, pipeline:, name: "Scoped Step")
+      create(:orchestration_pipeline_run, pipeline:, status: "completed", target_step: step)
+
+      get orchestration_pipeline_path(pipeline)
+
+      expect(response.body).to include("Scope")
+      expect(response.body).to include("Scoped Step")
+    end
   end
 
   describe "GET /orchestration/pipelines/:id/edit" do
@@ -513,7 +524,8 @@ RSpec.describe "Orchestration::Pipelines" do
         page = Nokogiri::HTML(response.body)
         expect(page.css("input[type='date'][name='initial_input[date_from]']")).to be_present
         expect(page.css("input[type='date'][name='initial_input[date_to]']")).to be_present
-        expect(page.css("input[type='checkbox'][name='initial_input[providers][]']").pluck("value")).to match_array(%w[gmail yahoo])
+        run_now_dialog = page.css("dialog").first # the first step's "Run this step" dialog repeats the same fields
+        expect(run_now_dialog.css("input[type='checkbox'][name='initial_input[providers][]']").pluck("value")).to match_array(%w[gmail yahoo])
       end
 
       it "shows no hints on another pipeline's run dialog" do
@@ -605,6 +617,65 @@ RSpec.describe "Orchestration::Pipelines" do
           post run_orchestration_pipeline_path(pipeline), params: { initial_input: { providers: [ "gmail" ] } }
         }.to change(Orchestration::PipelineRun, :count).by(1)
       end
+    end
+  end
+
+  # GH #179: POST run with a step_id runs one step.
+  describe "POST /orchestration/pipelines/:id/run with step_id" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+    let!(:first_step) { create(:orchestration_step, pipeline:, position: 1, name: "Fetch") }
+    let!(:second_step) { create(:orchestration_step, pipeline:, position: 2, name: "Classify") }
+    let!(:first_action) { create(:orchestration_step_action, step: first_step, position: 1, output_key: "fetched") }
+
+    before { allow(PipelineRunJob).to receive(:perform_later) }
+
+    it "creates a single-step run of the first step" do
+      expect { post run_orchestration_pipeline_path(pipeline), params: { step_id: first_step.id } }
+        .to change(Orchestration::PipelineRun.single_step, :count).by(1)
+
+      expect(Orchestration::PipelineRun.last).to have_attributes(target_step: first_step, triggered_by: "manual")
+      expect(flash[:notice]).to eq("Pipeline run triggered.")
+    end
+
+    it "enqueues the run" do
+      post run_orchestration_pipeline_path(pipeline), params: { step_id: first_step.id }
+
+      expect(PipelineRunJob).to have_received(:perform_later).with(Orchestration::PipelineRun.last.id) # rubocop:disable RSpecRails/ReceivePerformLater
+    end
+
+    it "runs a later step once the previous one completed" do
+      done = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+      create(:orchestration_action_run, pipeline_run: done, step_action: first_action, status: "completed", output: { "n" => 1 })
+
+      post run_orchestration_pipeline_path(pipeline), params: { step_id: second_step.id }
+
+      expect(Orchestration::PipelineRun.recent_first.first).to have_attributes(target_step: second_step, source_run: done)
+    end
+
+    it "redirects with the refusal when the previous step has not completed", :aggregate_failures do
+      expect { post run_orchestration_pipeline_path(pipeline), params: { step_id: second_step.id } }
+        .not_to change(Orchestration::PipelineRun, :count)
+
+      expect(response).to redirect_to(orchestration_pipeline_path(pipeline))
+      expect(flash[:alert]).to eq("Run step Fetch first.")
+    end
+
+    it "is not found for a step of another pipeline" do
+      foreign = create(:orchestration_step)
+
+      expect { post run_orchestration_pipeline_path(pipeline), params: { step_id: foreign.id } }
+        .not_to change(Orchestration::PipelineRun, :count)
+
+      expect(response).to have_http_status(:not_found)
+    end
+
+    it "passes the dialog's initial input on for the first step" do
+      pipeline.update!(initial_input_schema: { "type" => "object", "required" => [ "date" ],
+                                               "properties" => { "date" => { "type" => "string" } } })
+
+      post run_orchestration_pipeline_path(pipeline), params: { step_id: first_step.id, initial_input: { "date" => "2026-04-03" } }
+
+      expect(Orchestration::PipelineRun.last.initial_input).to eq({ "date" => "2026-04-03" })
     end
   end
 end

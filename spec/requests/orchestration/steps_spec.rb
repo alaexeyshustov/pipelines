@@ -26,4 +26,26 @@ RSpec.describe "Orchestration::Steps" do
       end
     end
   end
+
+  # GH #179
+  describe "DELETE /orchestration/pipelines/:pipeline_id/steps/:id" do
+    let(:step) { create(:orchestration_step, pipeline:, position: 1) }
+
+    it "removes a step nobody targets" do
+      delete orchestration_pipeline_step_path(pipeline, step)
+
+      expect(Orchestration::Step.exists?(step.id)).to be(false)
+      expect(flash[:notice]).to eq("Step removed.")
+    end
+
+    it "keeps a step that single-step runs target and shows why", :aggregate_failures do
+      create(:orchestration_pipeline_run, pipeline:, target_step: step)
+
+      delete orchestration_pipeline_step_path(pipeline, step)
+
+      expect(response).to redirect_to(orchestration_pipeline_path(pipeline))
+      expect(flash[:alert]).to be_present
+      expect(Orchestration::Step.exists?(step.id)).to be(true)
+    end
+  end
 end

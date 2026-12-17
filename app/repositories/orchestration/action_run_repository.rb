@@ -35,6 +35,19 @@ module Orchestration
       action_run.update!(status: "failed", error:, error_details: details, finished_at: Time.current)
     end
 
+    # The outputs of the run's completed action runs by the output key of their step action, in one query.
+    def self.completed_outputs(pipeline_run) = completed_outputs_by_run([ pipeline_run ]).first
+
+    # completed_outputs of each of +pipeline_runs+, in their order, for all of them in one query.
+    def self.completed_outputs_by_run(pipeline_runs)
+      rows = ActionRun.where(pipeline_run_id: pipeline_runs.map(&:id), status: "completed").order(:id).joins(:step_action)
+                      .pluck(:pipeline_run_id, "orchestration_step_actions.output_key", "orchestration_action_runs.output")
+      by_run = rows.group_by(&:first)
+      pipeline_runs.map do |run|
+        by_run.fetch(run.id) { Array.new }.to_h { |_, output_key, output| [ output_key, output || {} ] }
+      end
+    end
+
     # Records the agent's chat and configuration before it runs, without validations or callbacks.
     def self.record_agent(action_run, chat_id:, agent_snapshot:) = action_run.update_columns(chat_id:, agent_snapshot:)
   end

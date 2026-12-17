@@ -23,8 +23,11 @@ module Orchestration
     end
 
     def destroy
-      @step.destroy
-      redirect_to orchestration_pipeline_path(@pipeline), notice: "Step removed."
+      if @step.destroy
+        redirect_to orchestration_pipeline_path(@pipeline), notice: "Step removed."
+      else
+        redirect_to orchestration_pipeline_path(@pipeline), alert: @step.errors.full_messages.to_sentence
+      end
     end
 
     def move_up

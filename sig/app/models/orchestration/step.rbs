@@ -29,6 +29,7 @@ module Orchestration
     def pipeline: () -> Pipeline
     def pipeline=: (Pipeline) -> Pipeline
     def step_actions: () -> StepAction::ActiveRecord_Associations_CollectionProxy
+    def targeted_runs: () -> PipelineRun::ActiveRecord_Associations_CollectionProxy
     def actions: () -> Action::relation
   end
 end

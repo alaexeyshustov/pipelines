@@ -40,4 +40,43 @@ RSpec.describe Orchestration::StepsListComponent, type: :component do
       expect(badges).to include("1 error")
     end
   end
+
+  # GH #179
+  describe "Run this step buttons" do
+    let(:buttons) { rendered.css("button").select { |b| b.text.include?("Run this step") } }
+
+    it "enables only the steps that can start", :aggregate_failures do
+      expect(buttons.size).to eq(2)
+      expect(buttons.first["disabled"]).to be_nil
+      expect(buttons.last["disabled"]).to be_present
+    end
+
+    it "enables the next step once the previous one completed" do
+      run = create(:orchestration_pipeline_run, pipeline:, status: "completed")
+      create(:orchestration_action_run, pipeline_run: run, step_action: list_step.step_actions.first, status: "completed", output: {})
+
+      expect(buttons.pluck("disabled")).to all(be_nil)
+    end
+
+    it "disables every button while a run is in progress" do
+      create(:orchestration_pipeline_run, pipeline:, status: "running", started_at: 1.minute.ago, heartbeat_at: 1.minute.ago)
+
+      expect(buttons.pluck("disabled")).to all(be_present)
+    end
+
+    it "asks for the initial input on the first enabled step, not the first by position" do
+      list_step.update!(enabled: false)
+      pipeline.update!(initial_input_schema: { "type" => "object", "properties" => { "q" => { "type" => "string" } } })
+
+      expect(rendered.css("dialog").map { |d| d.text }.join).to include(%(Run step "#{embed_step.name}"))
+    end
+
+    it "asks for the startable steps once, not per step" do
+      allow(pipeline).to receive(:startable_step_ids).and_call_original
+
+      render_inline(described_class.new(pipeline:, steps: pipeline.steps_with_actions.to_a, actions: []))
+
+      expect(pipeline).to have_received(:startable_step_ids).once
+    end
+  end
 end

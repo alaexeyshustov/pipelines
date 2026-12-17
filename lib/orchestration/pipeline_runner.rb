@@ -41,11 +41,18 @@ module Orchestration
 
     def build_initial_outputs
       initial_input = @pipeline_run.initial_input
-      initial_input.nil? ? Hash.new : { "_initial" => initial_input }
+      initial = initial_input.nil? ? Hash.new : { "_initial" => initial_input }
+      UpstreamOutputs.for(@pipeline_run.source_run).merge(initial)
+    end
+
+    # The target step alone for a single-step run, else every enabled step.
+    def steps_to_run
+      target = @pipeline_run.target_step
+      target ? [ PipelineRepository.step_with_actions(target) ] : PipelineRepository.enabled_steps(@pipeline_run.pipeline)
     end
 
     def process_steps(previous_outputs)
-      steps = PipelineRepository.enabled_steps(@pipeline_run.pipeline)
+      steps = steps_to_run
       finished = steps.all? { |step| process_step(step, previous_outputs) }
       ensure_owned!(PipelineRunRepository.mark_completed(@pipeline_run, @claim_token)) if finished
     end

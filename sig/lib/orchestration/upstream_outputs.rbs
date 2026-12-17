@@ -1,0 +1,5 @@
+module Orchestration
+  module UpstreamOutputs
+    def self.for: (PipelineRun? source_run) -> Hash[String, json_object]
+  end
+end

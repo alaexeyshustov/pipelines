@@ -7,13 +7,27 @@ module Orchestration
     @pipeline: Pipeline
     @initial_input_params: ActionController::Parameters?
     @extracted_input: json_object?
+    @target_step: Step?
+    @source_run: PipelineRun?
 
-    def initialize: (pipeline: Pipeline, ?initial_input_params: ActionController::Parameters?) -> void
+    def initialize: (pipeline: Pipeline, ?initial_input_params: ActionController::Parameters?, ?target_step: Step?) -> void
     def save: () -> bool
 
     private
 
+    attr_reader target_step: Step?
+
     def no_active_run: () -> void
+    def target_step_enabled: () -> void
+    def target_step_startable: () -> void
+    def target_step_inputs_available: () -> void
+    def resolve_mapping: (StepAction step_action, Hash[String, json_object]) -> void
+    def initial_outputs: () -> Hash[String, json_object]
+    def source_run: () -> PipelineRun?
+    def first_enabled_step?: () -> bool
+    def continues_source_run?: () -> bool
+    def previous_step: () -> Step?
+    def run_initial_input: () -> json_object?
     def initial_input_valid: () -> void
     def extract_initial_input: () -> json_object?
     def hardcoded_values: (json_object schema) -> json_object

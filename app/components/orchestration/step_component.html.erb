@@ -34,6 +34,25 @@
     </div>
 
     <div class="flex items-center gap-2 flex-shrink-0">
+      <% if run_button? %>
+        <% if run_dialog? %>
+          <%= render UI::ActionComponent.new(type: :dialog,
+                                             label: "Run this step",
+                                             dialog_title: "Run step \"#{@step.name}\"",
+                                             url: run_orchestration_pipeline_path(@pipeline),
+                                             method: :post,
+                                             confirm_label: "Run",
+                                             variant: :secondary,
+                                             size: :md,
+                                             body_component: Orchestration::StepRunInputComponent,
+                                             body_options: run_dialog_options) %>
+        <% else %>
+          <%= button_to "Run this step", run_orchestration_pipeline_path(@pipeline),
+                method: :post, params: { step_id: @step.id }, form: { data: { turbo_frame: "_top" } },
+                disabled: !@startable, title: (run_button_hint unless @startable),
+                class: run_button_classes %>
+        <% end %>
+      <% end %>
       <% if move_up? %>
         <%= button_to "↑", move_up_orchestration_pipeline_step_path(@pipeline, @step),
               method: :patch,
