@@ -166,6 +166,70 @@ RSpec.describe Evaluation::Sampler do
       end
     end
 
+    # Emails::ClassifyTool asks a separate classifier chat from inside execute. The evaluation runner counts every
+    # usage event raised during the task (task_tokens, duration), so the stored cost must cover that call too.
+    context "when a tool makes its own LLM request on a separate chat" do
+      let(:json) { { "Content-Type" => "application/json" } }
+      let(:orchestration_agent) do
+        create(:orchestration_agent, name: "Emails::ClassifyAgent", model: "mistral-large-latest",
+                                     tools: [ "Emails::ClassifyTool" ])
+      end
+      let(:classify_tool_call_response) do
+        mistral_tool_call_response.deep_merge(
+          choices: [ { message: { tool_calls: [ { id: "call_abc", type: "function",
+                                                  function: { name: "classify_emails",
+                                                              arguments: { emails: [ { id: "1", subject: "Job offer" } ] }.to_json } } ] } } ]
+        )
+      end
+      let(:nested_response) do
+        { id: "chatcmpl-nested", object: "chat.completion", model: "mistral-large-latest",
+          choices: [ { index: 0, message: { role: "assistant", content: final_output }, finish_reason: "stop" } ],
+          usage: { prompt_tokens: 70, completion_tokens: 9, total_tokens: 79 } }
+      end
+
+      def call_cost(input, output)
+        price = RubyLLM.models.find("mistral-large-latest").pricing.text_tokens.standard
+        rates = [ price.input_per_million, price.output_per_million ].map { |rate| BigDecimal(rate.to_s) }
+        ((input * rates.first) + (output * rates.last)) / 1_000_000
+      end
+
+      before do
+        stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_return(
+          { status: 200, body: classify_tool_call_response.to_json, headers: json },
+          { status: 200, body: nested_response.to_json, headers: json },
+          { status: 200, body: mistral_final_response.to_json, headers: json }
+        )
+      end
+
+      it "stores a cost covering the outer agent's calls and the nested call, matching the stored tokens" do
+        expect(sample).to have_attributes(input_tokens: 100 + 70 + 150, output_tokens: 20 + 9 + 30)
+        expect(sample.cost).to eq(call_cost(100, 20) + call_cost(70, 9) + call_cost(150, 30))
+      end
+
+      # EmailsClassifier fixes its model when the class loads, so a Setting change in the example would come too late.
+      def use_ollama_classifier
+        stub_const("OllamaClassifier", Class.new(Orchestration::Agents::EmailsClassifier))
+        LlmModels.ref("ollama/qwen3").declare_on(OllamaClassifier)
+        stub_const("Orchestration::ToolResolver::REGISTRY",
+                   Orchestration::ToolResolver::REGISTRY.merge(
+                     "Emails::ClassifyTool" => Emails::ClassifyTool.with_classifier(OllamaClassifier)
+                   ).freeze)
+        stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_return(
+          { status: 200, body: classify_tool_call_response.to_json, headers: json },
+          { status: 200, body: mistral_final_response.to_json, headers: json }
+        )
+      end
+
+      it "stores nil cost when the nested call runs on an unpriced model, since part of the cost is unknown" do
+        use_ollama_classifier
+        ollama = stub_request(:post, "#{RubyLLM.config.ollama_api_base}/chat/completions")
+                 .to_return(status: 200, headers: json, body: nested_response.merge(model: "qwen3").to_json)
+
+        expect(sample.cost).to be_nil
+        expect(ollama).to have_been_requested
+      end
+    end
+
     it "logs blocked write tool calls" do
       allow(Rails.logger).to receive(:info)
       sample

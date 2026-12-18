@@ -503,7 +503,7 @@ Models live in `app/models/evaluation/` (see [evals.md](evals.md)). Scores are n
 | `metadata` | text (JSON) | |
 
 ### evaluation_samples
-`experiment_id`, `dataset_sample_id`, `prompt_id` (FKs), `tool_calls` (JSON: `tool_name`, `arguments`, `result` per call), `output` (text), and the agent's measurements, all nullable (nil on samples stored earlier): `duration_ms` (integer, the whole trial: preparation, building the agent, `agent.ask` and teardown; no judge), `input_tokens` / `output_tokens` (integer, non-cached only), `cost` (decimal(16,10), nil when a succeeded call had no registry price or there were no succeeded calls; failed attempts are not counted). Agent only, the judge is not included.
+`experiment_id`, `dataset_sample_id`, `prompt_id` (FKs), `tool_calls` (JSON: `tool_name`, `arguments`, `result` per call), `output` (text), and the agent's measurements, all nullable (nil on samples stored earlier): `duration_ms` (integer, the whole trial: preparation, building the agent, `agent.ask` and teardown; no judge), `input_tokens` / `output_tokens` (integer, non-cached only), `cost` (decimal(16,10), nil when a succeeded call had no registry price or there were no succeeded calls; failed attempts are not counted). Agent only: includes LLM calls made by the agent's tools; the judge is not included.
 
 ### evaluation_metrics
 | Column | Type | Notes |

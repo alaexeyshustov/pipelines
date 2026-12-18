@@ -17,7 +17,7 @@ module RubyLLM
       def duration: () -> Float
       def task_tokens: () -> Tokens
       def task_cost: () -> Cost
-      def result: () -> RubyLLM::Agent
+      def ruby_llm_usage_entries: () -> Array[Accounting::Usage::Entry]
     end
 
     class Report

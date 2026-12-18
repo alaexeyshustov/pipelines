@@ -70,13 +70,14 @@ module Evaluation
     def measurements_from(trial)
       tokens = trial.task_tokens
       { duration_ms: (trial.duration * 1000).round, input_tokens: tokens.input, output_tokens: tokens.output,
-        cost: succeeded_cost(trial.result) }
+        cost: succeeded_cost(trial) }
     end
 
-    # Sums the succeeded provider attempts of the agent's chat. Failed attempts (a retried dropped connection)
-    # are skipped, as ExperimentUsageQuery does; nil when there are none or one has no registry price.
-    def succeeded_cost(agent)
-      entries = agent.chat.ruby_llm_usage_entries.select(&:succeeded?)
+    # Sums the succeeded provider attempts of the trial, which include LLM calls made by the agent's tools on
+    # their own chats (the evaluator is disabled, so none are the judge's). Failed attempts (a retried dropped
+    # connection) are skipped, as ExperimentUsageQuery does; nil when there are none or one has no registry price.
+    def succeeded_cost(trial)
+      entries = trial.ruby_llm_usage_entries.select(&:succeeded?)
       totals = entries.map { |entry| entry.cost.total }
       return if totals.empty? || totals.any?(&:nil?)
 
