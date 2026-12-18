@@ -1,0 +1,7 @@
+module Orchestration
+  module Cli
+    module KeyValueArgs
+      def self.parse: (Array[String] args) -> ([Hash[String, String], nil] | [nil, String])
+    end
+  end
+end

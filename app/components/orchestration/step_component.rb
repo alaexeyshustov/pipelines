@@ -72,7 +72,7 @@ module Orchestration
 
     # The first enabled step with an initial input schema asks for the input first, as "Run now" does.
     def run_dialog?
-      @startable && @first_enabled && @pipeline.initial_input_schema.present?
+      @startable && @first_enabled && @pipeline.asks_initial_input?
     end
 
     def run_button_hint

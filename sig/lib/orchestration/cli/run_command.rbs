@@ -1,0 +1,45 @@
+module Orchestration
+  module Cli
+    class RunCommand
+      EXIT_FAILED: Integer
+      EXIT_USAGE: Integer
+      EXIT_NOT_FOUND: Integer
+      EXIT_REFUSED: Integer
+      EXIT_ABORTED: Integer
+
+      class Stop < Data
+        attr_reader code: Integer
+        attr_reader message: String
+
+        def self.new: (Integer code, String message) -> instance
+                    | (code: Integer, message: String) -> instance
+      end
+
+      @prompter: InputPrompter
+      @output: _Output
+      @error: _Output
+      @interactive: bool
+
+      def initialize: (input: _Input, output: _Output, error: _Output, interactive: bool) -> void
+      def call: (pipeline: String?, step: String?, inputs: Array[String], inline: bool) -> Integer
+
+      private
+
+      def start: (String? pipeline_ref, String? step_ref, Array[String] inputs, bool inline) -> (Integer | Stop)
+      def find_pipeline: (String ref) -> (Pipeline | Stop)
+      def find_step: (Pipeline pipeline, String? ref) -> (Step | Stop | nil)
+      def prepare_input: (Pipeline pipeline, Step? step, Array[String] inputs) -> (Hash[String, String] | Stop)
+      def refusal_before_input: (Pipeline pipeline, Step? step, Hash[String, String] pairs) -> Stop?
+      def disabled_or_busy: (Pipeline pipeline, Step? step) -> Stop?
+      def unexpected_input: (Pipeline pipeline, Step? step, Hash[String, String] pairs) -> Stop?
+      def not_startable: (Pipeline pipeline, Step? step) -> Stop?
+      def complete: (InitialInputCoercer coercer, Hash[String, String] pairs) -> (Hash[String, String] | Stop)
+      def ask: (InitialInputCoercer coercer, Array[String] missing, Hash[String, String] pairs) -> (Hash[String, String] | Stop)
+      def missing_message: (InitialInputCoercer coercer, Array[String] missing) -> String
+      def launch: (Pipeline pipeline, Step? step, Hash[String, String] raw, bool inline) -> (Integer | Stop)
+      def finish_enqueued: (PipelineRun? run) -> Integer
+      def run_inline: (PipelineRun? run) -> (Integer | Stop)
+      def report: (PipelineRun run) -> Integer
+    end
+  end
+end

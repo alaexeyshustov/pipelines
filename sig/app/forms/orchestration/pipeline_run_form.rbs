@@ -1,16 +1,21 @@
 module Orchestration
   class PipelineRunForm < BaseForm
+    # What the run dialog posts or the CLI parses: field name => raw value (a String, or an Array of Strings).
+    type raw_input = Hash[String, String | Array[String]]
+
     include SteepHacks
 
     attr_reader pipeline_run: PipelineRun?
 
     @pipeline: Pipeline
-    @initial_input_params: ActionController::Parameters?
+    @initial_input: raw_input?
+    @coercion: InitialInputCoercer::Result?
+    @coercer: InitialInputCoercer?
     @extracted_input: json_object?
     @target_step: Step?
     @source_run: PipelineRun?
 
-    def initialize: (pipeline: Pipeline, ?initial_input_params: ActionController::Parameters?, ?target_step: Step?) -> void
+    def initialize: (pipeline: Pipeline, ?initial_input: raw_input?, ?target_step: Step?) -> void
     def save: () -> bool
 
     private
@@ -24,13 +29,13 @@ module Orchestration
     def resolve_mapping: (StepAction step_action, Hash[String, json_object]) -> void
     def initial_outputs: () -> Hash[String, json_object]
     def source_run: () -> PipelineRun?
-    def first_enabled_step?: () -> bool
     def continues_source_run?: () -> bool
     def previous_step: () -> Step?
     def run_initial_input: () -> json_object?
     def initial_input_valid: () -> void
+    def validate_against_schema: () -> void
     def extract_initial_input: () -> json_object?
-    def hardcoded_values: (json_object schema) -> json_object
-    def hardcoded_value_for: (json_object prop) -> json_object_value
+    def coercion: () -> InitialInputCoercer::Result
+    def coercer: () -> InitialInputCoercer
   end
 end

@@ -89,8 +89,8 @@ RSpec.describe Orchestration::PipelineRunForm do
           "properties" => { "date" => { "type" => "string" } } }
       end
       let(:pipeline) { create(:orchestration_pipeline, initial_input_schema: schema) }
-      let(:raw_params) { ActionController::Parameters.new("date" => "2026-05-20") }
-      let(:form) { described_class.new(pipeline: pipeline, initial_input_params: raw_params) }
+      let(:raw_params) { { "date" => "2026-05-20" } }
+      let(:form) { described_class.new(pipeline: pipeline, initial_input: raw_params) }
 
       before { allow(PipelineRunJob).to receive(:perform_later) }
 
@@ -106,8 +106,8 @@ RSpec.describe Orchestration::PipelineRunForm do
           "properties" => { "date" => { "type" => "string" } } }
       end
       let(:pipeline) { create(:orchestration_pipeline, initial_input_schema: schema) }
-      let(:raw_params) { ActionController::Parameters.new({}) }
-      let(:form) { described_class.new(pipeline: pipeline, initial_input_params: raw_params) }
+      let(:raw_params) { {} }
+      let(:form) { described_class.new(pipeline: pipeline, initial_input: raw_params) }
 
       it "returns false" do
         expect(form.save).to be false
@@ -169,8 +169,8 @@ RSpec.describe Orchestration::PipelineRunForm do
           } }
       end
       let(:pipeline) { create(:orchestration_pipeline, initial_input_schema: schema) }
-      let(:raw_params) { ActionController::Parameters.new("date" => "2026-05-20") }
-      let(:form) { described_class.new(pipeline: pipeline, initial_input_params: raw_params) }
+      let(:raw_params) { { "date" => "2026-05-20" } }
+      let(:form) { described_class.new(pipeline: pipeline, initial_input: raw_params) }
 
       before { allow(PipelineRunJob).to receive(:perform_later) }
 
@@ -186,8 +186,8 @@ RSpec.describe Orchestration::PipelineRunForm do
 
     context "without initial_input_schema" do
       let(:form) do
-        raw = ActionController::Parameters.new("anything" => "value")
-        described_class.new(pipeline: pipeline, initial_input_params: raw)
+        raw = { "anything" => "value" }
+        described_class.new(pipeline: pipeline, initial_input: raw)
       end
 
       before { allow(PipelineRunJob).to receive(:perform_later) }
@@ -319,18 +319,88 @@ RSpec.describe Orchestration::PipelineRunForm do
 
       it "stores the input of the dialog" do
         form = described_class.new(pipeline:, target_step: first_step,
-                                   initial_input_params: ActionController::Parameters.new("date" => "2026-04-03"))
+                                   initial_input: { "date" => "2026-04-03" })
 
         expect(form.save).to be(true)
         expect(form.pipeline_run.initial_input).to eq({ "date" => "2026-04-03" })
       end
 
       it "refuses an input that misses a required field" do
-        form = described_class.new(pipeline:, target_step: first_step, initial_input_params: ActionController::Parameters.new({}))
+        form = described_class.new(pipeline:, target_step: first_step, initial_input: {})
 
         expect(form.save).to be(false)
         expect(form.errors.full_messages.first).to include("missing required key")
       end
+    end
+  end
+
+  describe "coercion of the initial input" do
+    let(:schema) do
+      { "type" => "object", "required" => [ "limit" ],
+        "properties" => {
+          "limit"  => { "type" => "integer" },
+          "dry"    => { "type" => "boolean" },
+          "tags"   => { "type" => "array", "items" => { "type" => "string" } },
+          "source" => { "type" => "string", "format" => "hardcoded", "const" => "cli" }
+        } }
+    end
+    let(:pipeline) { create(:orchestration_pipeline, initial_input_schema: schema) }
+
+    def form_for(input) = described_class.new(pipeline:, initial_input: input)
+
+    it "converts the strings of a plain Hash to the schema types and adds the hardcoded values" do
+      form = form_for("limit" => "5", "dry" => "1", "tags" => "a,b")
+
+      expect(form.save).to be(true)
+      expect(form.pipeline_run.initial_input).to eq("limit" => 5, "dry" => true, "tags" => %w[a b], "source" => "cli")
+    end
+
+    it "stores an absent boolean as false" do
+      form = form_for("limit" => "5")
+
+      form.save
+
+      expect(form.pipeline_run.initial_input).to include("dry" => false)
+    end
+
+    it "puts a coercion error on base and creates no run" do
+      form = form_for("limit" => "many")
+
+      expect { expect(form.save).to be(false) }.not_to change(Orchestration::PipelineRun, :count)
+      expect(form.errors[:base]).to include(a_string_including("limit"))
+    end
+
+    it "refuses an unknown key" do
+      form = form_for("limit" => "5", "bogus" => "x")
+
+      expect(form.save).to be(false)
+      expect(form.errors[:base]).to include(a_string_including("bogus"))
+    end
+
+    it "still reports a missing required key from the schema validator" do
+      form = form_for({})
+
+      form.save
+
+      expect(form.errors.full_messages.first).to include("missing required key")
+    end
+
+    it "accepts a nil input when nothing is required" do
+      pipeline.update!(initial_input_schema: schema.merge("required" => []))
+      form = form_for(nil)
+
+      expect(form.save).to be(true)
+    end
+  end
+
+  describe "a pipeline without an initial input schema" do
+    it "gives the first step no source run and no input" do
+      first = create(:orchestration_step, pipeline:, position: 1)
+      create(:orchestration_pipeline_run, pipeline:, status: "completed")
+      form = described_class.new(pipeline:, target_step: first)
+
+      expect(form.save).to be(true)
+      expect(form.pipeline_run).to have_attributes(source_run: nil, initial_input: nil)
     end
   end
 end
