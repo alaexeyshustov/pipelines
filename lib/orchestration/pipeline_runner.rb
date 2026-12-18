@@ -25,11 +25,34 @@ module Orchestration
       @claim_token = PipelineRunRepository.claim(@pipeline_run)
       return skip_unclaimed unless @claim_token
 
-      PipelineRunRepository.reload(@pipeline_run)
-      process_steps(build_initial_outputs)
+      run_claimed
     end
 
     private
+
+    # An error that escapes the claimed run would leave it looking alive until the sweep; fail it now and re-raise.
+    def run_claimed
+      PipelineRunRepository.reload(@pipeline_run)
+      process_steps(build_initial_outputs)
+    rescue Superseded
+      raise
+    rescue StandardError => e
+      fail_owned_run(e)
+      raise
+    end
+
+    # Fails the run and its active action runs together, but only while this worker still owns the run. A failure of
+    # this write is logged: the original error matters more, and the sweep catches the run later.
+    def fail_owned_run(error)
+      message = error.message.presence ? "#{error.class}: #{error.message}" : error.class.name.to_s
+      ApplicationRepository.transaction do
+        if PipelineRunRepository.mark_failed(@pipeline_run, @claim_token, message)
+          ActionRunRepository.fail_active([ @pipeline_run.id ], message)
+        end
+      end
+    rescue ApplicationRepository::Error => e
+      Rails.logger.warn("PipelineRun #{@pipeline_run.id}: could not record failure (#{e.class}: #{e.message})")
+    end
 
     # A finished run is a no-op; a live one is busy; a stale one that another run of the pipeline blocks is dropped.
     def skip_unclaimed

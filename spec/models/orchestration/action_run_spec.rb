@@ -16,6 +16,21 @@ RSpec.describe Orchestration::ActionRun do
     it 'contains expected STATUSES' do
       expect(Orchestration::ActionRun::STATUSES).to eq(%w[pending running completed failed])
     end
+
+    it 'contains expected ACTIVE_STATUSES' do
+      expect(Orchestration::ActionRun::ACTIVE_STATUSES).to eq(%w[pending running])
+    end
+  end
+
+  describe '.active' do
+    it 'returns pending and running action runs and excludes completed and failed ones' do
+      pending, running, completed, failed = %w[pending running completed failed].map do |status|
+        create(:orchestration_action_run, status:)
+      end
+
+      expect(described_class.active).to contain_exactly(pending, running)
+      expect(described_class.active).not_to include(completed, failed)
+    end
   end
 
   describe 'associations' do

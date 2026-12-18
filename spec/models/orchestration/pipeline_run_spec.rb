@@ -632,4 +632,174 @@ RSpec.describe Orchestration::PipelineRun do
       end
     end
   end
+
+  describe 'abandoned runs (GH #184)' do
+    let(:now) { Time.zone.local(2026, 4, 1, 12) }
+
+    before { travel_to now }
+
+    it 'abandons a run only after more than twice the staleness window, with margin for clock and scheduler lag' do
+      window = (described_class::STALE_AFTER + 1.minute) * 2 * 1.15
+
+      expect(described_class::ABANDONED_AFTER).to be > window
+    end
+
+    it 'has an error message that names the idle window' do
+      expect(described_class::ABANDONED_ERROR).to include(described_class::ABANDONED_AFTER.inspect)
+    end
+
+    describe '.abandoned' do
+      let(:idle) { described_class::ABANDONED_AFTER + 1.minute }
+
+      it 'includes an active run whose heartbeat is older than ABANDONED_AFTER' do
+        run = create(:orchestration_pipeline_run, status: 'running', started_at: 3.hours.ago, heartbeat_at: idle.ago)
+
+        expect(described_class.abandoned).to include(run)
+      end
+
+      it 'falls back to started_at when there is no heartbeat' do
+        run = create(:orchestration_pipeline_run, status: 'running', started_at: idle.ago, heartbeat_at: nil)
+
+        expect(described_class.abandoned).to include(run)
+      end
+
+      it 'falls back to created_at, so a pending run that never started is included' do
+        run = create(:orchestration_pipeline_run, status: 'pending', created_at: idle.ago)
+
+        expect(described_class.abandoned).to include(run)
+      end
+
+      it 'excludes runs idle for only 5 or 30 minutes (stale runs still resume on their own)' do
+        five = create(:orchestration_pipeline_run, status: 'running', heartbeat_at: 5.minutes.ago)
+        thirty = create(:orchestration_pipeline_run, status: 'running', heartbeat_at: 30.minutes.ago)
+
+        expect(described_class.abandoned).not_to include(five, thirty)
+      end
+
+      it 'excludes completed and failed runs' do
+        completed = create(:orchestration_pipeline_run, status: 'completed', created_at: 1.day.ago)
+        failed = create(:orchestration_pipeline_run, status: 'failed', created_at: 1.day.ago)
+
+        expect(described_class.abandoned).not_to include(completed, failed)
+      end
+
+      it 'excludes a run idle for exactly ABANDONED_AFTER and includes it one second later' do
+        run = create(:orchestration_pipeline_run, status: 'running', heartbeat_at: described_class::ABANDONED_AFTER.ago)
+
+        expect(described_class.abandoned).not_to include(run)
+
+        travel 1.second
+
+        expect(described_class.abandoned).to include(run)
+      end
+
+      it 'takes a custom threshold' do
+        run = create(:orchestration_pipeline_run, status: 'running', heartbeat_at: 20.minutes.ago)
+
+        expect(described_class.abandoned(15.minutes)).to include(run)
+        expect(described_class.abandoned(25.minutes)).not_to include(run)
+      end
+    end
+
+    describe '.fail_abandoned' do
+      let(:idle) { described_class::ABANDONED_AFTER + 1.minute }
+      let!(:run) do
+        create(:orchestration_pipeline_run, status: 'running', claim_token: 'tok', started_at: 3.hours.ago, heartbeat_at: idle.ago)
+      end
+
+      def action_run(run, status) = create(:orchestration_action_run, pipeline_run: run, status:)
+
+      it 'fails the run, releases its claim, records the error and finishes it at its last sign of life' do
+        described_class.fail_abandoned(error: 'lost')
+
+        expect(run.reload).to have_attributes(status: 'failed', claim_token: nil, error: 'lost', finished_at: run.heartbeat_at)
+      end
+
+      it 'finishes a run that never sent a heartbeat at its start, and one that never started at its creation' do
+        started = create(:orchestration_pipeline_run, status: 'running', started_at: idle.ago, heartbeat_at: nil)
+        queued = create(:orchestration_pipeline_run, status: 'pending', created_at: idle.ago - 1.hour)
+
+        described_class.fail_abandoned
+
+        expect(started.reload.finished_at).to eq(started.started_at)
+        expect(queued.reload).to have_attributes(status: 'failed', finished_at: queued.created_at)
+      end
+
+      it 'defaults the error to ABANDONED_ERROR' do
+        described_class.fail_abandoned
+
+        expect(run.reload.error).to eq(described_class::ABANDONED_ERROR)
+      end
+
+      it 'returns the number of runs it failed' do
+        create(:orchestration_pipeline_run, status: 'pending', created_at: idle.ago)
+        create(:orchestration_pipeline_run, status: 'running', heartbeat_at: 1.minute.ago)
+
+        expect(described_class.fail_abandoned).to eq(2)
+      end
+
+      it 'returns 0 and changes nothing when no run is abandoned' do
+        fresh = create(:orchestration_pipeline_run, status: 'running', heartbeat_at: 1.minute.ago)
+
+        expect(described_class.fail_abandoned(older_than: 1.week)).to eq(0)
+        expect(fresh.reload.status).to eq('running')
+      end
+
+      it 'fails the active action runs of the swept runs at the sweep time and keeps their other action runs' do
+        pending = action_run(run, 'pending')
+        running = action_run(run, 'running')
+        completed = action_run(run, 'completed')
+        failed = create(:orchestration_action_run, pipeline_run: run, status: 'failed', error: 'earlier', finished_at: 1.day.ago)
+
+        described_class.fail_abandoned(error: 'lost')
+
+        expect(Orchestration::ActionRun.where(id: [ pending.id, running.id ])).to all(have_attributes(status: 'failed', error: 'lost', finished_at: now))
+        expect(completed.reload.status).to eq('completed')
+        expect(failed.reload).to have_attributes(status: 'failed', error: 'earlier')
+      end
+
+      it 'leaves other runs and their action runs alone' do
+        fresh = create(:orchestration_pipeline_run, status: 'running', heartbeat_at: 1.minute.ago)
+        done = create(:orchestration_pipeline_run, status: 'completed', created_at: 1.day.ago)
+        fresh_action = action_run(fresh, 'running')
+        done_action = action_run(done, 'running')
+
+        described_class.fail_abandoned
+
+        expect(described_class.where(id: [ fresh.id, done.id ]).order(:id).pluck(:status)).to eq(%w[running completed])
+        expect(Orchestration::ActionRun.where(id: [ fresh_action.id, done_action.id ]).pluck(:status)).to eq(%w[running running])
+      end
+
+      it 'leaves the swept run resumable' do
+        described_class.fail_abandoned
+
+        expect(run.reload).to be_resumable
+      end
+
+      it 'is seen by a read repeated inside the query cache' do
+        ActiveRecord::Base.cache do
+          expect(described_class.where(id: run.id).pick(:status)).to eq('running')
+
+          described_class.fail_abandoned
+
+          expect(described_class.where(id: run.id).pick(:status)).to eq('failed')
+        end
+      end
+
+      it 'takes the same number of queries however many runs it sweeps' do # rubocop:disable RSpec/ExampleLength
+        count_queries = lambda do
+          queries = []
+          counter = ->(*, payload) { queries << payload[:sql] unless %w[SCHEMA TRANSACTION].include?(payload[:name]) }
+          ActiveSupport::Notifications.subscribed(counter, 'sql.active_record') { described_class.fail_abandoned }
+          queries.size
+        end
+        create(:orchestration_pipeline_run, status: 'running', heartbeat_at: idle.ago)
+        few = count_queries.call
+        create_list(:orchestration_pipeline_run, 5, status: 'running', heartbeat_at: idle.ago).each { |r| action_run(r, 'running') }
+        many = count_queries.call
+
+        expect(many).to eq(few)
+      end
+    end
+  end
 end

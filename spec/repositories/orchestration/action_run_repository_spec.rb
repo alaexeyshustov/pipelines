@@ -110,4 +110,52 @@ RSpec.describe Orchestration::ActionRunRepository do
       expect(queries.size).to eq(1)
     end
   end
+
+  describe ".fail_active" do
+    let(:other_run) { create(:orchestration_pipeline_run) }
+
+    it "fails the pending and running action runs of the given runs, with the error and the finish time" do
+      pending = create(:orchestration_action_run, pipeline_run:, status: "pending")
+      running = create(:orchestration_action_run, pipeline_run:, status: "running")
+
+      described_class.fail_active([ pipeline_run.id ], "boom", finished_at: now)
+
+      expect(Orchestration::ActionRun.where(id: [ pending.id, running.id ])).to all(have_attributes(status: "failed", error: "boom", finished_at: now))
+    end
+
+    it "leaves completed and already failed action runs alone" do
+      completed = create(:orchestration_action_run, pipeline_run:, status: "completed", output: { "a" => 1 })
+      failed = create(:orchestration_action_run, pipeline_run:, status: "failed", error: "earlier")
+
+      described_class.fail_active([ pipeline_run.id ], "boom")
+
+      expect(completed.reload).to have_attributes(status: "completed", error: nil, output: { "a" => 1 })
+      expect(failed.reload).to have_attributes(status: "failed", error: "earlier")
+    end
+
+    it "leaves the action runs of other pipeline runs alone" do
+      foreign = create(:orchestration_action_run, pipeline_run: other_run, status: "running")
+      create(:orchestration_action_run, pipeline_run:, status: "running")
+
+      described_class.fail_active([ pipeline_run.id ], "boom")
+
+      expect(foreign.reload.status).to eq("running")
+    end
+
+    it "returns the number of action runs it failed" do
+      create(:orchestration_action_run, pipeline_run:, status: "running")
+      create(:orchestration_action_run, pipeline_run: other_run, status: "pending")
+      create(:orchestration_action_run, pipeline_run:, status: "completed")
+
+      expect(described_class.fail_active([ pipeline_run.id, other_run.id ], "boom")).to eq(2)
+    end
+
+    it "finishes at the current time by default" do
+      running = create(:orchestration_action_run, pipeline_run:, status: "running")
+
+      described_class.fail_active([ pipeline_run.id ], "boom")
+
+      expect(running.reload.finished_at).to eq(now)
+    end
+  end
 end
