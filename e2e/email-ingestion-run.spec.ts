@@ -20,7 +20,9 @@ const MODELS = [
   process.env.OLLAMA_TEST_MODEL ?? 'qwen3:8b',
   process.env.OLLAMA_DECISION_MODEL ?? 'clef-flash',
   process.env.EMBEDDING_MODEL ?? 'qwen3-embedding:0.6b',
-].map((model) => (model.includes(':') ? model : `${model}:latest`));
+]
+  .map((model) => model.replace(/^ollama\//, ''))
+  .map((model) => (model.includes(':') ? model : `${model}:latest`));
 
 const { ADMIN_EMAIL: _email, ADMIN_PASSWORD: _password, ...seedEnv } = process.env;
 

@@ -2,8 +2,14 @@ module Embeddings
   module Client
     DIMENSIONS: Integer
     QUERY_INSTRUCTION: String
+    QWEN3: Regexp
 
-    def self?.documents: (Array[String] texts, ?model: String) -> Array[Array[Float]]
-    def self?.query: (String text, ?model: String) -> Array[Float]
+    class DimensionMismatch < StandardError
+    end
+
+    def self?.documents: (Array[String] texts, ?model: LlmModels::ModelRef) -> Array[Array[Float]]
+    def self?.query: (String text, ?model: LlmModels::ModelRef) -> Array[Float]
+    def self?.qwen3?: (LlmModels::ModelRef model) -> bool
+    def self?.check_dimensions: (Array[Array[Float]] vectors, LlmModels::ModelRef model) -> Array[Array[Float]]
   end
 end

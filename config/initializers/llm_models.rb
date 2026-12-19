@@ -73,8 +73,12 @@ module LlmModels
 
     def judge         = Setting.fetch("judge_llm_model")      || ENV.fetch("JUDGE_LLM_MODEL",     "gpt-6-luna")
 
-    # Embedding model served by Ollama (ADR 0014); its vectors are stored per model name, so switching it leaves
-    # existing records unembedded under the new model. Must produce Embeddings::Client::DIMENSIONS-sized vectors.
-    def embedding     = Setting.fetch("embedding_model")      || ENV.fetch("EMBEDDING_MODEL",     "qwen3-embedding:0.6b")
+    # Embedding model (ADR 0014, GH #257): "ollama/qwen3-embedding:0.6b" in development and test, "mistral-embed" in
+    # production. Must produce Embeddings::Client::DIMENSIONS-sized vectors.
+    def embedding_ref = ref(Setting.fetch("embedding_model") || ENV.fetch("EMBEDDING_MODEL", "ollama/qwen3-embedding:0.6b"))
+
+    # The name embedding vectors are stored under: the model without its provider prefix, so pinning a provider keeps
+    # existing vectors. Switching the model leaves existing records unembedded under the new one.
+    def embedding     = embedding_ref.model
   end
 end

@@ -1,7 +1,7 @@
 # ADR 0014: Embedding model for vector search and semantic dedup
 
 ## Status
-Accepted (GH #225, part of #215; unblocks #226 and #227)
+Accepted (GH #225, part of #215; unblocks #226 and #227). Amended by GH #257: production uses hosted `mistral-embed` (see [Amendment](#amendment-gh-257-mistral-embed-in-production)).
 
 ## Context
 
@@ -67,6 +67,15 @@ Close third: EmbeddingGemma-300m if RAM or CPU latency of the 0.6B proves a prob
 - A new `Ollama` base URL setting (shared with #208) and an Ollama service on dev and Hetzner, unless the runner-up is chosen.
 - Changing model later is a re-embed job, not a migration; the `model` and `dimensions` columns make mixed state detectable.
 - #226 and #227 can proceed once the model and dimension are accepted.
+
+## Amendment (GH #257): mistral-embed in production
+
+Production (the shared Hetzner VM, #213) uses the runner-up, hosted `mistral-embed`; development and test keep local Qwen3-Embedding-0.6B via Ollama.
+
+- **Why:** no Ollama service on the shared VM, and `MISTRAL_API_KEY` is already required for OCR. Email and document text is sent to Mistral in production.
+- **Configuration:** `EMBEDDING_MODEL` (or Setting `embedding_model`) is parsed with `LlmModels::ModelRef`: `ollama/qwen3-embedding:0.6b` (the default) pins Ollama, the bare `mistral-embed` resolves through the RubyLLM registry to Mistral. Vectors are stored under the model name without the `ollama/` prefix, so existing development vectors (`qwen3-embedding:0.6b`) stay valid.
+- **Per model:** only Qwen3 is asked for 1024 dimensions and gets the query instruction; `mistral-embed` returns 1024 dimensions natively and Mistral documents no `output_dimension` for it, so none is sent. Vectors of any other size raise `Embeddings::Client::DimensionMismatch` instead of failing on insert.
+- **Consequence:** production and development vectors are different spaces; the `model` column keeps them apart. The multilingual quality of `mistral-embed` (listed as unverified above) still needs a check on real data, and so does the dedup threshold for it.
 
 ## Confirmed
 
