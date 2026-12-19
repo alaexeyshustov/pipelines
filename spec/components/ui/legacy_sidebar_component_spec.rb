@@ -5,6 +5,10 @@ RSpec.describe UI::LegacySidebarComponent, type: :component do
 
   let(:component) { described_class.new(current_path: "/") }
 
+  def group_for(label)
+    rendered.css("details").find { |d| d.at_css("summary").text.strip == label }
+  end
+
   it "renders a nav element" do
     expect(rendered.css("[data-testid='sidebar']")).to be_present
   end
@@ -15,38 +19,44 @@ RSpec.describe UI::LegacySidebarComponent, type: :component do
     expect(brand["href"]).to eq("/")
   end
 
-  it "renders four accordion groups" do
+  it "renders five accordion groups" do
     summaries = rendered.css("details summary")
     labels = summaries.map { |s| s.text.strip }
-    expect(labels).to eq(%w[LLM Mails Orchestration Settings])
+    expect(labels).to eq(%w[LLM Evaluation Mails Orchestration Settings])
   end
 
   it "renders LLM group links" do
-    details = rendered.css("details").first
+    details = group_for("LLM")
     links = details.css("a").map { |a| a.text.strip }
-    expect(links).to include("Chats", "Models", "Monitoring", "Evaluation", "Prompts")
+    expect(links).to include("Chats", "Models", "Monitoring")
+  end
+
+  it "lists only Chats, Models and Monitoring in the LLM group" do
+    labels = group_for("LLM").css("a[data-testid='sidebar-item']").map { |a| a.text.strip }
+
+    expect(labels).to eq(%w[Chats Models Monitoring])
   end
 
   it "renders one nav link per tag page" do
-    details = rendered.css("details")[1]
+    details = group_for("Mails")
     links = details.css("a").map { |a| a.text.strip }
     expect(links).to include(*Tag::NAMES.map(&:humanize))
   end
 
   it "renders Mails group links" do
-    details = rendered.css("details")[1]
+    details = group_for("Mails")
     links = details.css("a").map { |a| a.text.strip }
     expect(links).to include("Interviews", "Tags", "Search", "Documents")
   end
 
   it "renders Orchestration group links" do
-    details = rendered.css("details")[2]
+    details = group_for("Orchestration")
     links = details.css("a").map { |a| a.text.strip }
     expect(links).to include("Pipelines", "Actions", "Agents", "Pipeline Runs")
   end
 
   it "renders Settings group with Email Connectors link" do
-    details = rendered.css("details")[3]
+    details = group_for("Settings")
     links = details.css("a[data-testid='sidebar-item']").map { |a| a.text.strip }
     expect(links).to include("Email Connectors")
   end
@@ -55,7 +65,7 @@ RSpec.describe UI::LegacySidebarComponent, type: :component do
     let(:component) { described_class.new(current_path: "/chats") }
 
     it "opens the LLM group" do
-      llm_details = rendered.css("details").first
+      llm_details = group_for("LLM")
       expect(llm_details["open"]).not_to be_nil
     end
 
@@ -71,7 +81,7 @@ RSpec.describe UI::LegacySidebarComponent, type: :component do
     let(:component) { described_class.new(current_path: "/interviews") }
 
     it "opens the Mails group" do
-      mails_details = rendered.css("details")[1]
+      mails_details = group_for("Mails")
       expect(mails_details["open"]).not_to be_nil
     end
   end
@@ -96,13 +106,95 @@ RSpec.describe UI::LegacySidebarComponent, type: :component do
     let(:component) { described_class.new(current_path: "/jobs/failed") }
 
     it "opens the Settings group" do
-      settings_details = rendered.css("details")[3]
+      settings_details = group_for("Settings")
       expect(settings_details["open"]).not_to be_nil
     end
 
     it "highlights the parent Jobs item" do
       jobs_link = rendered.css("[data-testid='sidebar-item']").find { |a| a.text.strip == "Jobs" }
       expect(jobs_link["class"]).to include("font-medium")
+    end
+  end
+
+  describe "Evaluation group" do
+    def items_in(label)
+      group_for(label).css("a[data-testid='sidebar-item']")
+    end
+
+    def active_labels
+      rendered.css("[data-testid='sidebar-item']").select { |a| a["class"].include?("font-medium") }.map { |a| a.text.strip }
+    end
+
+    def open_group_labels
+      rendered.css("details[open] summary").map { |s| s.text.strip }
+    end
+
+    it "links Dashboard, Experiments, Metrics and Prompts to the evaluation routes" do
+      links = items_in("Evaluation").to_h { |a| [ a.text.strip, a["href"] ] }
+
+      expect(links).to eq(
+        "Dashboard" => "/evaluation",
+        "Experiments" => "/evaluation/experiments",
+        "Metrics" => "/evaluation/metrics",
+        "Prompts" => "/evaluation/prompts"
+      )
+    end
+
+    {
+      "/evaluation" => "Dashboard",
+      "/evaluation/experiments" => "Experiments",
+      "/evaluation/experiments/1" => "Experiments",
+      "/evaluation/experiments/new" => "Experiments",
+      "/evaluation/metrics" => "Metrics",
+      "/evaluation/metrics/1/edit" => "Metrics",
+      "/evaluation/prompts" => "Prompts",
+      "/evaluation/prompts/compare" => "Prompts",
+      "/evaluation/prompts/1/diff" => "Prompts"
+    }.each do |path, label|
+      context "when current_path is #{path}" do
+        let(:component) { described_class.new(current_path: path) }
+
+        it "activates only #{label} and opens only the Evaluation group" do
+          expect(active_labels).to eq([ label ])
+          expect(open_group_labels).to eq([ "Evaluation" ])
+        end
+      end
+    end
+
+    context "when current_path is an evaluation page under no nav item" do
+      let(:component) { described_class.new(current_path: "/evaluation/datasets/1") }
+
+      it "opens only the Evaluation group and activates no item" do
+        expect(open_group_labels).to eq([ "Evaluation" ])
+        expect(active_labels).to be_empty
+      end
+    end
+
+    context "when current_path is the evaluation root with a trailing slash" do
+      let(:component) { described_class.new(current_path: "/evaluation/") }
+
+      it "activates only Dashboard and opens only the Evaluation group" do
+        expect(active_labels).to eq([ "Dashboard" ])
+        expect(open_group_labels).to eq([ "Evaluation" ])
+      end
+    end
+
+    context "when current_path is a non-evaluation page" do
+      let(:component) { described_class.new(current_path: "/chats") }
+
+      it "keeps the Evaluation group closed and inactive" do
+        expect(open_group_labels).to eq([ "LLM" ])
+        expect(active_labels).to eq([ "Chats" ])
+      end
+    end
+
+    context "when current_path only looks like the evaluation prefix" do
+      let(:component) { described_class.new(current_path: "/evaluationx") }
+
+      it "keeps every group closed and every item inactive" do
+        expect(open_group_labels).to be_empty
+        expect(active_labels).to be_empty
+      end
     end
   end
 

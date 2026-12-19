@@ -16,6 +16,7 @@ module Orchestration
     def cron_expression=: (String?) -> String?
     def enabled: () -> bool
     def enabled=: (bool) -> bool
+    def enabled?: () -> bool
     def initial_input_schema: () -> json_object?
     def initial_input_schema=: (json_object?) -> json_object?
 
@@ -26,6 +27,9 @@ module Orchestration
 
     def startable_step_ids: () -> Array[Integer]
     def startable_step?: (Step step) -> bool
+
+    def first_enabled_step?: (Step step) -> bool
+    def asks_initial_input?: (?Step? step) -> bool
 
     def next_run_at: (?from: Time) -> Time?
 

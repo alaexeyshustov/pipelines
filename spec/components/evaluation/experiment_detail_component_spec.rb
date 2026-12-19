@@ -154,12 +154,27 @@ RSpec.describe Evaluation::ExperimentDetailComponent, type: :component do
       let(:usage) do
         Evaluation::ExperimentUsageQuery::Usage.new(
           input_tokens: 12_000, output_tokens: 3_400, total_tokens: 15_400, cache_read_tokens: 0,
-          cost: BigDecimal("0.0421"), calls: 7, models: { "gpt-5.4" => 6, "jev-latest" => 1 }
+          cost: BigDecimal("0.0421"), judge_cost: BigDecimal("0.0123"), calls: 7, models: { "gpt-5.4" => 6, "jev-latest" => 1 }
         )
       end
 
       it "shows cost, tokens and models used" do
         expect(rendered.text).to include("$0.0421", "12,000 in / 3,400 out", "gpt-5.4, jev-latest")
+      end
+    end
+
+    context "with usage that has judge cost" do
+      let(:usage) do
+        Evaluation::ExperimentUsageQuery::Usage.new(
+          input_tokens: 12_000, output_tokens: 3_400, total_tokens: 15_400, cache_read_tokens: 0,
+          cost: BigDecimal("0.0421"), judge_cost: BigDecimal("0.0123"), calls: 7, models: { "gpt-5.4" => 7 }
+        )
+      end
+
+      it "labels the all-usage cost as the total including the judge and shows the judge cost" do
+        expect(row_value("Total LLM cost (incl. judge)")).to eq("$0.0421")
+        expect(row_value("Judge cost")).to eq("$0.0123")
+        expect(rendered.css("dt").map { |dt| dt.text.strip }).not_to include("Cost")
       end
     end
 
@@ -170,5 +185,65 @@ RSpec.describe Evaluation::ExperimentDetailComponent, type: :component do
         expect(rendered.text).to include("3 pending")
       end
     end
+  end
+
+  describe "measurements" do
+    subject(:rendered) { render_inline(component(measurements: measurements)) }
+
+    let(:experiment) { create(:evaluation_experiment, status: :completed) }
+    let(:measured) do
+      { p50_ms: 850, p95_ms: 2400, total_cost: BigDecimal("0.04"), mean_cost: BigDecimal("0.02"),
+        measured_count: 2, cost_partial: false }
+    end
+    let(:measurements) { Data.define(*measured.keys).new(**measured) }
+
+    it "shows latency p50 / p95 formatted as durations" do
+      expect(row_value("Latency p50 / p95")).to eq("850 ms / 2.4 s")
+    end
+
+    it "shows the agent cost total and mean per sample" do
+      expect(row_value("Agent cost")).to include("$0.0400", "$0.0200")
+      expect(row_value("Agent cost")).not_to include("partial")
+    end
+
+    context "when no sample is priced" do
+      let(:measured) { super().merge(total_cost: nil, mean_cost: nil, cost_partial: true) }
+
+      it "shows an em dash for the cost" do
+        expect(row_value("Agent cost")).to include("—")
+      end
+    end
+
+    context "when some samples are unpriced" do
+      let(:measured) { super().merge(cost_partial: true) }
+
+      it "marks the agent cost as partial" do
+        expect(row_value("Agent cost")).to include("$0.0400", "partial")
+      end
+    end
+
+    context "when nothing was measured" do
+      let(:measured) do
+        { p50_ms: nil, p95_ms: nil, total_cost: nil, mean_cost: nil, measured_count: 0, cost_partial: false }
+      end
+
+      it "renders no measurement rows" do
+        expect(rendered.text).not_to include("Latency p50 / p95")
+        expect(rendered.text).not_to include("Agent cost")
+      end
+    end
+
+    context "without the measurements argument" do
+      subject(:rendered) { render_inline(component) }
+
+      it "renders no measurement rows" do
+        expect(rendered.text).not_to include("Latency p50 / p95")
+        expect(rendered.text).not_to include("Agent cost")
+      end
+    end
+  end
+
+  def row_value(label)
+    rendered.css("dt").find { |dt| dt.text.strip == label }&.next_element&.text&.squish
   end
 end

@@ -349,6 +349,72 @@ RSpec.describe "Orchestration::Pipelines" do
       end
     end
 
+    context "when the schema has typed fields" do
+      let(:schema) do
+        { "type" => "object", "required" => [ "limit", "dry" ],
+          "properties" => {
+            "limit" => { "type" => "integer" },
+            "dry"   => { "type" => "boolean" },
+            "since" => { "type" => "string", "format" => "date" }
+          } }
+      end
+      let(:pipeline) { create(:orchestration_pipeline, initial_input_schema: schema) }
+
+      it "stores the posted \"5\" and \"1\" as 5 and true" do
+        post run_orchestration_pipeline_path(pipeline), params: { initial_input: { "limit" => "5", "dry" => "1" } }
+
+        expect(Orchestration::PipelineRun.last.initial_input).to eq("limit" => 5, "dry" => true)
+        expect(flash[:alert]).to be_nil
+      end
+
+      it "drops a blank date" do
+        post run_orchestration_pipeline_path(pipeline), params: { initial_input: { "limit" => "5", "dry" => "1", "since" => "" } }
+
+        expect(Orchestration::PipelineRun.last.initial_input).not_to have_key("since")
+      end
+
+      it "stores an unchecked required boolean as false" do
+        post run_orchestration_pipeline_path(pipeline), params: { initial_input: { "limit" => "5" } }
+
+        expect(Orchestration::PipelineRun.last.initial_input).to eq("limit" => 5, "dry" => false)
+      end
+
+      it "refuses an unknown key" do
+        expect {
+          post run_orchestration_pipeline_path(pipeline), params: { initial_input: { "limit" => "5", "bogus" => "x" } }
+        }.not_to change(Orchestration::PipelineRun, :count)
+
+        expect(flash[:alert]).to include("bogus")
+      end
+
+      it "refuses a value that does not convert" do
+        post run_orchestration_pipeline_path(pipeline), params: { initial_input: { "limit" => "many", "dry" => "1" } }
+
+        expect(flash[:alert]).to include("limit")
+      end
+
+      it "enqueues the run" do
+        expect {
+          post run_orchestration_pipeline_path(pipeline), params: { initial_input: { "limit" => "5", "dry" => "1" } }
+        }.to have_enqueued_job(PipelineRunJob)
+      end
+    end
+
+    context "when initial_input is a scalar rather than a hash" do
+      let(:pipeline) do
+        create(:orchestration_pipeline, initial_input_schema: { "type" => "object", "required" => %w[limit],
+                                                                "properties" => { "limit" => { "type" => "integer" } } })
+      end
+
+      it "refuses the run with the missing-field flash instead of failing" do
+        expect { post run_orchestration_pipeline_path(pipeline), params: { initial_input: "foo" } }
+          .not_to change(Orchestration::PipelineRun, :count)
+
+        expect(response).to have_http_status(:redirect)
+        expect(flash[:alert]).to be_present
+      end
+    end
+
     context "when the pipeline has no initial_input_schema" do
       it "creates a run ignoring any initial_input param" do
         pipeline = create(:orchestration_pipeline)
@@ -551,14 +617,14 @@ RSpec.describe "Orchestration::Pipelines" do
     end
 
     describe "POST /orchestration/pipelines/:id/run" do
-      it "accepts blank dates, as the form sends them", :aggregate_failures do
+      it "accepts blank dates, as the form sends them, and drops them", :aggregate_failures do
         params = { initial_input: { providers: [ "gmail" ], date_from: "", date_to: "" } }
 
         expect { post run_orchestration_pipeline_path(pipeline), params: }.to change(Orchestration::PipelineRun, :count).by(1)
 
         expect(response).to redirect_to(orchestration_pipeline_path(pipeline))
         expect(flash[:notice]).to eq("Pipeline run triggered.")
-        expect(Orchestration::PipelineRun.last.initial_input).to eq("providers" => [ "gmail" ], "date_from" => "", "date_to" => "")
+        expect(Orchestration::PipelineRun.last.initial_input).to eq("providers" => [ "gmail" ])
       end
 
       it "enqueues the run for the blank-date request" do
@@ -582,13 +648,12 @@ RSpec.describe "Orchestration::Pipelines" do
         }.not_to have_enqueued_job(PipelineRunJob)
       end
 
-      it "accepts an invalid date, and the run fails with a message that names it" do
-        perform_enqueued_jobs(only: PipelineRunJob) do
+      it "refuses an invalid date and names the field", :aggregate_failures do
+        expect {
           post run_orchestration_pipeline_path(pipeline), params: { initial_input: { providers: [ "gmail" ], date_from: "not-a-date", date_to: "" } }
-        end
+        }.not_to change(Orchestration::PipelineRun, :count)
 
-        run = Orchestration::PipelineRun.last
-        expect(run).to have_attributes(status: "failed", error: a_string_including("date_from"))
+        expect(flash[:alert]).to include("date_from")
       end
 
       it "fails a run whose date_to is in the future" do

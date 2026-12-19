@@ -69,6 +69,28 @@ A step can run on its own ("Run this step" on the pipeline page; `POST /orchestr
 - **Scheduler and history.** `SchedulerJob` reads only `PipelineRun.full`. The history shows a Scope column; failed and single-step runs can be deleted (`PipelineRun#deletable?`), which nullifies the source link of the runs that continued from them.
 - **Resume** works as for a full run: the runner re-reads the target step.
 
+## Running from the CLI
+
+`bin/pipeline run --pipeline ID|NAME [--step ID|NAME] [--inline] [key=value ...]` starts a manual run, the same way the run dialog does (`Orchestration::StartPipelineRun`, then `PipelineRunJob`). `Orchestration::Cli::RunCommand` holds the flow; `bin/pipeline` only parses the options.
+
+- **Pipeline and step.** An all-digit value is an id first, then a name; anything else is a name. Several matches are refused and their ids listed.
+- **`--inline`.** Runs `PipelineRunner` in this process instead of enqueueing the job. Ctrl-C during an inline run leaves the run `running`.
+- **Inputs.** Only the pipeline's first enabled step takes `key=value` pairs (a value may contain `=`); any other pipeline or step takes none. The strings are cast by `Orchestration::InitialInputCoercer`, the same code the run dialog uses. Unknown and hardcoded keys are refused; a blank value is absent.
+- **Value formats.** Boolean `true`/`false`/`1`/`0` (absent is `false`); integer; number (an Integer if it parses as one, else a Float); date `YYYY-MM-DD`; array `a,b` (checked against `items.enum` when there is one, and against `minItems`); a string enum takes one listed value.
+- **Missing required fields.** On a terminal, each one is asked for on stderr (an enum as a numbered list). Without one (a pipe, CI), they are listed with the accepted values and the command exits 2. State checks (disabled, run in progress, step not startable) run before the first prompt.
+- **Output.** Results go to stdout (`Run #12 enqueued (needs bin/jobs)`, or `Run #12 completed` for `--inline`); prompts and `ERROR:` lines go to stderr.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Run enqueued, or the inline run completed |
+| 1 | The inline run failed (its error is printed) |
+| 2 | Usage or invalid input: no `--pipeline`, a bad pair, an unknown key, a value that does not cast, a missing required field without a terminal |
+| 3 | Pipeline or step not found, or the name is ambiguous |
+| 4 | Refused: pipeline disabled, a run in progress, step disabled or not startable, or the inline run was busy |
+| 130 | Aborted at a prompt (Ctrl-C or end of input); no run is created |
+
+dry-cli's own parse errors (an unknown option) also exit 1.
+
 ## Configuration
 
 Pipelines and Actions can be configured via the Web UI:

@@ -44,7 +44,7 @@ evals/
   - `report.json`: the RubyLLM report;
   - `artifact.json`: the run result (with its metrics), `cost`, `duration`, `task_cost`, `evaluator_cost` and `tokens`.
 - **Time:** `duration` is the wall clock of `perform` plus the judge. The step's own time is `seconds` in the run result.
-- **Cost:** `task_cost` (calls made by the step) and `evaluator_cost` (grading) come from RubyLLM's usage events.
+- **Cost:** `task_cost` (calls made by the step) and `evaluator_cost` (grading) come from RubyLLM's usage events. A per-sample agent cost (`task_cost`) is a different number from an experiment's total LLM cost, which also includes the judge and prompt improvement (`Evaluation::ExperimentUsageQuery`).
   - OCR has no native cost. `cost` is pages (`Result#pages`; A2 sums the `ocr.ruby_llm` capture) × **$0.004 per page** (Mistral OCR 4.1, $4 per 1,000 pages, checked 2026-12-15).
   - D uses local Ollama: `cost` is nil and the embedding tokens are recorded in `tokens`.
 

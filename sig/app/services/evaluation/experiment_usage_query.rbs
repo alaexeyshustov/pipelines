@@ -6,10 +6,11 @@ module Evaluation
       attr_reader total_tokens: Integer
       attr_reader cache_read_tokens: Integer
       attr_reader cost: BigDecimal
+      attr_reader judge_cost: BigDecimal
       attr_reader calls: Integer
       attr_reader models: Hash[String, Integer]
 
-      def self.new: (input_tokens: Integer, output_tokens: Integer, total_tokens: Integer, cache_read_tokens: Integer, cost: BigDecimal, calls: Integer, models: Hash[String, Integer]) -> instance
+      def self.new: (input_tokens: Integer, output_tokens: Integer, total_tokens: Integer, cache_read_tokens: Integer, cost: BigDecimal, judge_cost: BigDecimal, calls: Integer, models: Hash[String, Integer]) -> instance
     end
 
     EMPTY: Usage
@@ -31,7 +32,8 @@ module Evaluation
 
     def scope: () -> _Relation[ApplicationRecord, Integer]
     def totals_by_experiment: () -> Hash[Integer, Array[Numeric]]
+    def judge_costs_by_experiment: () -> Hash[Integer, BigDecimal]
     def models_by_experiment: () -> Hash[Integer, Hash[String, Integer]]
-    def build_usage: (Array[Numeric] row, Hash[String, Integer] models) -> Usage
+    def build_usage: (Array[Numeric] row, Hash[String, Integer] models, BigDecimal judge_cost) -> Usage
   end
 end

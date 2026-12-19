@@ -34,6 +34,9 @@ Rails.application.configure do
   # Print deprecation notices to the stderr.
   config.active_support.deprecation = :stderr
 
+  # Avoid writing ~48 MB of debug SQL/request logs per RSpec run (especially slow on container bind mounts).
+  config.log_level = ENV.fetch("RAILS_LOG_LEVEL", "warn")
+
   # Raises error for missing translations.
   # config.i18n.raise_on_missing_translations = true
 

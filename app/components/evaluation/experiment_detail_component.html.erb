@@ -21,9 +21,17 @@
         <dt class="font-medium text-gray-500">Progress</dt>
         <dd class="text-gray-700"><%= progress_label %></dd>
       <% end %>
+      <% if measurements? %>
+        <dt class="font-medium text-gray-500">Latency p50 / p95</dt>
+        <dd class="text-gray-700"><%= latency_label %></dd>
+        <dt class="font-medium text-gray-500">Agent cost</dt>
+        <dd class="text-gray-700"><%= agent_cost_label %></dd>
+      <% end %>
       <% if usage? %>
-        <dt class="font-medium text-gray-500">Cost</dt>
+        <dt class="font-medium text-gray-500">Total LLM cost (incl. judge)</dt>
         <dd class="text-gray-700"><%= cost_label %></dd>
+        <dt class="font-medium text-gray-500">Judge cost</dt>
+        <dd class="text-gray-700"><%= judge_cost_label %></dd>
         <dt class="font-medium text-gray-500">Tokens</dt>
         <dd class="text-gray-700"><%= tokens_label %></dd>
         <dt class="font-medium text-gray-500">Models used</dt>

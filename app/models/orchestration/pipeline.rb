@@ -46,6 +46,15 @@ module Orchestration
       startable_step_ids.include?(step.id)
     end
 
+    def first_enabled_step?(step)
+      steps.detect(&:enabled?)&.id == step.id
+    end
+
+    # Whether a run started on +step+ (a full run without one) takes the initial input: only the first enabled step does.
+    def asks_initial_input?(step = nil)
+      initial_input_schema.present? && (step.nil? || first_enabled_step?(step))
+    end
+
     def next_run_at(from: Time.current)
       return nil if cron_expression.blank?
       cron = Fugit::Cron.parse(cron_expression)
