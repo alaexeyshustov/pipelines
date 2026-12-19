@@ -35,6 +35,11 @@ module Orchestration
       action_run.update!(status: "failed", error:, error_details: details, finished_at: Time.current)
     end
 
+    # Fails the pending and running action runs of the pipeline runs with +pipeline_run_ids+; returns how many.
+    def self.fail_active(pipeline_run_ids, error, finished_at: Time.current)
+      ActionRun.fail_active(pipeline_run_ids, error, finished_at)
+    end
+
     # The outputs of the run's completed action runs by the output key of their step action, in one query.
     def self.completed_outputs(pipeline_run) = completed_outputs_by_run([ pipeline_run ]).first
 
