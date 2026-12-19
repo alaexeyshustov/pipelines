@@ -95,11 +95,16 @@ module Orchestration
         text = raw.strip
         case type
         when "boolean" then cast_boolean(text)
-        when "integer" then cast_integer(text)
-        when "number"  then cast_number(text)
+        when "integer" then in_enum(cast_integer(text))
+        when "number"  then in_enum(cast_number(text))
         else cast_text(text)
         end
       end
+
+      # Refuses a cast number the schema's enum does not list; values are compared, not their text (1.0 matches 1).
+      def in_enum(result) = result.last || choices.empty? || Array(schema["enum"]).include?(result.first) ? result : unlisted
+
+      def unlisted = failure("must be one of #{choices.join(', ')}")
 
       def cast_boolean(text)
         BOOLEANS.key?(text) ? [ BOOLEANS.fetch(text), nil ] : failure("must be true, false, 1 or 0")
@@ -191,7 +196,7 @@ module Orchestration
     # Names of the required fields the raw input leaves blank. A boolean (absent is false) or hardcoded field is never
     # missing.
     def missing_required(raw)
-      fields.select { |field| field.required && askable?(field) && blank?(raw[field.name]) }.map(&:name)
+      fields.select { |field| field.required && askable?(field) && missing?(field, raw[field.name]) }.map(&:name)
     end
 
     def hardcoded_values
@@ -211,6 +216,13 @@ module Orchestration
     end
 
     def askable?(field) = !field.hardcoded? && field.kind != :boolean
+
+    # A required array without minItems takes "" as the empty list (see #coerce_field), so it is given.
+    def missing?(field, value)
+      return false if value == "" && field.array? && field.min_items.nil?
+
+      blank?(value)
+    end
 
     def blank?(value) = value.nil? || value == [] || blank_text?(value)
 

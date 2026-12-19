@@ -163,10 +163,51 @@ RSpec.describe Orchestration::InitialInputCoercer do
     end
   end
 
+  describe "enum on numeric fields" do
+    def numeric(type, enum) = described_class.new("properties" => { "n" => { "type" => type, "enum" => enum } })
+
+    it "accepts an integer from the enum" do
+      expect(numeric("integer", [ 10, 20, 30 ]).coerce("n" => "20").input).to eq("n" => 20)
+    end
+
+    it "refuses an integer outside the enum" do
+      result = numeric("integer", [ 10, 20, 30 ]).coerce("n" => "999")
+
+      expect(result.errors).to eq([ "n must be one of 10, 20, 30" ])
+    end
+
+    it "accepts a number that equals an enum value" do
+      expect(numeric("number", [ 1, 2.5 ]).coerce("n" => "1.0").input).to eq("n" => 1.0)
+    end
+
+    it "accepts an integer text for a float enum value" do
+      expect(numeric("number", [ 1.0, 2.5 ]).coerce("n" => "1").input).to eq("n" => 1)
+    end
+
+    it "refuses a number outside the enum" do
+      expect(numeric("number", [ 1, 2.5 ]).coerce("n" => "2.6").errors).to eq([ "n must be one of 1, 2.5" ])
+    end
+
+    it "does not constrain an empty enum" do
+      expect(numeric("integer", []).coerce("n" => "999").input).to eq("n" => 999)
+    end
+  end
+
   describe "#missing_required" do
     it "lists the required fields that are absent or blank" do
       expect(coercer.missing_required({})).to eq(%w[providers])
+      expect(coercer.missing_required("providers" => " ")).to eq(%w[providers])
+    end
+
+    it "treats a blank value of a required array without minItems as given, which coerce turns into []" do
+      expect(coercer.missing_required("providers" => "")).to be_empty
+    end
+
+    it "still lists a required array that is omitted or blank when minItems is set" do
+      schema["properties"]["providers"]["minItems"] = 1
+
       expect(coercer.missing_required("providers" => "")).to eq(%w[providers])
+      expect(coercer.missing_required({})).to eq(%w[providers])
     end
 
     it "is empty once they are given" do

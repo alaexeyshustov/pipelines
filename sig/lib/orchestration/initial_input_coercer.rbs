@@ -42,6 +42,8 @@ module Orchestration
       def choices_string?: () -> bool
       def failure: (String message) -> [nil, String]
       def cast_scalar: (String raw) -> [json_object_value, String?]
+      def in_enum: ([json_object_value, String?] result) -> [json_object_value, String?]
+      def unlisted: () -> [nil, String]
       def cast_boolean: (String text) -> [json_object_value, String?]
       def cast_integer: (String text) -> [json_object_value, String?]
       def cast_number: (String text) -> [json_object_value, String?]
@@ -67,6 +69,7 @@ module Orchestration
     def properties: () -> json_object
     def required_names: () -> Array[String]
     def askable?: (Field field) -> bool
+    def missing?: (Field field, json_object_value value) -> bool
     def blank?: (json_object_value value) -> bool
     def unsettable_keys: (Hash[String, json_object_value] raw) -> Array[String]
     def coerce_field: (Field field, json_object_value value) -> [json_object_value, String?]

@@ -117,6 +117,26 @@ RSpec.describe Orchestration::Cli::RunCommand do
     end
   end
 
+  describe "a required array without minItems" do
+    let(:schema) do
+      { "type" => "object", "required" => %w[tags],
+        "properties" => { "tags" => { "type" => "array", "items" => { "type" => "string" } } } }
+    end
+
+    it "takes a blank value as an empty list and starts the run", :aggregate_failures do
+      expect(run(inputs: %w[tags=])).to eq(0)
+
+      expect(last_run.initial_input).to eq("tags" => [])
+    end
+
+    it "exits 2 when the key is omitted", :aggregate_failures do
+      expect(run).to eq(2)
+
+      expect(err.string).to include("tags")
+      expect(Orchestration::PipelineRun.count).to eq(0)
+    end
+  end
+
   describe "exit 2: usage" do
     it "needs --pipeline" do
       expect(run(pipeline: nil)).to eq(2)
