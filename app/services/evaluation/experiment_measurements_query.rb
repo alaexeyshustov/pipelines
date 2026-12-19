@@ -36,9 +36,10 @@ module Evaluation
     def build(rows)
       durations = rows.pluck(1)
       costs = rows.pluck(2).compact
+      total = costs.sum unless costs.empty?
       Measurements.new(
         p50_ms: Percentile.call(durations, 0.5), p95_ms: Percentile.call(durations, 0.95),
-        total_cost: costs.empty? ? nil : costs.sum, mean_cost: costs.empty? ? nil : costs.sum / costs.size,
+        total_cost: total, mean_cost: total && (total / costs.size),
         measured_count: rows.size, cost_partial: costs.size < rows.size
       )
     end
