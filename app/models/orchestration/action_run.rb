@@ -3,12 +3,15 @@ module Orchestration
     self.table_name = "orchestration_action_runs"
 
     STATUSES = %w[pending running completed failed].freeze
+    ACTIVE_STATUSES = %w[pending running].freeze
 
     belongs_to :pipeline_run, class_name: "Orchestration::PipelineRun"
     belongs_to :step_action, class_name: "Orchestration::StepAction"
     belongs_to :chat, optional: true
 
     validates :status, presence: true, inclusion: { in: STATUSES }
+
+    scope :active, -> { where(status: ACTIVE_STATUSES) }
 
     def ground_truth
       output

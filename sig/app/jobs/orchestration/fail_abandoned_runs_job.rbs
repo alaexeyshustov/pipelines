@@ -1,0 +1,5 @@
+module Orchestration
+  class FailAbandonedRunsJob < ApplicationJob
+    def perform: () -> void
+  end
+end

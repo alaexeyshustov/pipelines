@@ -18,6 +18,8 @@ module Orchestration
 
     private
 
+    def run_claimed: () -> void
+    def fail_owned_run: (StandardError error) -> void
     def skip_unclaimed: () -> void
     def build_initial_outputs: () -> Hash[String, json_object]
     def steps_to_run: () -> Array[Step]

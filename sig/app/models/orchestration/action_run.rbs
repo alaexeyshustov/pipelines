@@ -8,8 +8,10 @@ module Orchestration
     end
 
     STATUSES: Array[String]
+    ACTIVE_STATUSES: Array[String]
 
     def self.table_name: () -> String
+    def self.active: () -> relation
 
     def status: () -> String?
     def status=: (String?) -> String?

@@ -9,6 +9,10 @@ module Orchestration
     # An in-progress run that has not shown a sign of life (heartbeat_at, else started_at, else created_at) for this
     # long is taken for dead (its job was lost, e.g. on a deploy) and stops blocking new runs.
     STALE_AFTER = 10.minutes
+    # An in-progress run idle for this long is abandoned for good: the sweep (+fail_abandoned+) fails it. Much longer
+    # than STALE_AFTER, so a run that is merely waiting to be taken over is not swept.
+    ABANDONED_AFTER = 1.hour
+    ABANDONED_ERROR = "Abandoned: no sign of life for over #{ABANDONED_AFTER.inspect}".freeze
     # The moment of the latest sign of life; shared by +stale+, +blocking+ and +unblocked_sql+ so they never disagree.
     LAST_SIGN_OF_LIFE_SQL = "COALESCE(heartbeat_at, started_at, created_at)".freeze
 
@@ -39,6 +43,7 @@ module Orchestration
     scope :in_progress, -> { where(status: ACTIVE_STATUSES) }
     scope :blocking, -> { in_progress.where("#{LAST_SIGN_OF_LIFE_SQL} >= ?", STALE_AFTER.ago) }
     scope :stale, -> { in_progress.where("#{LAST_SIGN_OF_LIFE_SQL} < ?", STALE_AFTER.ago) }
+    scope :abandoned, ->(older_than = ABANDONED_AFTER) { in_progress.where("#{LAST_SIGN_OF_LIFE_SQL} < ?", older_than.ago) }
     scope :resumable, -> { where(status: "failed").or(stale) }
     scope :claimable, -> { where(status: "pending").or(where(status: "running").merge(stale)) }
 
@@ -61,6 +66,17 @@ module Orchestration
         "error = NULL, finished_at = NULL, updated_at = ?", token, now, now, now
       ])
       token if claimed == 1
+    end
+
+    # Fails the abandoned runs and their active action runs, and returns how many runs it failed. A swept run finishes
+    # at its last sign of life, its action runs now. The caller wraps it in a transaction (PipelineRunRepository).
+    def self.fail_abandoned(error: ABANDONED_ERROR, older_than: ABANDONED_AFTER, now: Time.current)
+      ids = abandoned(older_than).ids
+      where(id: ids).update_all([
+        "status = 'failed', claim_token = NULL, error = ?, finished_at = #{LAST_SIGN_OF_LIFE_SQL}, updated_at = ?", error, now
+      ])
+      ActionRun.active.where(pipeline_run_id: ids).update_all(status: "failed", error:, finished_at: now, updated_at: now)
+      ids.size
     end
 
     # Writes +attributes+ only while +token+ still owns the run; false once another worker has taken it over.
