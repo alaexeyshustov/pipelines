@@ -1,0 +1,8 @@
+module Evaluation
+  module ContentKey
+    type json = nil | String | Integer | Float | bool | Array[json] | Hash[String | Symbol, json]
+
+    def self?.call: (input: json, expected_tool_calls: json) -> String
+    def self?.canonical: (json value) -> json
+  end
+end

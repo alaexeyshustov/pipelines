@@ -1,0 +1,10 @@
+module Evaluation
+  module Regression
+    # Defined in spec/evals/support/agent_evaluation.rb; only the part lib/ calls.
+    class AgentEvaluation < RubyLLM::Evaluation
+      def self.descendants: () -> Array[singleton(AgentEvaluation)]
+      def self.cassette_names: () -> Array[String]
+      def self.dataset?: () -> bool
+    end
+  end
+end

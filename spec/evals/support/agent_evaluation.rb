@@ -8,6 +8,11 @@
 #   gate can never mutate data or touch Gmail (same guarantee as the sampler's write-tool blocking).
 # - The agent's own time is recorded per case (agent_durations, perform only: the judge is not timed) and
 #   printed with its cost and tokens by .report_line. Plain numbers for the run log: nothing asserts on them.
+# - One VCR cassette per case, named evals/<agent>/<content key>-<model> (content key: Evaluation::ContentKey
+#   of the input and expected calls). Recorded once, matched on method, URI and body: a prompt or judge-model
+#   change keeps the name and fails loudly on a body mismatch; delete spec/cassettes/evals/<agent>/ and re-record.
+#   A failed case does not leave a cassette (record_on_error: false, discard_failed_cassette!).
+#   Orphans are listed by rake evaluation:sweep_gate_cassettes.
 # - Grading uses a native RubyLLM::Judge on the judgment model (LlmModels.judge) with declared
 #   criteria, each with a `minimum:` so a case passes only when every criterion clears its threshold.
 module Evaluation
@@ -18,6 +23,8 @@ module Evaluation
 
     class AgentEvaluation < RubyLLM::Evaluation
       evaluator GoldenJudge
+
+      CASSETTE_OPTIONS = { record: :once, match_requests_on: %i[method uri body], record_on_error: false }.freeze
 
       class << self
         attr_reader :agent_class
@@ -38,6 +45,15 @@ module Evaluation
           end
         end
 
+        def dataset?
+          !dataset.nil?
+        end
+
+        # Stops VCR saving the current cassette; call it when a case failed so a bad first recording is not kept.
+        def discard_failed_cassette!
+          VCR.current_cassette&.run_failed!
+        end
+
         # Seconds agent.ask took, by case input. Filled by #perform; each evaluation class has its own.
         def agent_durations
           @agent_durations ||= {}
@@ -51,6 +67,17 @@ module Evaluation
           "#{name}: agent cost #{formatter.cost(agent.cost.total)}, " \
             "#{formatter.tokens(tokens.input)} in / #{formatter.tokens(tokens.output)} out, " \
             "time #{time || formatter::PLACEHOLDER}"
+        end
+
+        def cassette_name(test_case)
+          key = Evaluation::ContentKey.call(input: test_case.inputs,
+                                            expected_tool_calls: test_case.metadata[:expected_tool_calls])
+          model = agent_class.model[:model].to_s.gsub(/[^A-Za-z0-9._-]/, "_")
+          "evals/#{agent_class.name.demodulize.underscore}/#{key}-#{model}"
+        end
+
+        def cassette_names
+          cases.map { |test_case| cassette_name(test_case) }
         end
 
         def build_agent
