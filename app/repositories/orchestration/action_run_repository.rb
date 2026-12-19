@@ -37,9 +37,7 @@ module Orchestration
 
     # Fails the pending and running action runs of the pipeline runs with +pipeline_run_ids+; returns how many.
     def self.fail_active(pipeline_run_ids, error, finished_at: Time.current)
-      ActionRun.active.where(pipeline_run_id: pipeline_run_ids).update_all(
-        status: "failed", error:, finished_at:, updated_at: finished_at
-      )
+      ActionRun.fail_active(pipeline_run_ids, error, finished_at)
     end
 
     # The outputs of the run's completed action runs by the output key of their step action, in one query.

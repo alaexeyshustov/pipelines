@@ -75,7 +75,7 @@ module Orchestration
       where(id: ids).update_all([
         "status = 'failed', claim_token = NULL, error = ?, finished_at = #{LAST_SIGN_OF_LIFE_SQL}, updated_at = ?", error, now
       ])
-      ActionRun.active.where(pipeline_run_id: ids).update_all(status: "failed", error:, finished_at: now, updated_at: now)
+      ActionRun.fail_active(ids, error, now)
       ids.size
     end
 
