@@ -41,9 +41,9 @@ GEMINI_API_KEY=
 ANTHROPIC_API_KEY=
 OLLAMA_API_BASE=          # optional local models, e.g. http://localhost:11434/v1; use ids like ollama/qwen3 (docs/local_models.md)
 
-# Vector search (Ollama; `ollama pull qwen3-embedding:0.6b`)
+# Vector search (Ollama; `ollama pull qwen3-embedding:0.6b`). Production uses EMBEDDING_MODEL=mistral-embed (ADR 0014).
 OLLAMA_API_BASE=http://localhost:11434/v1
-EMBEDDING_MODEL=qwen3-embedding:0.6b
+EMBEDDING_MODEL=ollama/qwen3-embedding:0.6b
 
 # Email providers to activate (comma-separated)
 MAIL_PROVIDERS=gmail,yahoo

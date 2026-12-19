@@ -2,7 +2,7 @@
 version: 2
 producer: rails
 env:
-  RAILS_ENV: development
+  RAILS_ENV: test
 inputs:
 - config/**/*.{rb,yml,yaml}
 - Gemfile
@@ -19,7 +19,7 @@ snapshot:
   app/models/application_record.rb: 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1
   app/models/chat.rb: 4ebd698bb3b02213e2cf22af062db0ebbf8fe774cc13b038d5ce21c7ee975485
   app/models/concerns/batchable.rb: 1f2d8efb2eb497ece07f3cb43363c396e3a42dd4ad76ff2be01b2cf8604fec01
-  app/models/concerns/embeddable.rb: b22daa4193bc4b67f172aa8f002c4039fced89dc12902d1c5f56ac9bac1262c8
+  app/models/concerns/embeddable.rb: 0d69586f2c3e901a8b9c7be4ab3994356d93f4c754e87f637a205fe3217340c9
   app/models/concerns/fts_searchable.rb: 50bd137e2fea7d720ee1f82671b80ca5a2ea159d14e1da21c0acd3ae1b66e7c8
   app/models/concerns/searchable.rb: 40c1dff7275c6cf950410fced79d3ab9ae8fd66ea699e24e4dae67b8c6acf775
   app/models/concerns/taggable.rb: e27b923907d2c18cee940ad426491dc7ea16e037b847adc329f2c644f541e789
@@ -76,7 +76,7 @@ snapshot:
   config/initializers/falcon.rb: e1197b1710b85ef369f8f4ffd610dc50cdcb551a3d2f7b019edb8493acdaacd6
   config/initializers/filter_parameter_logging.rb: 4034b982447ad279f322984ce71a6ed3c4071a0b094120c6f2c35b5c96bb4029
   config/initializers/inflections.rb: 2eba6606afd45f7a45e0112fca908f5f717fa3e3e3707df10fd5f562fe8d74d1
-  config/initializers/llm_models.rb: 6bcae16cc03c9b966bbf57b0b185007c0b9ccc9450cf9eb6fa5171bc49a217d8
+  config/initializers/llm_models.rb: eb6da2613ac5d86eff800a3395f9a909ca730fd670caa9503dc55682b7c868b9
   config/initializers/mission_control.rb: 78eb0af3699733f31686f38ff8d3da24749bbbdc038f644991e516cc41836055
   config/initializers/neighbor.rb: e77ae41d00ee61a9c0ef90965e67163954cc11e31186d14f425d936acbd5b650
   config/initializers/orchestration.rb: 2280ac6ccc1c5b35f15b7cbcda0a4bc46765f6300a3ebb619ef22e91a9979996
