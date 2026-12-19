@@ -19,15 +19,22 @@ module Evaluation
 
       improved = UsageScope.call(@experiment) { run_agent(input) }
 
+      create_version(current_prompt, improved)
+    end
+
+    private
+
+    def create_version(current_prompt, improved)
       Evaluation::PromptCreator.call(
         name: current_prompt.name,
         system_prompt: improved[:system_prompt],
         user_prompt: improved[:user_prompt].presence || current_prompt.user_prompt,
-        output_schema: current_prompt.output_schema
+        output_schema: current_prompt.output_schema,
+        origin: improver_origin
       ).prompt
     end
 
-    private
+    def improver_origin = Prompt::Origin.new(kind: "improver", source_experiment_id: @experiment.id)
 
     def evaluation_data
       Justification

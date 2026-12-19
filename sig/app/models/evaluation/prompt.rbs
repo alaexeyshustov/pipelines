@@ -2,6 +2,22 @@ module Evaluation
   class Prompt < ApplicationRecord
     type relation = _Relation[Prompt, Integer]
 
+    class Origin < Data
+      KINDS: Array[String]
+
+      attr_reader kind: String
+      attr_reader source_prompt_id: Integer?
+      attr_reader source_experiment_id: Integer?
+
+      def self.new: (kind: String, ?source_prompt_id: Integer?, ?source_experiment_id: Integer?) -> instance
+
+      def initialize: (kind: String, ?source_prompt_id: Integer?, ?source_experiment_id: Integer?) -> void
+      def self.parse: (String? metadata) -> Origin?
+      def self.integer_or_nil: (json_object_value value) -> Integer?
+
+      def to_metadata_json: () -> String
+    end
+
     def self.active: () -> relation
     def self.active_for_agent: (String? agent_name) -> Prompt?
     def self.latest_for_agent: (String? agent_name) -> Prompt?
@@ -40,6 +56,7 @@ module Evaluation
     def activate!: () -> void
     def deactivate!: () -> void
     def activatable?: () -> bool
+    def origin: () -> Origin?
     def label: () -> String
 
     def experiments: () -> Experiment::relation

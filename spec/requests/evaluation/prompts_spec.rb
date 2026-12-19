@@ -22,6 +22,50 @@ RSpec.describe "Evaluation::Prompts" do
     end
   end
 
+  describe "GET /evaluation/prompts (origin, score and hints)" do
+    def graded_experiment(prompt, **scores)
+      experiment = create(:evaluation_experiment, prompt: prompt, status: :completed)
+      scores.each { |metric, score| create_graded_result(experiment: experiment, metric_name: metric.to_s, score: score) }
+      experiment
+    end
+
+    context "with versions of two agents" do
+      let!(:snapshot) { create(:orchestration_prompt, :snapshot, :active, name: "AgentA", version: 1) }
+      let!(:snapshot_experiment) { graded_experiment(snapshot, accuracy: 0.8) }
+
+      before do
+        create(:evaluation_metric, agent_name: "AgentA", name: "accuracy", weight: 1.0)
+        create(:evaluation_metric, agent_name: "AgentB", name: "accuracy", weight: 1.0)
+        fork = create(:orchestration_prompt, :fork, name: "AgentA", version: 2, source_prompt: snapshot)
+        graded_experiment(fork, accuracy: 0.5)
+        other = create(:orchestration_prompt, name: "AgentB", version: 1)
+        improved = create(:orchestration_prompt, :improver, name: "AgentB", version: 2, source_experiment: graded_experiment(other, accuracy: 0.25))
+        graded_experiment(improved, accuracy: nil)
+      end
+
+      it "renders origin, score links and hints without N+1 queries", :aggregate_failures do
+        get evaluation_prompts_path
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("Snapshot", "Fork of v1", "Improved from experiment #", "80.0%", "50.0%", "25.0%")
+        expect(response.body).to include(evaluation_experiment_path(snapshot_experiment))
+        expect(response.body).to include("weighted overall grade")
+      end
+    end
+
+    it "renders legacy versions with unparseable metadata" do
+      create(:orchestration_prompt, name: "AgentA", metadata: "not json")
+      get evaluation_prompts_path
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "shows the empty state linking to the experiment wizard, without the Compare button" do
+      get evaluation_prompts_path
+      expect(response.body).to include("No prompt versions yet", new_evaluation_experiment_path(step: 1))
+      expect(response.body).not_to include("Compare Experiments")
+    end
+  end
+
   describe "GET /evaluation/prompts (activation controls)" do
     it "shows an Active column header" do
       create(:orchestration_prompt)

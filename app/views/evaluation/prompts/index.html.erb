@@ -1,38 +1,3 @@
-<%# herb:disable html-anchor-require-href 1 %>
 <%= render UI::PageHeaderComponent.new(title: "Prompts") %>
 
-<div data-controller="prompt-compare"
-     data-prompt-compare-compare-url-value="<%= compare_evaluation_prompts_path %>">
-  <div class="mb-4 flex justify-end">
-    <a href="#"
-       data-prompt-compare-target="compareLink"
-       class="inline-flex items-center px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white opacity-50 pointer-events-none"
-       aria-disabled="true">
-      Compare Experiments
-    </a>
-  </div>
-
-  <%= render UI::LegacyTableComponent.new(collection: @prompts, empty_message: "No prompts found.") do |table| %>
-    <% table.with_columns([
-      { label: nil,
-        cell: ->(prompt) { tag.input(type: :checkbox, value: prompt.id,
-                                     data: { prompt_compare_target: "checkbox", action: "change->prompt-compare#toggle" },
-                                     class: "rounded border-gray-300 text-blue-600") } },
-      { key: "name",       label: "Agent",   variant: :strong },
-      { key: "version",    label: "Version", cell: ->(prompt) { "v#{prompt.version}" }, variant: :muted },
-      { label: "Active",
-        cell: ->(prompt) { prompt.active? ? tag.span("Active", class: "inline-flex items-center rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800") : "" } },
-      { key: "created_at", label: "Created", cell: ->(prompt) { prompt.created_at.strftime("%b %d, %Y") }, variant: :muted }
-    ]) %>
-    <% table.with_action_column(
-      actions: ->(prompt) {
-        toggle = if prompt.active?
-          { label: "Deactivate", url: deactivate_evaluation_prompt_path(prompt), method: :post, variant: :danger }
-        else
-          { label: "Activate", url: activate_evaluation_prompt_path(prompt), method: :post, variant: :primary }
-        end
-        [{ label: "Diff", url: evaluation_prompt_diff_path(prompt), variant: :primary }, toggle]
-      }
-    ) %>
-  <% end %>
-</div>
+<%= render Evaluation::PromptListComponent.new(prompts: @prompts, scores: @scores) %>

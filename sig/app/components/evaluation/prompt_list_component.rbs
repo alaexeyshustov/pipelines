@@ -1,0 +1,21 @@
+module Evaluation
+  class PromptListComponent < ViewComponent::Base
+    @prompts: Array[Prompt]
+    @scores: Hash[Integer, PromptScoreQuery::Score]
+    @versions_by_id: Hash[Integer, Prompt]
+
+    def initialize: (prompts: Array[Prompt], scores: Hash[Integer, PromptScoreQuery::Score]) -> void
+
+    private
+
+    def versions_by_id: () -> Hash[Integer, Prompt]
+    def active_badge: (Prompt prompt) -> (String | ActiveSupport::SafeBuffer)
+    def origin_cell: (Prompt prompt) -> (String | ActiveSupport::SafeBuffer)
+    def fork_label: (Prompt::Origin origin) -> String
+    def improver_label: (Prompt::Origin origin) -> (String | ActiveSupport::SafeBuffer)
+    def score_cell: (Prompt prompt) -> (String | ActiveSupport::SafeBuffer)
+    def activation_toggle: (Prompt prompt) -> Hash[Symbol, String | Symbol]
+    def row_actions: (Prompt prompt) -> Array[Hash[Symbol, String | Symbol]]
+    def checkbox: (Prompt prompt) -> ActiveSupport::SafeBuffer
+  end
+end

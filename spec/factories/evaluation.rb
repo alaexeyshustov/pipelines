@@ -13,6 +13,20 @@ FactoryBot.define do
       active { true }
       activated_at { Time.current }
     end
+
+    trait :snapshot do
+      metadata { { origin: { kind: "snapshot" } }.to_json }
+    end
+
+    trait :fork do
+      transient { source_prompt { nil } }
+      metadata { { origin: { kind: "fork", source_prompt_id: source_prompt&.id } }.to_json }
+    end
+
+    trait :improver do
+      transient { source_experiment { nil } }
+      metadata { { origin: { kind: "improver", source_experiment_id: source_experiment&.id } }.to_json }
+    end
   end
 
   factory :evaluation_experiment, class: "Evaluation::Experiment" do

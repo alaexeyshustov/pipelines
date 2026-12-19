@@ -1,7 +1,8 @@
 module Evaluation
   class PromptsController < ApplicationController
     def index
-      @prompts = Prompt.order(:name, version: :desc)
+      @prompts = Prompt.order(:name, version: :desc).to_a
+      @scores = PromptScoreQuery.call(prompt_ids: @prompts.map(&:id)).by_prompt
     end
 
     def compare

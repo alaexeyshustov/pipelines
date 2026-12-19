@@ -1,6 +1,7 @@
 module Evaluation
   class PromptsController < ApplicationController
-    @prompts: Prompt::relation
+    @prompts: Array[Prompt]
+    @scores: Hash[Integer, PromptScoreQuery::Score]
 
     def index: () -> void
     def compare: () -> void

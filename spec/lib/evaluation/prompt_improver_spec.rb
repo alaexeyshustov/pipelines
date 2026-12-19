@@ -44,6 +44,12 @@ RSpec.describe Evaluation::PromptImprover do
       expect(result).to have_attributes(name: agent_name, version: prompt.version + 1, **texts)
     end
 
+    it "records the improver origin with the source experiment" do
+      expect(described_class.call(experiment: experiment).origin).to eq(
+        Evaluation::Prompt::Origin.new(kind: "improver", source_prompt_id: nil, source_experiment_id: experiment.id)
+      )
+    end
+
     it "keeps the original user_prompt when the LLM returns an empty one" do
       stub_request(:post, %r{api\.openai\.com}).to_return(stub_llm(content: JSON.generate({ system_prompt: "Better.", user_prompt: "" })))
       expect(described_class.call(experiment: experiment).user_prompt).to eq(prompt.user_prompt)

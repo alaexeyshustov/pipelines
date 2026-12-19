@@ -36,11 +36,11 @@ snapshot:
   app/models/embedding.rb: 429243be249b9633d2cec19c35cfdafed50efb9cc47f8ad931c875874f3cdbf3
   app/models/evaluation/dataset.rb: fca6b3d670efa46f296840ed9ccb8d7adad8d271324f29a31c47b5e979afb854
   app/models/evaluation/dataset_sample.rb: 17b2872be49b1767cd00836ddc3b65ace387b5c417959992eb0c3a4cf2920fe5
-  app/models/evaluation/evaluation_result.rb: f896953756ae3aaa040c18c0732478fd19bcd2788d0497ce4c2efe05e813cafd
+  app/models/evaluation/evaluation_result.rb: 58ac621b8cb082c1b2802b5a175139f4209f5643bf1e6dae2371c4aee727163d
   app/models/evaluation/experiment.rb: b60d79d6e615bd6e05f38d174874f7269189c026386787b6f2f2aaced8fd76c3
   app/models/evaluation/justification.rb: 26b5deb006d0b35231ce2163eba042c5c66497d75ab2ebb08c58cf316e4cc715
   app/models/evaluation/metric.rb: ef57b9a5fc62d6d3fa3ab73b3a330a1934a0dc8c460edf2f9f8690e46564e40c
-  app/models/evaluation/prompt.rb: 31328b0e1282f90e066be53101d939f9a03b2e24a3e0f4f52d1556472a978c60
+  app/models/evaluation/prompt.rb: b75ec5c86fa1f4b796e098b88400675538b7ab3a380a9a0806e1582932ce4e3f
   app/models/evaluation/sample.rb: '018ae134112114053ba1df150840095a2a17076651b233774dca842b4e6026d8'
   app/models/evaluation/wizard_draft.rb: c9cb872f2c58a8c36dba9383b7ba5428e54609fc8959724561b544c4a3341423
   app/models/interview.rb: b105726ac757c68a32253ba3063dc68d579bb7650c68306f0d38c06a72d13ffa
@@ -299,17 +299,17 @@ references:
   source: Evaluation::Justification
   target: Evaluation::EvaluationResult
 - path: app/models/evaluation/prompt.rb
-  line: 5
+  line: 29
   column: 5
-  end_line: 5
+  end_line: 29
   end_column: 85
   source_path: app/models/evaluation/prompt.rb
   source: Evaluation::Prompt
   target: Evaluation::Experiment
 - path: app/models/evaluation/prompt.rb
-  line: 6
+  line: 30
   column: 5
-  end_line: 6
+  end_line: 30
   end_column: 77
   source_path: app/models/evaluation/prompt.rb
   source: Evaluation::Prompt
@@ -950,9 +950,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/evaluation/prompt.rb
-  line: 5
+  line: 29
   column: 5
-  end_line: 5
+  end_line: 29
   end_column: 85
   source_path: app/models/evaluation/prompt.rb
   owner: Evaluation::Prompt
@@ -964,9 +964,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/evaluation/prompt.rb
-  line: 6
+  line: 30
   column: 5
-  end_line: 6
+  end_line: 30
   end_column: 77
   source_path: app/models/evaluation/prompt.rb
   owner: Evaluation::Prompt

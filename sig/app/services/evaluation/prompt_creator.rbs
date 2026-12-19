@@ -8,9 +8,9 @@ module Evaluation
 
     @attributes: Hash[Symbol, String | json_object | nil]
 
-    def self.call: (name: String?, system_prompt: String?, user_prompt: String?, ?output_schema: json_object?) -> Result
+    def self.call: (name: String?, system_prompt: String?, user_prompt: String?, ?output_schema: json_object?, origin: Prompt::Origin) -> Result
 
-    def initialize: (name: String?, system_prompt: String?, user_prompt: String?, ?output_schema: json_object?) -> void
+    def initialize: (name: String?, system_prompt: String?, user_prompt: String?, ?output_schema: json_object?, origin: Prompt::Origin) -> void
     def call: () -> Result
   end
 end

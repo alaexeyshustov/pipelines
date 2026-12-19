@@ -522,6 +522,15 @@ RSpec.describe "Evaluation::Experiments" do
       }.to(have_enqueued_job(Evaluation::PromptAutoEvalJob).with { |prompt_id:| expect(prompt_id).to eq(Evaluation::Prompt.last.id) })
     end
 
+    it "records the fork origin with its source prompt" do
+      post fork_prompt_evaluation_experiments_path,
+           params: { based_on_prompt_id: based_on.id, system_prompt: "Updated.", user_prompt: "{{input}}" },
+           as: :json
+      expect(Evaluation::Prompt.last.origin).to eq(
+        Evaluation::Prompt::Origin.new(kind: "fork", source_prompt_id: based_on.id, source_experiment_id: nil)
+      )
+    end
+
     it "returns the new prompt id and version" do
       post fork_prompt_evaluation_experiments_path,
            params: { based_on_prompt_id: based_on.id,
@@ -685,6 +694,15 @@ RSpec.describe "Evaluation::Experiments" do
              params: { agent_name: "Emails::ClassifyAgent" },
              as: :json
       }.to(have_enqueued_job(Evaluation::PromptAutoEvalJob).with { |prompt_id:| expect(prompt_id).to eq(Evaluation::Prompt.last.id) })
+    end
+
+    it "records the snapshot origin" do
+      post snapshot_agent_prompt_evaluation_experiments_path,
+           params: { agent_name: "Emails::ClassifyAgent" },
+           as: :json
+      expect(Evaluation::Prompt.last.origin).to eq(
+        Evaluation::Prompt::Origin.new(kind: "snapshot", source_prompt_id: nil, source_experiment_id: nil)
+      )
     end
 
     it "creates a new evaluation prompt" do
