@@ -2,7 +2,7 @@
 version: 2
 producer: rails
 env:
-  RAILS_ENV: test
+  RAILS_ENV: development
 inputs:
 - config/**/*.{rb,yml,yaml}
 - Gemfile
@@ -68,7 +68,7 @@ snapshot:
   config/environment.rb: 73b2e731e02cedb9dc0335e1a35c3a2b7738032e3aa7e62ac32cbb8432b43c69
   config/environments/development.rb: 1044be7925d9d0001a5f5ef9544b5cafad428486a9e525f25748bc338528c448
   config/environments/production.rb: 7b8f163f8dd1d3adaae2719d1998492fc2ff51edab7e753b58b81ab64e80426d
-  config/environments/test.rb: b7b2fb267f2299d85cf124205aea9781b10a89e1896ab68e8bea3af06e8da674
+  config/environments/test.rb: 420a83b5ff441d7fa00a5e01e4ebdb13257f565348c0d00ad443ceb59b85b90d
   config/importmap.rb: e063c356463c79934ce80c5d458e2334214b5d4bedd454dcfc7c25e5831a377b
   config/initializers/active_job_logger.rb: 6158081cf3169400f2c81f3f1a54b0bae8589aaf9e919603cf9d223aafe9b144
   config/initializers/content_security_policy.rb: d9b4e4b943c3b00c59aeb215efde698089988dee7742fd64b147761f265c05b0

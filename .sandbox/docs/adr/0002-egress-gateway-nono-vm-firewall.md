@@ -35,7 +35,9 @@ container had unrestricted outbound access and the host's full-scope
 - **One shared, non-internal bridge** `pipelines-sandbox-net`
   (`--disable-dns`, `metric=200`, labelled `io.pipelines.sandbox.network=shared`).
   The gateway joins it and the default network; agents join only the sandbox
-  bridge, with `--dns=none` and `--add-host sandbox-gateway:<ip>`. The metric
+  bridge, with `--dns=127.0.0.1` (replacing the image's `1.1.1.1`/`1.0.0.1` so
+  accidental DNS lookups fail fast with `ECONNREFUSED` instead of timing out
+  for 20s against the firewall `drop`) and `--add-host sandbox-gateway:<ip>`. The metric
   keeps the gateway's default route on the default network. There is no
   per-agent network lifecycle, so there is no `release`.
 - **Enforcement: a VM-owned nftables table `inet pipelines_sandbox`**, applied
