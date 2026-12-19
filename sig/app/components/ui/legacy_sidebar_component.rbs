@@ -3,8 +3,9 @@ module UI
     class NavItem
       attr_reader label: String
       attr_reader path: String
+      attr_reader exact: bool
 
-      def initialize: (label: String, path: String) -> void
+      def initialize: (label: String, path: String, ?exact: bool) -> void
     end
 
     class NavGroup
@@ -21,12 +22,13 @@ module UI
     def sign_out_path: () -> String
     def nav_groups: () -> Array[NavGroup]
     def group_open?: (NavGroup group) -> bool
-    def active?: (String path) -> bool
+    def active?: (NavItem item) -> bool
     def root_path: () -> String
 
     private
 
     def llm_nav_group: () -> NavGroup
+    def evaluation_nav_group: () -> NavGroup
     def mails_nav_group: () -> NavGroup
     def tag_page_items: () -> Array[NavItem]
     def orchestration_nav_group: () -> NavGroup

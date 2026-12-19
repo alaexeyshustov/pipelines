@@ -15,7 +15,7 @@
         </summary>
         <% group.items.each do |item| %>
           <%= link_to item.label, item.path,
-                class: "block px-6 py-1.5 text-sm #{active?(item.path) ? 'text-gray-900 font-medium bg-gray-50' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'}",
+                class: "block px-6 py-1.5 text-sm #{active?(item) ? 'text-gray-900 font-medium bg-gray-50' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'}",
                 "data-testid": "sidebar-item" %>
         <% end %>
       </details>

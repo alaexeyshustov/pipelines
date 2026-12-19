@@ -1,6 +1,9 @@
 module UI
   class LegacySidebarComponent < ViewComponent::Base
-    NavItem = Data.define(:label, :path)
+    NavItem = Data.define(:label, :path, :exact) do
+      def initialize(label:, path:, exact: false) = super
+    end
+
     NavGroup = Data.define(:label, :items)
 
     def initialize(current_path:, user: nil)
@@ -13,7 +16,7 @@ module UI
     end
 
     def nav_groups
-      [ llm_nav_group, mails_nav_group, orchestration_nav_group, settings_nav_group ]
+      [ llm_nav_group, evaluation_nav_group, mails_nav_group, orchestration_nav_group, settings_nav_group ]
     end
 
     def root_path
@@ -24,8 +27,8 @@ module UI
       group.items.any? { |item| current_path_matches?(item.path) }
     end
 
-    def active?(path)
-      current_path_matches?(path)
+    def active?(item)
+      item.exact ? @current_path.chomp("/") == item.path : current_path_matches?(item.path)
     end
 
     private
@@ -35,9 +38,17 @@ module UI
       NavGroup.new(label: "LLM", items: [
         NavItem.new(label: "Chats",      path: ma.chats_path),
         NavItem.new(label: "Models",     path: ma.models_path),
-        NavItem.new(label: "Monitoring", path: "/monitoring"),
-        NavItem.new(label: "Evaluation", path: "/evaluation"),
-        NavItem.new(label: "Prompts",    path: "/evaluation/prompts")
+        NavItem.new(label: "Monitoring", path: "/monitoring")
+      ])
+    end
+
+    def evaluation_nav_group
+      ma = helpers.main_app
+      NavGroup.new(label: "Evaluation", items: [
+        NavItem.new(label: "Dashboard",   path: ma.evaluation_root_path, exact: true),
+        NavItem.new(label: "Experiments", path: ma.evaluation_experiments_path),
+        NavItem.new(label: "Metrics",     path: ma.evaluation_metrics_path),
+        NavItem.new(label: "Prompts",     path: ma.evaluation_prompts_path)
       ])
     end
 
