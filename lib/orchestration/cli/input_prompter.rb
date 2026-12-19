@@ -33,11 +33,12 @@ module Orchestration
 
       def show_prompt(field)
         choices = field.choices
-        @output.puts("#{field.name} (#{field.accepted_values})") if choices.empty?
-        return if choices.empty?
-
-        @output.puts(field.name)
-        choices.each_with_index { |choice, index| @output.puts("  #{index + 1}) #{choice}") }
+        if choices.empty?
+          @output.puts("#{field.name} (#{field.accepted_values})")
+        else
+          @output.puts(field.name)
+          choices.each_with_index { |choice, index| @output.puts("  #{index + 1}) #{choice}") }
+        end
       end
 
       # A required array without minItems may be left empty.

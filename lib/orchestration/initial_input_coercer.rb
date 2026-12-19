@@ -66,8 +66,8 @@ module Orchestration
 
       # => [value, nil] or [nil, error message]
       def cast(raw)
-        return cast_array(raw) if array? && raw.is_a?(String)
-        return cast_array(strings_of(raw)) if array? && raw.is_a?(Array) && strings_of(raw).size == raw.size
+        texts = raw.is_a?(Array) ? strings_of(raw) : raw
+        return cast_array(texts) if array? && (texts.is_a?(String) || texts.is_a?(Array))
         return cast_scalar(raw) if raw.is_a?(String)
 
         [ nil, "#{name} must be given as text" ]
@@ -75,7 +75,8 @@ module Orchestration
 
       private
 
-      def strings_of(list) = list.filter_map { |value| value if value.is_a?(String) }
+      # The list as strings, or nil when any element is not a String.
+      def strings_of(list) = list.all?(String) ? list.filter_map { |value| value if value.is_a?(String) } : nil
 
       def format = schema["format"]
 
