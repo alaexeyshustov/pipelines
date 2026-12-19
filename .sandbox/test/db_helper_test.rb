@@ -847,7 +847,7 @@ class DbHelperAttachGatewayTest < Minitest::Test
     assert attached.fetch(2).success?, attached.fetch(1)
     assert run, "the agent was not launched: #{calls}"
     [
-      "--network pipelines-sandbox-net", "--dns=none", "--add-host sandbox-gateway:10.89.7.2",
+      "--network pipelines-sandbox-net", "--dns=127.0.0.1", "--add-host sandbox-gateway:10.89.7.2",
       "--cap-drop ALL", "--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID", "--pids-limit 2048",
       "--security-opt no-new-privileges", "--restart=no", "--http-proxy=false",
       "dst=/run/sandbox-ca.crt,ro"

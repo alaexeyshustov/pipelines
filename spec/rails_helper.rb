@@ -16,6 +16,12 @@ end
 
 require 'spec_helper'
 ENV['RAILS_ENV'] ||= 'test'
+# Sandbox containers export proxy env vars for the egress gateway. Ruby's URI#find_proxy runs
+# IPSocket.getaddress on every Faraday request before WebMock intercepts it, which stalls on DNS
+# timeouts when external DNS is blocked. Live evals (EVALS=1) still need the proxy.
+unless ENV['EVALS'] == '1'
+  %w[HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy].each { |var| ENV.delete(var) }
+end
 # LLM_TEST_BACKEND=ollama: point LlmModels at the local model before agent classes read it.
 require_relative 'support/llm_test_backend'
 LlmTestBackend.route_models!

@@ -535,7 +535,7 @@ class SandboxNetworkUnitTest < Minitest::Test
     joined = agent_args.join(" ")
 
     [
-      "--network pipelines-sandbox-net", "--dns=none", "--add-host sandbox-gateway:10.89.7.2", "--restart=no",
+      "--network pipelines-sandbox-net", "--dns=127.0.0.1", "--add-host sandbox-gateway:10.89.7.2", "--restart=no",
       "--http-proxy=false", "--cap-drop ALL", "--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID", "--pids-limit 2048",
       "--security-opt no-new-privileges", "--label io.pipelines.sandbox.egress=gateway",
       *%w[HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy GH_TOKEN].map { "--env #{_1}" },
@@ -969,7 +969,7 @@ class SandboxNetworkCliTest < Minitest::Test
 
     assert status.success?, stderr
     assert run, "expected podman run, got #{calls}"
-    ["--network pipelines-sandbox-net", "--add-host sandbox-gateway:10.89.7.2", "--dns=none", "--cap-drop ALL",
+    ["--network pipelines-sandbox-net", "--add-host sandbox-gateway:10.89.7.2", "--dns=127.0.0.1", "--cap-drop ALL",
      "--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID", "--pids-limit 2048", "--interactive", "--name #{AGENT}", "example/image:tag"].each { assert_includes run, _1 }
     refute_includes run, token
     refute_includes run, "ca-key.pem"

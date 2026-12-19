@@ -218,9 +218,13 @@ module SandboxNetwork
   # Everything `podman run` needs to put an agent behind the gateway. Secrets
   # (the PAT and the proxy URL) are passed by name; run-agent sets their values
   # in the environment, never in argv.
+  # `--dns=127.0.0.1` overwrites the base image's /etc/resolv.conf (1.1.1.1 /
+  # 1.0.0.1) so DNS lookups fail immediately with ECONNREFUSED instead of
+  # hanging 20s against the VM firewall's drop rule (e.g. Ruby's URI#find_proxy
+  # calling IPSocket.getaddress on every Faraday request).
   def agent_args(gateway_ip:, ca_cert:)
     [
-      "--network", NETWORK, "--dns=none", "--add-host", "#{GATEWAY_HOST}:#{gateway_ip}",
+      "--network", NETWORK, "--dns=127.0.0.1", "--add-host", "#{GATEWAY_HOST}:#{gateway_ip}",
       "--add-host", "#{OLLAMA_HOST}:#{gateway_ip}", "--restart=no", "--http-proxy=false",
       "--cap-drop", "ALL", "--cap-add", AGENT_CAPABILITIES.join(","), "--pids-limit", AGENT_PIDS_LIMIT.to_s,
       "--security-opt", "no-new-privileges",
