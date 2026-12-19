@@ -40,7 +40,8 @@ module Evaluation
         name: based_on.name,
         system_prompt: fork_prompt_params[:system_prompt] || based_on.system_prompt,
         user_prompt:   fork_prompt_params[:user_prompt]   || based_on.user_prompt,
-        output_schema: fork_prompt_params[:output_schema] || based_on.output_schema
+        output_schema: fork_prompt_params[:output_schema] || based_on.output_schema,
+        origin:        Evaluation::Prompt::Origin.new(kind: "fork", source_prompt_id: based_on.id)
       ).prompt
     end
 

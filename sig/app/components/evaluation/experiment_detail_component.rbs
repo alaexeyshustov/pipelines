@@ -6,11 +6,10 @@ module Evaluation
     @experiment: Experiment
 
     @judge_model: String?
-    @per_metric_avg: Hash[String, Float]?
+    @per_metric_avg: Hash[String, Float?]?
 
     @metrics: Array[Metric]
     @sample_count: Integer
-    @metric_weights: Hash[String?, Float]?
     @usage: ExperimentUsageQuery::Usage?
     @measurements: ExperimentMeasurementsQuery::Measurements?
     @pass_rate: Float?
@@ -25,7 +24,7 @@ module Evaluation
     def active_prompt: () -> PromptDiffer::promptish?
     def prompt_active?: () -> bool
     def active_prompt_diff?: () -> bool
-    def per_metric_avg: () -> Hash[String, Float]
+    def per_metric_avg: () -> Hash[String, Float?]
     def overall_avg: () -> Float?
     def overall_label: () -> String
     def pass_rate_label: () -> String?
@@ -44,8 +43,6 @@ module Evaluation
     def output_schema_json: () -> String
 
     private
-
-    def metric_weights: () -> Hash[String?, Float]
 
     def setup_header: () -> void
     def header_actions: () -> Array[header_action]

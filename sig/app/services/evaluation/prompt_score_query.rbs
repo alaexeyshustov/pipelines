@@ -1,0 +1,29 @@
+module Evaluation
+  class PromptScoreQuery
+    class Score < Data
+      attr_reader experiment_id: Integer
+      attr_reader score: Float?
+
+      def self.new: (experiment_id: Integer, score: Float?) -> instance
+    end
+
+    class Result < Data
+      attr_reader by_prompt: Hash[Integer, Score]
+
+      def self.new: (by_prompt: Hash[Integer, Score]) -> instance
+    end
+
+    @prompt_ids: Array[Integer]
+
+    def self.call: (prompt_ids: Array[Integer]) -> Result
+    def initialize: (prompt_ids: Array[Integer]) -> void
+    def call: () -> Result
+
+    private
+
+    def latest_experiment_ids: () -> Hash[Integer, Integer]
+    def scores_for: (Hash[Integer, Integer] latest) -> Hash[Integer, Score]
+    def metrics_by_agent: (Array[String] agent_names) -> Hash[String?, Array[Metric]]
+    def score_for: (Integer experiment_id, Hash[Integer, Hash[String, Float?]] averages, Array[Metric] metrics) -> Score
+  end
+end

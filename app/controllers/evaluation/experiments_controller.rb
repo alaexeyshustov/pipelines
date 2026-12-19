@@ -42,7 +42,8 @@ module Evaluation
         name: agent.name,
         system_prompt: agent.prompt,
         user_prompt: "{{input}}",
-        output_schema: agent.output_schema
+        output_schema: agent.output_schema,
+        origin: Evaluation::Prompt::Origin.new(kind: "snapshot")
       ).prompt
 
       render json: { id: prompt.id, version: prompt.version }

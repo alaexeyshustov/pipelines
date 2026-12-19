@@ -2,6 +2,30 @@ module Evaluation
   class Prompt < ApplicationRecord
     self.table_name = "evaluation_prompts"
 
+    # Where a version came from, stored under `metadata["origin"]`. Legacy rows have none.
+    Origin = Data.define(:kind, :source_prompt_id, :source_experiment_id)
+
+    class Origin
+      KINDS = %w[snapshot fork improver].freeze
+
+      def initialize(kind:, source_prompt_id: nil, source_experiment_id: nil) = super
+
+      def self.parse(metadata)
+        parsed = JSON.parse(metadata.to_s) if metadata.present?
+        origin = parsed["origin"] if parsed.is_a?(Hash)
+        return unless origin.is_a?(Hash) && KINDS.include?(origin["kind"])
+
+        new(kind: origin["kind"].to_s, source_prompt_id: integer_or_nil(origin["source_prompt_id"]), source_experiment_id: integer_or_nil(origin["source_experiment_id"]))
+      rescue JSON::ParserError
+        nil
+      end
+
+      def self.integer_or_nil(value) = value.is_a?(Integer) ? value : nil
+      private_class_method :integer_or_nil
+
+      def to_metadata_json = { origin: to_h.compact }.to_json
+    end
+
     has_many :experiments, class_name: "Evaluation::Experiment", dependent: :nullify
     has_many :samples, class_name: "Evaluation::Sample", dependent: :nullify
 
@@ -43,6 +67,8 @@ module Evaluation
 
     # A version may go live once it has a completed experiment or was live before.
     def activatable? = activated_at.present? || experiments.exists?(status: :completed)
+
+    def origin = Origin.parse(metadata)
 
     def label = "v#{version}"
 

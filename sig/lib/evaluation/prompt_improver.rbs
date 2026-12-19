@@ -13,6 +13,8 @@ module Evaluation
 
     private
 
+    def create_version: (Prompt current_prompt, Hash[Symbol, String] improved) -> Prompt
+    def improver_origin: () -> Prompt::Origin
     def evaluation_data: () -> Array[Justification]
     def metrics: (Prompt current_prompt) -> Array[Metric]
     def build_improvement_message: (current_prompt: Prompt, evaluation_data: Array[Justification], metrics: Array[Metric]) -> String

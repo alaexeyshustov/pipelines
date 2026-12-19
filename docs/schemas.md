@@ -491,7 +491,7 @@ Models live in `app/models/evaluation/` (see [evals.md](evals.md)). Scores are n
 | `evaluation_dataset_samples.source_run_id` | integer | nullable |
 
 ### evaluation_prompts
-`name` (agent), `version`, `system_prompt`, `user_prompt`, `output_schema` (JSON), `metadata`. Immutable versions.
+`name` (agent), `version`, `system_prompt`, `user_prompt`, `output_schema` (JSON), `metadata`. Immutable versions. `metadata.origin` records where a version came from: `{"origin": {"kind": "snapshot"|"fork"|"improver", "source_prompt_id"?, "source_experiment_id"?}}` (nil ids omitted); legacy rows have none.
 
 ### evaluation_experiments
 | Column | Type | Notes |

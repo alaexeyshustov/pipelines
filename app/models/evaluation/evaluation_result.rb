@@ -14,11 +14,21 @@ module Evaluation
     end
 
     def self.per_metric_averages(experiment)
-      averages = joins(justification_join_source)
-                 .where(experiment: experiment)
-                 .group(Justification.arel_table[:metric_name])
-                 .average(arel_table[:score]) # : Hash[String, Float]
-      averages.transform_keys(&:to_s)
+      per_metric_averages_by_experiment([ experiment.id ]).fetch(experiment.id) { {} } # : Hash[String, Float?]
+    end
+
+    # One query for any number of experiments. A metric whose scores are all nil averages to nil.
+    def self.per_metric_averages_by_experiment(experiment_ids)
+      averages = average_scores_by_experiment_and_metric(experiment_ids)
+      averages.group_by { |(experiment_id, _), _| experiment_id }
+              .transform_values { |rows| rows.to_h { |(_, metric_name), average| [ metric_name.to_s, average&.to_f ] } }
+    end
+
+    def self.average_scores_by_experiment_and_metric(experiment_ids)
+      joins(justification_join_source)
+        .where(experiment_id: experiment_ids)
+        .group(arel_table[:experiment_id], Justification.arel_table[:metric_name])
+        .average(arel_table[:score]) # : Hash[[Integer, String], Float?]
     end
 
     def self.justification_join_source

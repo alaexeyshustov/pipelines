@@ -29,10 +29,6 @@ module Evaluation
 
     private
 
-    def metric_weights
-      @metric_weights ||= metrics.to_h { |m| [ m.name, m.weight.to_f ] }
-    end
-
     def setup_header
       with_header(title: @experiment.name, parent: { label: "Experiments", url: helpers.evaluation_experiments_path }) do |h|
         header_actions.each { |action| h.with_action(**action) }
@@ -73,14 +69,8 @@ module Evaluation
       @per_metric_avg ||= @experiment.per_metric_averages
     end
 
-    # Weighted grade (0.0..1.0): metric averages weighted by Metric#weight, like Evaluation::SampleGrade.
-    def overall_avg
-      graded = per_metric_avg.slice(*metric_weights.keys)
-      return if graded.empty?
-
-      total = graded.keys.sum { |name| metric_weights.fetch(name) }
-      graded.sum { |name, avg| avg * metric_weights.fetch(name) } / total unless total.zero?
-    end
+    # Weighted grade (0.0..1.0): metric averages weighted by Metric#weight, see Evaluation::WeightedGrade.
+    def overall_avg = WeightedGrade.call(scores: per_metric_avg, metrics:)
 
     def overall_label = ScoreFormatter.percent(overall_avg, digits: 1)
     def pass_rate_label = @pass_rate && ScoreFormatter.percent(@pass_rate, digits: 1)
