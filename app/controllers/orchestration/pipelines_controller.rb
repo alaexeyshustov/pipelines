@@ -30,15 +30,13 @@ module Orchestration
     end
 
     def run
-      form = Orchestration::PipelineRunForm.new(pipeline: @pipeline, initial_input_params: params[:initial_input],
-                                                target_step: target_step)
+      result = Orchestration::StartPipelineRun.call(pipeline: @pipeline, input: initial_input, target_step: target_step)
       path = orchestration_pipeline_path(@pipeline)
 
-      if form.save
-        PipelineRunJob.perform_later(form.pipeline_run.id)
+      if result.success?
         redirect_to path, notice: "Pipeline run triggered."
       else
-        redirect_to path, alert: form.errors.full_messages.first || "Failed to trigger pipeline run."
+        redirect_to path, alert: result.error&.messages&.first || "Failed to trigger pipeline run."
       end
     end
 
@@ -70,6 +68,11 @@ module Orchestration
     end
 
     private
+
+    def initial_input
+      raw = params[:initial_input]
+      raw.is_a?(ActionController::Parameters) ? raw.to_unsafe_h : {}
+    end
 
     def target_step
       @pipeline.steps.find(params[:step_id]) if params[:step_id].present?

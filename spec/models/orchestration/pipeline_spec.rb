@@ -33,6 +33,62 @@ RSpec.describe Orchestration::Pipeline do
     end
   end
 
+  describe '#first_enabled_step?' do
+    let(:pipeline) { create(:orchestration_pipeline) }
+
+    it 'is true for the first enabled step and false for a later one' do
+      first = create(:orchestration_step, pipeline: pipeline, position: 1)
+      second = create(:orchestration_step, pipeline: pipeline, position: 2)
+
+      expect([ pipeline.first_enabled_step?(first), pipeline.first_enabled_step?(second) ]).to eq([ true, false ])
+    end
+
+    it 'skips a disabled first step' do
+      disabled = create(:orchestration_step, pipeline: pipeline, position: 1, enabled: false)
+      enabled = create(:orchestration_step, pipeline: pipeline, position: 2)
+
+      expect([ pipeline.first_enabled_step?(disabled), pipeline.first_enabled_step?(enabled) ]).to eq([ false, true ])
+    end
+
+    it 'is false when the pipeline has no enabled step' do
+      step = create(:orchestration_step, pipeline: pipeline, position: 1, enabled: false)
+
+      expect(pipeline.first_enabled_step?(step)).to be(false)
+    end
+  end
+
+  describe '#asks_initial_input?' do
+    let(:schema) { { 'type' => 'object', 'properties' => { 'date' => { 'type' => 'string' } } } }
+    let(:pipeline) { create(:orchestration_pipeline, initial_input_schema: schema) }
+    let!(:first) { create(:orchestration_step, pipeline: pipeline, position: 1) }
+    let!(:second) { create(:orchestration_step, pipeline: pipeline, position: 2) }
+
+    it 'is false without a schema, with or without a step' do
+      bare = create(:orchestration_pipeline)
+      step = create(:orchestration_step, pipeline: bare, position: 1)
+
+      expect([ bare.asks_initial_input?, bare.asks_initial_input?(step) ]).to eq([ false, false ])
+    end
+
+    it 'is true for a schema and no step (a full run)' do
+      expect(pipeline.asks_initial_input?).to be(true)
+    end
+
+    it 'is true for the first enabled step' do
+      expect(pipeline.asks_initial_input?(first)).to be(true)
+    end
+
+    it 'is false for a later step' do
+      expect(pipeline.asks_initial_input?(second)).to be(false)
+    end
+
+    it 'follows the first enabled step when the first one is disabled' do
+      first.update!(enabled: false)
+
+      expect([ pipeline.asks_initial_input?(first), pipeline.asks_initial_input?(second) ]).to eq([ false, true ])
+    end
+  end
+
   describe 'associations' do
     it 'destroys steps when pipeline is destroyed' do
       pipeline = create(:orchestration_pipeline)

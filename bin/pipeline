@@ -104,9 +104,25 @@ module PipelineCLI
       end
     end
 
+    class Run < Dry::CLI::Command
+      desc "Start an orchestration pipeline run"
+
+      option :pipeline, desc: "Pipeline id or name (required)"
+      option :step,     desc: "Run only this step (id or name)"
+      option :inline,   type: :flag, desc: "Run in this process instead of enqueueing the job"
+
+      argument :inputs, type: :array, desc: "Initial input as key=value pairs, e.g. providers=gmail,yahoo"
+
+      def call(pipeline: nil, step: nil, inline: false, inputs: [], **)
+        command = Orchestration::Cli::RunCommand.new(input: $stdin, output: $stdout, error: $stderr, interactive: $stdin.tty?)
+        exit command.call(pipeline:, step:, inputs:, inline:)
+      end
+    end
+
     register "test",           TestProviders
     register "setup",          SetupProviders
     register "upload_gist",    UploadGist
+    register "run",            Run
   end
 end
 

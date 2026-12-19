@@ -1,0 +1,31 @@
+module Orchestration
+  module Cli
+    interface _Input
+      def gets: () -> String?
+    end
+
+    interface _Output
+      def puts: (?String) -> void
+      def print: (String) -> void
+    end
+
+    class InputPrompter
+      class Aborted < StandardError
+      end
+
+      @input: _Input
+      @output: _Output
+
+      def initialize: (input: _Input, output: _Output) -> void
+      def ask: (InitialInputCoercer::Field field) -> String
+
+      private
+
+      def read_answer: () -> String
+      def show_prompt: (InitialInputCoercer::Field field) -> void
+      def blank_allowed?: (InitialInputCoercer::Field field) -> bool
+      def check: (InitialInputCoercer::Field field, String answer) -> [String?, String?]
+      def resolve_choices: (InitialInputCoercer::Field field, String answer) -> String
+    end
+  end
+end

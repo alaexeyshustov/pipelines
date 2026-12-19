@@ -7,7 +7,7 @@
     </label>
 
     <% if field[:kind] == :hardcoded %>
-      <p class="text-sm text-gray-700"><%= hardcoded_display(field[:schema]) %></p>
+      <p class="text-sm text-gray-700"><%= hardcoded_display(field[:name]) %></p>
     <% elsif field[:kind] == :checkboxes %>
       <div id="<%= field_id %>" class="flex flex-wrap gap-3">
         <% field[:schema]["items"]["enum"].each do |option| %>
