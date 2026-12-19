@@ -1,13 +1,16 @@
 {
   "input": { "mime_type": "image/png", "filename": "scan_letter.png", "file": "scan.png" },
-  "blanked_paragraph": 3,
-  "visible_paragraphs": [
-    "Thank you for your application and for the time you spent on our online assessment.",
-    "We would like to invite you to a first interview with our engineering lead",
-    "If the proposed date does not suit you, please reply to this letter by 10 November 2026",
-    "We look forward to meeting you."
-  ],
-  "gap": { "after": "will be held in English.", "before": "If the proposed date does not suit you" },
-  "blanked_markers": ["17 November", "10:30", "room 3.14", "valid ID"],
-  "placeholder_pattern": "^\\s*(\\[[^\\]]{0,40}\\]|!\\[[^\\]]*\\]\\([^)]*\\))?\\s*$"
+  "expected": {
+    "blanked_paragraph": 3,
+    "visible_paragraphs": [
+      "Subject: Your application for the position of Backend Developer (Ref. NX-4471)",
+      "Thank you for your application and for the time you spent on our online assessment.",
+      "We would like to invite you to a first interview with our engineering lead",
+      "If the proposed date does not suit you, please reply to this letter by 10 November 2026",
+      "We look forward to meeting you."
+    ],
+    "gap": { "after": "will be held in English.", "before": "If the proposed date does not suit you" },
+    "blanked_markers": ["17 November", "10:30", "room 3.14", "valid ID"],
+    "placeholder_pattern": "^\\s*(\\[(?:illegible|blank|redacted|unreadable|empty|missing)\\])?\\s*$"
+  }
 }

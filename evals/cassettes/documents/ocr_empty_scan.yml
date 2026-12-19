@@ -1,0 +1,71 @@
+---
+http_interactions:
+- request:
+    method: post
+    uri: https://api.mistral.ai/v1/ocr
+    body:
+      encoding: UTF-8
+      string: '{"model":"mistral-ocr-latest","document":{"type":"document_url","document_url":"data:application/pdf;base64,JVBERi0xLjQKJdPr6eEKMSAwIG9iago8PC9UaXRsZSAoYWJvdXQ6YmxhbmspCi9DcmVhdG9yIChNb3ppbGxhLzUuMCBcKE1hY2ludG9zaDsgSW50ZWwgTWFjIE9TIFggMTBfMTVfN1wpIEFwcGxlV2ViS2l0LzUzNy4zNiBcKEtIVE1MLCBsaWtlIEdlY2tvXCkgSGVhZGxlc3NDaHJvbWUvMTU4LjAuMC4wIFNhZmFyaS81MzcuMzYpCi9Qcm9kdWNlciAoU2tpYS9QREYgbTE1OCkKL0NyZWF0aW9uRGF0ZSAoRDoyMDI2MTIxNTEzMTEwMSswMCcwMCcpCi9Nb2REYXRlIChEOjIwMjYxMjE1MTMxMTAxKzAwJzAwJyk+PgplbmRvYmoKMyAwIG9iago8PC9MZW5ndGggMD4+IHN0cmVhbQoKZW5kc3RyZWFtCmVuZG9iagoyIDAgb2JqCjw8L1R5cGUgL1BhZ2UKL1Jlc291cmNlcyA8PC9Qcm9jU2V0IFsvUERGIC9UZXh0IC9JbWFnZUIgL0ltYWdlQyAvSW1hZ2VJXT4+Ci9NZWRpYUJveCBbMCAwIDU5NS45MTk5OCA4NDIuODhdCi9Db250ZW50cyAzIDAgUgovVGFicyAvUwovUGFyZW50IDQgMCBSPj4KZW5kb2JqCjQgMCBvYmoKPDwvVHlwZSAvUGFnZXMKL0NvdW50IDEKL0tpZHMgWzIgMCBSXT4+CmVuZG9iago1IDAgb2JqCjw8L1R5cGUgL0NhdGFsb2cKL1BhZ2VzIDQgMCBSCi9WaWV3ZXJQcmVmZXJlbmNlcyA8PC9UeXBlIC9WaWV3ZXJQcmVmZXJlbmNlcwovRGlzcGxheURvY1RpdGxlIHRydWU+Pj4+CmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAwMDAwMDM0NCAwMDAwMCBuIAowMDAwMDAwMjk3IDAwMDAwIG4gCjAwMDAwMDA1MDggMDAwMDAgbiAKMDAwMDAwMDU2MyAwMDAwMCBuIAp0cmFpbGVyCjw8L1NpemUgNgovUm9vdCA1IDAgUgovSW5mbyAxIDAgUj4+CnN0YXJ0eHJlZgo2ODAKJSVFT0YK"}}'
+    headers:
+      User-Agent:
+      - Faraday v2.16.0
+      Authorization:
+      - Bearer <MISTRAL_BEARER>
+      Content-Type:
+      - application/json
+      Accept-Encoding:
+      - gzip;q=1.0,deflate;q=0.6,identity;q=0.3
+      Accept:
+      - "*/*"
+  response:
+    status:
+      code: 200
+      message: OK
+    headers:
+      Date:
+      - Tue, 15 Dec 2026 15:25:14 GMT
+      Content-Type:
+      - application/json
+      Transfer-Encoding:
+      - chunked
+      Connection:
+      - keep-alive
+      Set-Cookie:
+      - __cf_bm=029TryqX8qEpFMWMjTRCTHBGjBnaUG9HTjrOMdu61M8-1797348314.2124755-1.0.1.1-FL.7k.9qFblpot0IIX0cxFrvEO4cWfw3b.FMaP43Ri8J.Jspp6nF6A7lh3MVNx1A1NwHuYmyije2uwijXkBzJHqClWCrtIsv6Kgfp2vIMOIUbE.XOobRyz3aLpYSIs8M;
+        HttpOnly; SameSite=None; Partitioned; Secure; Path=/; Domain=mistral.ai; Expires=Tue,
+        15 Dec 2026 15:55:14 GMT
+      Mistral-Correlation-Id:
+      - 01a27a4e-cc73-7313-9526-d4b85467484a
+      X-Kong-Request-Id:
+      - 01a27a4e-cc73-7313-9526-d4b85467484a
+      X-Ratelimit-Limit-Ocr-Pages-Minute:
+      - '1250'
+      X-Ratelimit-Remaining-Ocr-Pages-Minute:
+      - '1248'
+      X-Ratelimit-Ocr-Pages-Query-Cost:
+      - '1'
+      X-Envoy-Upstream-Service-Time:
+      - '512'
+      Server:
+      - cloudflare
+      Access-Control-Allow-Origin:
+      - "*"
+      X-Kong-Upstream-Latency:
+      - '513'
+      X-Kong-Proxy-Latency:
+      - '12'
+      X-Content-Type-Options:
+      - nosniff
+      Cf-Cache-Status:
+      - DYNAMIC
+      Strict-Transport-Security:
+      - max-age=15552000; includeSubDomains; preload
+      Cf-Ray:
+      - a6a675b3de51aca7-TXL
+      Alt-Svc:
+      - h3=":443"; ma=86400
+    body:
+      encoding: ASCII-8BIT
+      string: '{"pages":[{"index":0,"markdown":"","images":[],"tables":[],"hyperlinks":[],"header":null,"footer":null,"dimensions":{"dpi":87,"height":1019,"width":721},"confidence_scores":null,"blocks":[]}],"model":"mistral-ocr-latest","document_annotation":null,"usage_info":{"pages_processed":1,"doc_size_bytes":873}}'
+  recorded_at: Tue, 15 Dec 2026 15:25:14 GMT
+recorded_with: VCR 6.4.1

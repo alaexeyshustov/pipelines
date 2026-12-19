@@ -54,6 +54,12 @@ Each sample also stores what the agent alone cost, copied from the trial: `durat
 - Run the gate: `EVALS=1 OPENAI_API_KEY=... MISTRAL_API_KEY=... bundle exec rspec spec/evals`. Needs real provider keys. Interactions are recorded to `spec/cassettes/evals/*.yml` (VCR `new_episodes`) and replayed afterwards; delete a cassette to re-record. Check that cassettes hold no secrets before committing (VCR filters the known key env vars).
 - Add a case: append to the agent's `golden [...]`. Add an agent: subclass `AgentEvaluation` (`agent`, `golden`, `evaluation`) and add a matching `*_evaluation_spec.rb`.
 
+## Step cases
+
+The model-backed document steps (OCR, tags, embedding and duplicates) have their own cases in `evals/`, apart from the agent gate above: `evals/documents/<case>/`, cassettes in `evals/cassettes` (the gate's are in `spec/cassettes/evals`). They are run locally only; see [evals/README.md](../evals/README.md) for running, re-recording and the run artifacts.
+
+They use `evaluates_step` instead of RubyLLM's `evaluates`: `evaluates` fails `:measured` trials, which criteria without a minimum produce, and these cases start without minimums.
+
 ## Prompt Versioning
 
 `Evaluation::Prompt` rows are immutable snapshots, apart from `active` and `activated_at`. New versions come from `Evaluation::PromptImprover` (improved prompts), agent snapshots and the wizard's fork; all three create the row through `Evaluation::PromptCreator`. At creation time, `output_schema` is copied from the associated `Orchestration::Agent`, making the version a complete point-in-time snapshot of the agent's evaluation configuration.

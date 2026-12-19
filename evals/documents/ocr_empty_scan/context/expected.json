@@ -1,5 +1,7 @@
 {
-  "email": { "id": 1, "provider": "gmail", "provider_message_id": "fake-msg-0001", "subject": "Scans from the office" },
+  "email": { "id": 1, "provider": "gmail", "provider_message_id": "fake-msg-0001", "subject": "Scans from the office",
+    "from_address": "office@northwind.example", "to": "testperson@example.com", "date": "2026-11-03T09:00:00Z",
+    "body": "Hello, the scan and my notes from today are attached." },
   "attachments": [
     { "id": "att-1", "filename": "scan.pdf", "mime_type": "application/pdf", "file": "blank.pdf" },
     { "id": "att-2", "filename": "notes.txt", "mime_type": "text/plain", "content": "Call the recruiter back on Monday about the second interview." }
