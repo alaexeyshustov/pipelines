@@ -9,9 +9,9 @@ module Orchestration
     validate :initial_input_valid, unless: :continues_source_run?
 
     # +target_step+ runs that step alone; a later step continues the latest run's chain, the first one starts a new chain.
-    def initialize(pipeline:, initial_input_params: nil, target_step: nil)
+    def initialize(pipeline:, initial_input: nil, target_step: nil)
       @pipeline = pipeline
-      @initial_input_params = initial_input_params
+      @initial_input = initial_input
       @target_step = target_step
     end
 
@@ -72,11 +72,8 @@ module Orchestration
     def source_run
       return @source_run if defined?(@source_run)
 
-      @source_run = target_step && !first_enabled_step? ? @pipeline.latest_run : nil
-    end
-
-    def first_enabled_step?
-      @pipeline.enabled_steps.first&.id == target_step&.id
+      step = target_step
+      @source_run = step && !@pipeline.first_enabled_step?(step) ? @pipeline.latest_run : nil
     end
 
     def continues_source_run?
@@ -96,6 +93,11 @@ module Orchestration
     def initial_input_valid
       return if @pipeline.initial_input_schema.blank?
 
+      coercion.errors.each { |message| errors.add(:base, message) }
+      validate_against_schema if coercion.errors.empty?
+    end
+
+    def validate_against_schema
       Orchestration::SchemaValidator.new(@pipeline.initial_input_schema).validate!(extract_initial_input)
     rescue Orchestration::SchemaValidator::Error => e
       errors.add(:base, e.message)
@@ -104,29 +106,15 @@ module Orchestration
     def extract_initial_input
       return @extracted_input if defined?(@extracted_input)
 
-      @extracted_input = if @pipeline.initial_input_schema.blank?
-        nil
-      else
-        user_input = @initial_input_params&.to_unsafe_h&.deep_stringify_keys || empty_object
-        user_input.merge(hardcoded_values(@pipeline.initial_input_schema))
-      end
+      @extracted_input = @pipeline.initial_input_schema.blank? ? nil : coercion.input.merge(coercer.hardcoded_values)
     end
 
-    def hardcoded_values(schema)
-      collector = {} # : Hash[String, json_object_value]
-      (schema["properties"] || empty_object).each_with_object(collector) do |(key, prop), memo|
-        next unless prop["format"] == "hardcoded"
-
-        memo[key] = hardcoded_value_for(prop)
-      end
+    def coercion
+      @coercion ||= coercer.coerce(@initial_input || {})
     end
 
-    def hardcoded_value_for(prop)
-      if prop["type"] == "array"
-        prop["const"] || prop.dig("items", "enum") || []
-      else
-        prop["const"] || prop["enum"]&.first
-      end
+    def coercer
+      @coercer ||= InitialInputCoercer.new(@pipeline.initial_input_schema || empty_object)
     end
   end
 end

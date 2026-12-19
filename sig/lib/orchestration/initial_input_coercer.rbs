@@ -1,0 +1,75 @@
+module Orchestration
+  class InitialInputCoercer
+    BOOLEANS: Hash[String, bool]
+    DATE_FORMAT: Regexp
+    DECIMAL_FORMAT: Regexp
+
+    # A String, or the Array of Strings a form posts for an array field.
+    type raw_value = String | Array[String]
+
+    class Result < Data
+      attr_reader input: Hash[String, json_object_value]
+      attr_reader errors: Array[String]
+
+      def self.new: (input: Hash[String, json_object_value], errors: Array[String]) -> instance
+    end
+
+    class Field
+      attr_reader name: String
+      attr_reader schema: json_object
+      attr_reader required: bool
+
+      def initialize: (name: String, schema: json_object, required: bool) -> void
+
+      def kind: () -> Symbol
+      def hardcoded?: () -> bool
+      def array?: () -> bool
+      def min_items: () -> Integer?
+      def choices: () -> Array[String]
+      def accepted_values: () -> String
+      def usage: () -> String
+      def hardcoded_value: () -> json_object_value
+      def cast: (json_object_value raw) -> [json_object_value, String?]
+
+      private
+
+      def strings_of: (Array[json_object_value] list) -> Array[String]
+      def format: () -> json_object_value
+      def type: () -> json_object_value
+      def items: () -> json_object
+      def numeric?: () -> bool
+      def choices_array?: () -> bool
+      def choices_string?: () -> bool
+      def failure: (String message) -> [nil, String]
+      def cast_scalar: (String raw) -> [json_object_value, String?]
+      def cast_boolean: (String text) -> [json_object_value, String?]
+      def cast_integer: (String text) -> [json_object_value, String?]
+      def cast_number: (String text) -> [json_object_value, String?]
+      def cast_text: (String text) -> [json_object_value, String?]
+      def real_date?: (String text) -> bool
+      def cast_array: (raw_value raw) -> [json_object_value, String?]
+      def cast_items: (Array[String] texts) -> [json_object_value, String?]
+      def array_error: (Array[String] values) -> String?
+    end
+
+    @schema: json_object
+    @fields: Array[Field]?
+
+    def initialize: (json_object schema) -> void
+    def fields: () -> Array[Field]
+    def field: (String name) -> Field
+    def coerce: (Hash[String, json_object_value] raw) -> Result
+    def missing_required: (Hash[String, json_object_value] raw) -> Array[String]
+    def hardcoded_values: () -> Hash[String, json_object_value]
+
+    private
+
+    def properties: () -> json_object
+    def required_names: () -> Array[String]
+    def askable?: (Field field) -> bool
+    def blank?: (json_object_value value) -> bool
+    def unsettable_keys: (Hash[String, json_object_value] raw) -> Array[String]
+    def coerce_field: (Field field, json_object_value value) -> [json_object_value, String?]
+    def blank_text?: (json_object_value value) -> bool
+  end
+end

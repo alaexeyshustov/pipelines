@@ -15,25 +15,20 @@ module UI
     end
 
     def fields
-      properties.map do |field_name, field_schema|
+      coercer.fields.map do |field|
         {
-          name:     field_name,
-          schema:   field_schema,
-          kind:     field_kind(field_schema),
-          required: required_fields.include?(field_name),
-          description: field_schema["description"],
-          hint:     @hints[field_name]
+          name:     field.name,
+          schema:   field.schema,
+          kind:     field.kind,
+          required: field.required,
+          description: field.schema["description"],
+          hint:     @hints[field.name]
         }
       end
     end
 
-    def hardcoded_display(field_schema)
-      value = if field_schema["type"] == "array"
-        field_schema["const"] || field_schema.dig("items", "enum") || []
-      else
-        field_schema["const"] || field_schema["enum"]&.first
-      end
-
+    def hardcoded_display(field_name)
+      value = coercer.hardcoded_values[field_name]
       value.is_a?(Array) ? value.join(", ") : value.to_s
     end
 
@@ -44,35 +39,8 @@ module UI
 
     private
 
-    def properties
-      @schema.fetch("properties", {})
-    end
-
-    def required_fields
-      @schema.fetch("required", [])
-    end
-
-    def field_kind(schema)
-      if schema["format"] == "hardcoded"   then :hardcoded
-      elsif array_with_checkboxes?(schema) then :checkboxes
-      elsif schema["format"] == "date"     then :date
-      elsif string_with_enum?(schema)      then :select
-      elsif schema["type"] == "boolean"    then :boolean
-      elsif numeric_type?(schema)          then :number
-      else :text
-      end
-    end
-
-    def numeric_type?(schema)
-      %w[integer number].include?(schema["type"])
-    end
-
-    def array_with_checkboxes?(schema)
-      schema["type"] == "array" && schema.dig("items", "enum").present?
-    end
-
-    def string_with_enum?(schema)
-      schema["type"] == "string" && schema["enum"].present?
+    def coercer
+      @coercer ||= Orchestration::InitialInputCoercer.new(@schema)
     end
   end
 end
