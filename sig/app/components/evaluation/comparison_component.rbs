@@ -3,11 +3,23 @@ module Evaluation
     @result: Evaluation::Comparison::ComparisonResult
     @baseline_experiment: Evaluation::Experiment
     @candidate_experiment: Evaluation::Experiment
+    @baseline_measurements: ExperimentMeasurementsQuery::Measurements?
+    @candidate_measurements: ExperimentMeasurementsQuery::Measurements?
 
-    def initialize: (result: Evaluation::Comparison::ComparisonResult, baseline_experiment: Evaluation::Experiment, candidate_experiment: Evaluation::Experiment) -> void
+    def initialize: (result: Evaluation::Comparison::ComparisonResult, baseline_experiment: Evaluation::Experiment, candidate_experiment: Evaluation::Experiment, ?baseline_measurements: ExperimentMeasurementsQuery::Measurements?, ?candidate_measurements: ExperimentMeasurementsQuery::Measurements?) -> void
     def metric_names: () -> Array[String]
     def delta_class: (Numeric? delta) -> String
     def format_delta: (Numeric? delta) -> String
     def format_score: (Numeric? score) -> String
+    def baseline_latency: () -> String
+    def candidate_latency: () -> String
+    def baseline_agent_cost: () -> String
+    def candidate_agent_cost: () -> String
+    def latency_delta_label: () -> String
+
+    private
+
+    def latency_label: (ExperimentMeasurementsQuery::Measurements? measurements) -> String
+    def agent_cost_label: (ExperimentMeasurementsQuery::Measurements? measurements) -> String
   end
 end

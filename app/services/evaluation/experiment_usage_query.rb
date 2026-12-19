@@ -6,13 +6,16 @@ module Evaluation
   #
   # Only succeeded attempts are summed. Cost is the sum of recorded totals; attempts whose model has no
   # pricing contribute tokens but no cost. +models+ counts attempts per model that actually answered, so a
-  # fallback shows up there. Experiments without usage map to EMPTY.
+  # fallback shows up there. +cost+ covers all of it (total LLM cost incl. the judge); +judge_cost+ is the part of it
+  # recorded by the judge (operation 'judgment'). The agent's own cost is per sample (ExperimentMeasurementsQuery).
+  # Experiments without usage map to EMPTY.
   class ExperimentUsageQuery
-    Usage = Data.define(:input_tokens, :output_tokens, :total_tokens, :cache_read_tokens, :cost, :calls, :models)
+    Usage = Data.define(:input_tokens, :output_tokens, :total_tokens, :cache_read_tokens, :cost, :judge_cost, :calls,
+                        :models)
     Result = Data.define(:by_experiment)
 
     EMPTY = Usage.new(input_tokens: 0, output_tokens: 0, total_tokens: 0, cache_read_tokens: 0, cost: BigDecimal("0"),
-                      calls: 0, models: {}).freeze
+                      judge_cost: BigDecimal("0"), calls: 0, models: {}).freeze
 
     def self.call(experiment_ids:)
       new(experiment_ids:).call
@@ -25,8 +28,9 @@ module Evaluation
     def call
       totals = totals_by_experiment
       models = models_by_experiment
+      judge_costs = judge_costs_by_experiment
       by_experiment = Hash.new(EMPTY).merge(
-        totals.to_h { |id, row| [ id, build_usage(row, models.fetch(id) { {} }) ] }
+        totals.to_h { |id, row| [ id, build_usage(row, models.fetch(id) { {} }, judge_costs.fetch(id) { BigDecimal("0") }) ] }
       )
       Result.new(by_experiment:)
     end
@@ -47,6 +51,10 @@ module Evaluation
       rows.to_h { |id, *row| [ id, row ] }
     end
 
+    def judge_costs_by_experiment
+      scope.where(operation: "judgment").group(:owner_id).sum(:total_cost).transform_values { |cost| BigDecimal(cost.to_s) }
+    end
+
     def models_by_experiment
       memo = {} # : Hash[Integer, Hash[String, Integer]]
       scope.group(:owner_id, :model).count.each do |(id, model), count| # steep:ignore
@@ -55,10 +63,10 @@ module Evaluation
       memo
     end
 
-    def build_usage(row, models)
+    def build_usage(row, models, judge_cost)
       calls, input, output, cache_read, cost = row.map(&:to_s)
       Usage.new(input_tokens: input.to_i, output_tokens: output.to_i, total_tokens: input.to_i + output.to_i,
-                cache_read_tokens: cache_read.to_i, cost: BigDecimal(cost.to_s), calls: calls.to_i, models: models)
+                cache_read_tokens: cache_read.to_i, cost: BigDecimal(cost.to_s), judge_cost: judge_cost, calls: calls.to_i, models: models)
     end
   end
 end

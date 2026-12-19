@@ -1,0 +1,5 @@
+module Evaluation
+  class Percentile
+    def self.call: (Array[Integer] values, Float p) -> Integer?
+  end
+end

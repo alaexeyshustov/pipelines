@@ -17,8 +17,20 @@ RSpec.describe Evaluation::Regression::EmailsClassifierEvaluation do
 
   # Live regression gate: needs real credentials, so it is skipped unless EVALS=1 (see docs/evals.md).
   describe "regression gate", :eval, vcr: { cassette_name: "evals/emails_classifier" } do
-    extend RubyLLM::Evaluation::RSpec
+    # One example per case (what RubyLLM::Evaluation::RSpec.evaluates defines), plus a log line with the agent's
+    # cost, tokens and time. Those numbers are reported, never asserted.
+    described_class.cases.each do |test_case|
+      it("#{described_class.name}: #{test_case.name}") do
+        report = described_class.run(dataset: [ test_case ])
+        agent = report.trials.first&.result
+        if agent
+          line = described_class.report_line(name: test_case.name, agent: agent,
+                                             seconds: described_class.agent_durations[test_case.inputs])
+          RSpec.configuration.reporter.message(line)
+        end
 
-    evaluates described_class
+        expect(report).to be_passed, report.to_s
+      end
+    end
   end
 end

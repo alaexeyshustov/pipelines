@@ -27,7 +27,7 @@
       { key: "name",       label: "Name",    cell: ->(e) { e.name } },
       { key: "status",     label: "Status",  cell: ->(e) { e.status.to_s } },
       { key: "prompt",     label: "Prompt",  cell: ->(e) { e.prompt&.name.to_s } },
-      { key: "cost",       label: "Cost",    variant: :subtle, cell: ->(e) { Evaluation::ScoreFormatter.cost(@usage_by_experiment[e.id].cost) } },
+      { key: "cost",       label: "Total LLM cost (incl. judge)", variant: :subtle, cell: ->(e) { Evaluation::ScoreFormatter.cost(@usage_by_experiment[e.id].cost) } },
       { key: "created_at", label: "Created", cell: ->(e) { e.created_at.strftime("%Y-%m-%d %H:%M") } }
     ]) %>
     <% table.with_action_column(

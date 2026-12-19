@@ -39,6 +39,16 @@ RSpec.describe "Evaluation::Experiments" do
       expect(response.body).to include("$0.0100", "100 in / 50 out")
     end
 
+    it "shows latency, agent cost and judge cost" do
+      create(:evaluation_sample, experiment: experiment, duration_ms: 850, cost: BigDecimal("0.03"))
+      RubyLLM::ActiveRecord::Usage.create!(operation: "judgment", provider: "openai", model: "gpt-5.4", status: "succeeded",
+                                           input_tokens: 10, output_tokens: 5, total_cost: 0.005, owner: experiment)
+      get evaluation_experiment_path(experiment)
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include("Latency p50 / p95", "850 ms", "Agent cost", "$0.0300", "Judge cost", "$0.0050",
+                                       "Total LLM cost (incl. judge)")
+    end
+
     it "shows records evaluated count" do
       get evaluation_experiment_path(experiment)
       expect(response.body).to include("Records evaluated")
@@ -198,6 +208,22 @@ RSpec.describe "Evaluation::Experiments" do
       it "renders comparison component" do
         get compare_evaluation_experiment_path(baseline, candidate_id: candidate.id)
         expect(response.body).to include("clarity")
+      end
+
+      it "shows both experiments' latency, the delta and the agent cost" do
+        create(:evaluation_sample, experiment: baseline, duration_ms: 850, cost: BigDecimal("0.03"))
+        create(:evaluation_sample, experiment: candidate, duration_ms: 1200, cost: BigDecimal("0.05"))
+        get compare_evaluation_experiment_path(baseline, candidate_id: candidate.id)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include("850 ms", "1.2 s", "+350 ms", "$0.0300", "$0.0500")
+      end
+
+      it "renders placeholders when neither experiment has measurements" do
+        get compare_evaluation_experiment_path(baseline, candidate_id: candidate.id)
+        placeholder = Evaluation::ScoreFormatter::PLACEHOLDER
+        expect(response.body.scan(placeholder).size).to be >= 5 # latency x2, latency delta, agent cost x2
+        label = Nokogiri::HTML(response.body).css("div").find { |node| node.text.strip == "Latency p50 / p95" }
+        expect(label.parent.text.scan(placeholder).size).to eq(3)
       end
     end
 
