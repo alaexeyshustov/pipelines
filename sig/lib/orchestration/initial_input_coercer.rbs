@@ -33,7 +33,7 @@ module Orchestration
 
       private
 
-      def strings_of: (Array[json_object_value] list) -> Array[String]
+      def strings_of: (Array[json_object_value] list) -> Array[String]?
       def format: () -> json_object_value
       def type: () -> json_object_value
       def items: () -> json_object

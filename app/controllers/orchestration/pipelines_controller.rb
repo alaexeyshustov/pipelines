@@ -36,7 +36,7 @@ module Orchestration
       if result.success?
         redirect_to path, notice: "Pipeline run triggered."
       else
-        redirect_to path, alert: result.error&.messages&.first || "Failed to trigger pipeline run."
+        redirect_to path, alert: result.error.messages.first
       end
     end
 
