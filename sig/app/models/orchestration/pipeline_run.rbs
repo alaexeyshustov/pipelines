@@ -13,6 +13,7 @@ module Orchestration
       def in_progress: () -> PipelineRun::relation
       def blocking: () -> PipelineRun::relation
       def stale: () -> PipelineRun::relation
+      def abandoned: (?ActiveSupport::Duration older_than) -> PipelineRun::relation
       def resumable: () -> PipelineRun::relation
       def claimable: () -> PipelineRun::relation
     end
@@ -22,6 +23,8 @@ module Orchestration
     TERMINAL_STATUSES: Array[String]
     TRIGGERED_BY: Array[String]
     STALE_AFTER: ActiveSupport::Duration
+    ABANDONED_AFTER: ActiveSupport::Duration
+    ABANDONED_ERROR: String
     LAST_SIGN_OF_LIFE_SQL: String
     SOURCE_CHAIN_SQL: String
 
@@ -32,10 +35,12 @@ module Orchestration
     def self.in_progress: () -> relation
     def self.blocking: () -> relation
     def self.stale: () -> relation
+    def self.abandoned: (?ActiveSupport::Duration older_than) -> relation
     def self.resumable: () -> relation
     def self.claimable: () -> relation
     def self.unblocked_sql: () -> String
     def self.claim: (Integer id) -> String?
+    def self.fail_abandoned: (?error: String, ?older_than: ActiveSupport::Duration, ?now: Time | ActiveSupport::TimeWithZone) -> Integer
 
     def owned_update: (String? token, owned_attributes attributes) -> bool
     def source_chain: () -> Array[PipelineRun]

@@ -31,6 +31,48 @@ RSpec.describe Async::Helpers do
     end
   end
 
+  describe ".with_semaphore when a task raises (GH #184)" do
+    # The first item raises; the second waits on a condition nobody signals, so it can only end by being stopped.
+    def run_with_stuck_sibling(stopped)
+      never = Async::Condition.new
+      described_class.with_semaphore(concurrency: 2, items: [ :raise, :wait ]) do |item|
+        raise "boom" if item == :raise
+
+        begin
+          never.wait
+        ensure
+          stopped << item
+        end
+      end
+    end
+
+    it "re-raises the error and stops the sibling task that is still waiting" do
+      stopped = []
+
+      # The timeout turns a leaked sibling (the reactor would wait for it forever) into a failure instead of a hang.
+      expect { Timeout.timeout(5) { run_with_stuck_sibling(stopped) } }.to raise_error(RuntimeError, "boom")
+
+      expect(stopped).to eq([ :wait ])
+    end
+
+    it "does the same when called inside a running reactor" do # rubocop:disable RSpec/ExampleLength
+      stopped = []
+      seen = {}
+
+      Sync do |task|
+        seen[:error] = begin
+          run_with_stuck_sibling(stopped)
+        rescue RuntimeError => e
+          e.message
+        end
+        seen[:stopped] = stopped.dup
+        task.children&.each(&:stop) # a leaked sibling must not keep the example's reactor alive
+      end
+
+      expect(seen).to eq(error: "boom", stopped: [ :wait ])
+    end
+  end
+
   describe ".with_barrier" do
     it "calls the block once per item and waits for all of them to complete" do
       completed = []

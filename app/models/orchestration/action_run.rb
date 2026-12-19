@@ -3,12 +3,20 @@ module Orchestration
     self.table_name = "orchestration_action_runs"
 
     STATUSES = %w[pending running completed failed].freeze
+    ACTIVE_STATUSES = %w[pending running].freeze
 
     belongs_to :pipeline_run, class_name: "Orchestration::PipelineRun"
     belongs_to :step_action, class_name: "Orchestration::StepAction"
     belongs_to :chat, optional: true
 
     validates :status, presence: true, inclusion: { in: STATUSES }
+
+    scope :active, -> { where(status: ACTIVE_STATUSES) }
+
+    # Fails the pending and running action runs of the pipeline runs with +pipeline_run_ids+; returns how many.
+    def self.fail_active(pipeline_run_ids, error, finished_at)
+      active.where(pipeline_run_id: pipeline_run_ids).update_all(status: "failed", error:, finished_at:, updated_at: finished_at)
+    end
 
     def ground_truth
       output

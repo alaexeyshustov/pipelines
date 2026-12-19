@@ -11,6 +11,7 @@ module Orchestration
     def self.mark_running: (ActionRun action_run) -> true
     def self.mark_completed: (ActionRun action_run, json_object_value output) -> true
     def self.mark_failed: (ActionRun action_run, String error, ?details: json_object?) -> true
+    def self.fail_active: (Array[Integer] pipeline_run_ids, String error, ?finished_at: Time | ActiveSupport::TimeWithZone) -> Integer
     def self.completed_outputs: (PipelineRun pipeline_run) -> Hash[String, json_object]
     def self.completed_outputs_by_run: (Array[PipelineRun] pipeline_runs) -> Array[Hash[String, json_object]]
     def self.record_agent: (ActionRun action_run, chat_id: (Integer | String)?, agent_snapshot: agent_snapshot) -> bool

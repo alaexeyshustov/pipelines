@@ -8,8 +8,11 @@ module Orchestration
     end
 
     STATUSES: Array[String]
+    ACTIVE_STATUSES: Array[String]
 
     def self.table_name: () -> String
+    def self.active: () -> relation
+    def self.fail_active: (Array[Integer] pipeline_run_ids, String error, Time | ActiveSupport::TimeWithZone finished_at) -> Integer
 
     def status: () -> String?
     def status=: (String?) -> String?
