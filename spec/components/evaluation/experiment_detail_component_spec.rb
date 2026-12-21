@@ -126,6 +126,36 @@ RSpec.describe Evaluation::ExperimentDetailComponent, type: :component do
     end
   end
 
+  describe "a metric whose results all have a nil score" do
+    let(:experiment) { create(:evaluation_experiment, status: :completed) }
+
+    before do
+      create(:evaluation_metric, agent_name: experiment.prompt.name, name: "precision", weight: 1.0)
+      create_graded_result(experiment: experiment, metric_name: "precision", score: nil)
+    end
+
+    it "renders without error and shows no weighted grade value" do
+      expect { render_inline(component) }.not_to raise_error
+      expect(component.overall_avg).to be_nil
+    end
+  end
+
+  describe "#overall_avg with an inactive metric" do
+    let(:experiment) { create(:evaluation_experiment, status: :completed) }
+
+    before do
+      agent = experiment.prompt.name
+      create(:evaluation_metric, agent_name: agent, name: "precision", weight: 3.0)
+      create(:evaluation_metric, agent_name: agent, name: "legacy", weight: 1.0, active: false)
+      create_graded_result(experiment: experiment, metric_name: "precision", score: 1.0)
+      create_graded_result(experiment: experiment, metric_name: "legacy", score: 0.0)
+    end
+
+    it "weights the inactive metric in like any other" do
+      expect(component.overall_avg).to be_within(1e-9).of(0.75)
+    end
+  end
+
   describe "scores and usage" do
     subject(:rendered) { render_inline(component(usage: usage, pass_rate: 0.75, metric_pass_rates: { "precision" => 0.5 })) }
 

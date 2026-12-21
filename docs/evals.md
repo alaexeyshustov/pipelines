@@ -42,7 +42,7 @@ Each sample also stores what the agent alone cost, copied from the trial: `durat
 
 - **`Evaluation::Grader`** (`lib/evaluation/grader.rb`) builds one native `RubyLLM::Judge#judge` call per sample with one question per active metric of the agent (`Evaluation::Judge::Questions`), the sample payload as input (`Judge::Input`: instructions, input, expected and actual tool calls, output, output schema; tool calls are omitted when `expected_tool_calls` is nil), and returns `Array[Grade]`. The judge model is `experiment.evaluation_model`, resolved by `Judge::ModelChoice` (must have the `judgment` capability, falling back to `LlmModels.judge` and then RubyLLM's `default_judgment_model`).
 - **Normalization** (`Evaluation::GradeNormalizer`): `Probability` → its probability; `Score` → `score / (levels - 1)`; `Choice` → `sum(probability_i * value_i)` using per-option `value` (an option with `"pass" => true` and no value counts 1.0); `nil` (unknown) is excluded.
-- **Sample grade** (`Evaluation::SampleGrade`): weighted mean of the metric scores by `Metric#weight`; nil when nothing is gradeable. Experiment grade is the mean over samples; the dashboard shows percentages next to the pass rate (`PassRateQuery`, `MetricPassRateQuery`).
+- **Sample grade** (`Evaluation::SampleGrade`): weighted mean of the metric scores by `Metric#weight`; nil when nothing is gradeable. Experiment grade (`Evaluation::WeightedGrade`, the "Overall" on the experiment page and the Score on the Prompts page) is the weighted mean of the per-metric averages over all of the agent's metrics, inactive ones included, not the mean over samples; the dashboard shows percentages next to the pass rate (`PassRateQuery`, `MetricPassRateQuery`).
 - **Justifications**: `Judge#probability/#score/#choice` return distributions with no free text. The justification is built from the native answer (metric, percentage, closest level or chosen option description, confidence, distribution). There is no second reviewer pass. `Evaluation::PromptImprover` reads these.
 - **Usage**: every LLM call of an experiment runs inside `Evaluation::UsageScope.call(experiment)` so `ruby_llm_usages.owner` points at it; `Evaluation::ExperimentUsageQuery` sums tokens and cost for the dashboard. That is the experiment's **total LLM cost (incl. judge)**: sampling, judging (also reported alone as **judge cost**, the usage rows with operation `judgment`) and prompt improvement. It is not the per-sample **agent cost** above, which counts the agent only; the two numbers differ by design, and the experiment page shows both.
 
@@ -73,11 +73,15 @@ They use `evaluates_step` instead of RubyLLM's `evaluates`: `evaluates` fails `:
 
 **Deploy.** The migration marks the newest version per agent active, so today's behaviour is unchanged on deploy. Review and deactivate any draft that should not be live.
 
-`Evaluation::PromptCreator` queues `Evaluation::PromptAutoEvalJob` after each new version is created, automatically triggering a regression experiment.
+**Origin.** `PromptCreator` takes a required `origin:` (`Prompt::Origin`) and stores it in `metadata` as `{"origin": {"kind": ..., "source_prompt_id": ..., "source_experiment_id": ...}}` (nil ids omitted). Kinds: `snapshot` (agent snapshot), `fork` (with `source_prompt_id`), `improver` (with `source_experiment_id`). Rows created before this have no origin (`Prompt#origin` is nil, also for unparseable metadata).
+
+**Prompts page.** Columns: Agent, Version, Active badge, Origin, Score, Created, plus Diff and Activate/Deactivate. Score is the weighted overall grade of the version's latest completed experiment (`Evaluation::PromptScoreQuery`, a fixed number of queries), linked to that experiment.
+
+`Evaluation::PromptCreator` queues `Evaluation::PromptAutoEvalJob` after each new version is created. The job triggers a regression experiment only when the agent already has a completed experiment; otherwise it skips.
 
 ## Automated Evaluations
 
-`Evaluation::PromptAutoEvalJob` triggers an experiment whenever a new `Evaluation::Prompt` version is created, ensuring no regression in agent performance goes undetected.
+`Evaluation::PromptAutoEvalJob` triggers an experiment when a new `Evaluation::Prompt` version is created and the agent already has a completed experiment (it skips otherwise), so a regression in agent performance does not go undetected.
 
 ## Model Configuration
 

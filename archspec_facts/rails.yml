@@ -2,7 +2,7 @@
 version: 2
 producer: rails
 env:
-  RAILS_ENV: development
+  RAILS_ENV: test
 inputs:
 - config/**/*.{rb,yml,yaml}
 - Gemfile
@@ -19,7 +19,7 @@ snapshot:
   app/models/application_record.rb: 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1
   app/models/chat.rb: 4ebd698bb3b02213e2cf22af062db0ebbf8fe774cc13b038d5ce21c7ee975485
   app/models/concerns/batchable.rb: 1f2d8efb2eb497ece07f3cb43363c396e3a42dd4ad76ff2be01b2cf8604fec01
-  app/models/concerns/embeddable.rb: b22daa4193bc4b67f172aa8f002c4039fced89dc12902d1c5f56ac9bac1262c8
+  app/models/concerns/embeddable.rb: 0d69586f2c3e901a8b9c7be4ab3994356d93f4c754e87f637a205fe3217340c9
   app/models/concerns/fts_searchable.rb: 50bd137e2fea7d720ee1f82671b80ca5a2ea159d14e1da21c0acd3ae1b66e7c8
   app/models/concerns/searchable.rb: 40c1dff7275c6cf950410fced79d3ab9ae8fd66ea699e24e4dae67b8c6acf775
   app/models/concerns/taggable.rb: e27b923907d2c18cee940ad426491dc7ea16e037b847adc329f2c644f541e789
@@ -36,20 +36,20 @@ snapshot:
   app/models/embedding.rb: 429243be249b9633d2cec19c35cfdafed50efb9cc47f8ad931c875874f3cdbf3
   app/models/evaluation/dataset.rb: fca6b3d670efa46f296840ed9ccb8d7adad8d271324f29a31c47b5e979afb854
   app/models/evaluation/dataset_sample.rb: 17b2872be49b1767cd00836ddc3b65ace387b5c417959992eb0c3a4cf2920fe5
-  app/models/evaluation/evaluation_result.rb: f896953756ae3aaa040c18c0732478fd19bcd2788d0497ce4c2efe05e813cafd
+  app/models/evaluation/evaluation_result.rb: 58ac621b8cb082c1b2802b5a175139f4209f5643bf1e6dae2371c4aee727163d
   app/models/evaluation/experiment.rb: b60d79d6e615bd6e05f38d174874f7269189c026386787b6f2f2aaced8fd76c3
   app/models/evaluation/justification.rb: 26b5deb006d0b35231ce2163eba042c5c66497d75ab2ebb08c58cf316e4cc715
   app/models/evaluation/metric.rb: ef57b9a5fc62d6d3fa3ab73b3a330a1934a0dc8c460edf2f9f8690e46564e40c
-  app/models/evaluation/prompt.rb: 31328b0e1282f90e066be53101d939f9a03b2e24a3e0f4f52d1556472a978c60
+  app/models/evaluation/prompt.rb: b75ec5c86fa1f4b796e098b88400675538b7ab3a380a9a0806e1582932ce4e3f
   app/models/evaluation/sample.rb: '018ae134112114053ba1df150840095a2a17076651b233774dca842b4e6026d8'
   app/models/evaluation/wizard_draft.rb: c9cb872f2c58a8c36dba9383b7ba5428e54609fc8959724561b544c4a3341423
   app/models/interview.rb: b105726ac757c68a32253ba3063dc68d579bb7650c68306f0d38c06a72d13ffa
   app/models/message.rb: 125371683836c173f6653a7470e5fb184324ecfa57c757e8c427b96ea952914c
   app/models/orchestration/action.rb: 18b6b1434a382d16cab9cdb5d1fb22825338a2266404dbc80d6279215842997d
-  app/models/orchestration/action_run.rb: 5a50d8d8b77b841c75c920e28c4eaedd3a793cbee566594976f09f6d608afe3a
+  app/models/orchestration/action_run.rb: f1b0d6d67f93c6255bb20401b35c05dde7d18e6d6961382b071ebac50ca9b81d
   app/models/orchestration/agent.rb: a88ff5e8b71bb4645cd9bfc5b710c5c38f7a5a8cbff00468c7ec3bcc002599ce
-  app/models/orchestration/pipeline.rb: 37db1a39b134e0c6cbc27c478e8af8a4cf0dce60d776309aa0e9ccd96b83bcd7
-  app/models/orchestration/pipeline_run.rb: c6c42584a62d7d981ae565b770f8b05883ed6a7bb0fff0fcfa1bfba21afbd372
+  app/models/orchestration/pipeline.rb: d1d8463e8b06f4e71c05abbbd6819707c222c7bf476309c9d11a0a135ad41237
+  app/models/orchestration/pipeline_run.rb: a70fb763b48cf49fe3e79574f936d16999f76a80efd535a8b94447f5c103986d
   app/models/orchestration/schema_builder.rb: 4577ef501d99e12993d3ac426d6bd6fb413e19b50a7a57de5278b23e4b496574
   app/models/orchestration/schema_builder/parser.rb: fde26417e42f06684948173ae91cc0594a269251369e2744c27ebc55506cc975
   app/models/orchestration/schema_builder/serializer.rb: 88b74dc98846936866127c95c73fcbe17382f1314f685cf9f6e86ce03230f329
@@ -76,7 +76,7 @@ snapshot:
   config/initializers/falcon.rb: e1197b1710b85ef369f8f4ffd610dc50cdcb551a3d2f7b019edb8493acdaacd6
   config/initializers/filter_parameter_logging.rb: 4034b982447ad279f322984ce71a6ed3c4071a0b094120c6f2c35b5c96bb4029
   config/initializers/inflections.rb: 2eba6606afd45f7a45e0112fca908f5f717fa3e3e3707df10fd5f562fe8d74d1
-  config/initializers/llm_models.rb: 6bcae16cc03c9b966bbf57b0b185007c0b9ccc9450cf9eb6fa5171bc49a217d8
+  config/initializers/llm_models.rb: eb6da2613ac5d86eff800a3395f9a909ca730fd670caa9503dc55682b7c868b9
   config/initializers/mission_control.rb: 78eb0af3699733f31686f38ff8d3da24749bbbdc038f644991e516cc41836055
   config/initializers/neighbor.rb: e77ae41d00ee61a9c0ef90965e67163954cc11e31186d14f425d936acbd5b650
   config/initializers/orchestration.rb: 2280ac6ccc1c5b35f15b7cbcda0a4bc46765f6300a3ebb619ef22e91a9979996
@@ -87,7 +87,7 @@ snapshot:
   config/locales/en.yml: ad72af216ad0a67a1155c685535698fdd2a7138810c7e6dcb5eab7f0cc1c5922
   config/puma.rb: d1f67568aa22ac7404904351aa738829623d45312a32dc560a4640bcf9eceb3d
   config/queue.yml: b850e3ac994276a0211a032c1d2865b97ea05fb948f326df58ea18ea7c60cb21
-  config/recurring.yml: b88669d4686076293b67b0d0c3b3ec50f74e5adc8ea7efb9414b98f95559f839
+  config/recurring.yml: 253571ede90231973caffe168e0bf6d6bea178335607b6469b277903deb992a7
   config/routes.rb: faf38381246d155a537f84bfa3cd40b6f0e05605f957cd22b4ecf8d7ad30fc64
 references:
 - path: app/models/chat.rb
@@ -299,17 +299,17 @@ references:
   source: Evaluation::Justification
   target: Evaluation::EvaluationResult
 - path: app/models/evaluation/prompt.rb
-  line: 5
+  line: 29
   column: 5
-  end_line: 5
+  end_line: 29
   end_column: 85
   source_path: app/models/evaluation/prompt.rb
   source: Evaluation::Prompt
   target: Evaluation::Experiment
 - path: app/models/evaluation/prompt.rb
-  line: 6
+  line: 30
   column: 5
-  end_line: 6
+  end_line: 30
   end_column: 77
   source_path: app/models/evaluation/prompt.rb
   source: Evaluation::Prompt
@@ -371,25 +371,25 @@ references:
   source: Orchestration::Action
   target: Orchestration::StepAction
 - path: app/models/orchestration/action_run.rb
-  line: 9
+  line: 10
   column: 5
-  end_line: 9
+  end_line: 10
   end_column: 37
   source_path: app/models/orchestration/action_run.rb
   source: Orchestration::ActionRun
   target: Chat
 - path: app/models/orchestration/action_run.rb
-  line: 7
+  line: 8
   column: 5
-  end_line: 7
+  end_line: 8
   end_column: 71
   source_path: app/models/orchestration/action_run.rb
   source: Orchestration::ActionRun
   target: Orchestration::PipelineRun
 - path: app/models/orchestration/action_run.rb
-  line: 8
+  line: 9
   column: 5
-  end_line: 8
+  end_line: 9
   end_column: 69
   source_path: app/models/orchestration/action_run.rb
   source: Orchestration::ActionRun
@@ -419,33 +419,33 @@ references:
   source: Orchestration::Pipeline
   target: Orchestration::Step
 - path: app/models/orchestration/pipeline_run.rb
-  line: 27
+  line: 31
   column: 5
-  end_line: 27
+  end_line: 31
   end_column: 87
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::ActionRun
 - path: app/models/orchestration/pipeline_run.rb
-  line: 26
+  line: 30
   column: 5
-  end_line: 26
+  end_line: 30
   end_column: 64
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::Pipeline
 - path: app/models/orchestration/pipeline_run.rb
-  line: 30
+  line: 34
   column: 5
-  end_line: 31
+  end_line: 35
   end_column: 46
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::PipelineRun
 - path: app/models/orchestration/pipeline_run.rb
-  line: 29
+  line: 33
   column: 5
-  end_line: 29
+  end_line: 33
   end_column: 98
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
@@ -950,9 +950,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/evaluation/prompt.rb
-  line: 5
+  line: 29
   column: 5
-  end_line: 5
+  end_line: 29
   end_column: 85
   source_path: app/models/evaluation/prompt.rb
   owner: Evaluation::Prompt
@@ -964,9 +964,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/evaluation/prompt.rb
-  line: 6
+  line: 30
   column: 5
-  end_line: 6
+  end_line: 30
   end_column: 77
   source_path: app/models/evaluation/prompt.rb
   owner: Evaluation::Prompt
@@ -1076,9 +1076,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/action_run.rb
-  line: 9
+  line: 10
   column: 5
-  end_line: 9
+  end_line: 10
   end_column: 37
   source_path: app/models/orchestration/action_run.rb
   owner: Orchestration::ActionRun
@@ -1090,9 +1090,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/action_run.rb
-  line: 7
+  line: 8
   column: 5
-  end_line: 7
+  end_line: 8
   end_column: 71
   source_path: app/models/orchestration/action_run.rb
   owner: Orchestration::ActionRun
@@ -1104,9 +1104,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/action_run.rb
-  line: 8
+  line: 9
   column: 5
-  end_line: 8
+  end_line: 9
   end_column: 69
   source_path: app/models/orchestration/action_run.rb
   owner: Orchestration::ActionRun
@@ -1160,9 +1160,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 27
+  line: 31
   column: 5
-  end_line: 27
+  end_line: 31
   end_column: 87
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1174,9 +1174,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 26
+  line: 30
   column: 5
-  end_line: 26
+  end_line: 30
   end_column: 64
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1188,9 +1188,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 30
+  line: 34
   column: 5
-  end_line: 31
+  end_line: 35
   end_column: 46
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1202,9 +1202,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 29
+  line: 33
   column: 5
-  end_line: 29
+  end_line: 33
   end_column: 98
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun

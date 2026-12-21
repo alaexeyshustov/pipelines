@@ -172,13 +172,13 @@ Manual reset: delete the rows (`Document::ExtractionFailure.where(source: "drive
 
 ## embeddings
 
-One vector per Email or Document and embedding model (ADR 0014, GH #226). Qwen3-Embedding-0.6B via Ollama, 1024 dims, cosine distance, no chunking (`Embeddings::Text` embeds subject/title plus cleaned text, cut at 16k chars).
+One vector per Email or Document and embedding model (ADR 0014, GH #226). Qwen3-Embedding-0.6B via Ollama in development and test, hosted `mistral-embed` in production (GH #257), 1024 dims, cosine distance, no chunking (`Embeddings::Text` embeds subject/title plus cleaned text, cut at 16k chars).
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
 | id | INTEGER | NO | PK |
 | embeddable_type, embeddable_id | STRING, INTEGER | NO | `Email` or `Document`; unique together with `model` |
-| model | STRING | NO | e.g. `qwen3-embedding:0.6b` (`LlmModels.embedding`) |
+| model | STRING | NO | `qwen3-embedding:0.6b` or `mistral-embed` (`LlmModels.embedding`: the configured model without its `ollama/` prefix) |
 | dimensions | INTEGER | NO | 1024 (`Embeddings::Client::DIMENSIONS`) |
 | content_digest | STRING | NO | SHA256 of the embedded text; unchanged text is not re-embedded |
 | embedded_at | DATETIME | NO | |
@@ -191,7 +191,7 @@ Embeddings::Embed.call([email, document])        # batched, skips unchanged dige
 Email::SearchQuery.call("rent contract", mode: :semantic)  # or :hybrid (FTS5 + KNN, reciprocal rank fusion)
 ```
 
-Setup: `ollama pull qwen3-embedding:0.6b`; `OLLAMA_API_BASE` (default `http://localhost:11434/v1`), `EMBEDDING_MODEL` or Setting `embedding_model`.
+Setup: `EMBEDDING_MODEL` or Setting `embedding_model`, default `ollama/qwen3-embedding:0.6b` (`ollama pull qwen3-embedding:0.6b`; `OLLAMA_API_BASE`, default `http://localhost:11434/v1`). Production sets `EMBEDDING_MODEL=mistral-embed` and `MISTRAL_API_KEY`. Any model must return 1024-dimensional vectors; `Embeddings::Client` raises `DimensionMismatch` otherwise. Only Qwen3 gets `dimensions:` and the query instruction.
 
 ## document_duplicates
 
@@ -491,7 +491,7 @@ Models live in `app/models/evaluation/` (see [evals.md](evals.md)). Scores are n
 | `evaluation_dataset_samples.source_run_id` | integer | nullable |
 
 ### evaluation_prompts
-`name` (agent), `version`, `system_prompt`, `user_prompt`, `output_schema` (JSON), `metadata`. Immutable versions.
+`name` (agent), `version`, `system_prompt`, `user_prompt`, `output_schema` (JSON), `metadata`. Immutable versions. `metadata.origin` records where a version came from: `{"origin": {"kind": "snapshot"|"fork"|"improver", "source_prompt_id"?, "source_experiment_id"?}}` (nil ids omitted); legacy rows have none.
 
 ### evaluation_experiments
 | Column | Type | Notes |

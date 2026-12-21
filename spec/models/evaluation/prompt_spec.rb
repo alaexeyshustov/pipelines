@@ -188,4 +188,70 @@ RSpec.describe Evaluation::Prompt do
       expect(result).to eq([ v2_high, v2_low, v1 ])
     end
   end
+
+  describe "#origin" do
+    def origin_of(metadata) = build(:orchestration_prompt, metadata: metadata).origin
+
+    it "is nil for legacy or unusable metadata" do
+      aggregate_failures do
+        expect(origin_of(nil)).to be_nil
+        expect(origin_of("{}")).to be_nil
+        expect(origin_of("not json")).to be_nil
+        expect(origin_of("[1, 2]")).to be_nil
+        expect(origin_of('{"active":true}')).to be_nil
+        expect(origin_of({ origin: { kind: "teleport" } }.to_json)).to be_nil
+      end
+    end
+
+    it "is nil when the origin is not a hash or has no kind" do
+      aggregate_failures do
+        expect(origin_of({ origin: "snapshot" }.to_json)).to be_nil
+        expect(origin_of({ origin: [ "fork" ] }.to_json)).to be_nil
+        expect(origin_of({ origin: { source_prompt_id: 1 } }.to_json)).to be_nil
+        expect(origin_of({ origin: { kind: nil } }.to_json)).to be_nil
+        expect(origin_of({ origin: nil }.to_json)).to be_nil
+        expect(origin_of("")).to be_nil
+      end
+    end
+
+    it "drops ids that are not integers" do
+      json = { origin: { kind: "fork", source_prompt_id: "12", source_experiment_id: 3.5 } }.to_json
+      expect(origin_of(json)).to eq(described_class::Origin.new(kind: "fork", source_prompt_id: nil, source_experiment_id: nil))
+    end
+
+    it "keeps integer ids of an unrelated kind as parsed" do
+      json = { origin: { kind: "snapshot", source_prompt_id: 4, source_experiment_id: 5 } }.to_json
+      expect(origin_of(json)).to eq(described_class::Origin.new(kind: "snapshot", source_prompt_id: 4, source_experiment_id: 5))
+    end
+
+    it "serialises only the present fields" do
+      origin = described_class::Origin.new(kind: "fork", source_prompt_id: 12)
+      expect(JSON.parse(origin.to_metadata_json)).to eq({ "origin" => { "kind" => "fork", "source_prompt_id" => 12 } })
+    end
+
+    it "round-trips a snapshot" do
+      origin = described_class::Origin.new(kind: "snapshot", source_prompt_id: nil, source_experiment_id: nil)
+      expect(origin_of(origin.to_metadata_json)).to eq(origin)
+    end
+
+    it "round-trips a fork with its source prompt" do
+      origin = described_class::Origin.new(kind: "fork", source_prompt_id: 12, source_experiment_id: nil)
+      expect(origin_of(origin.to_metadata_json)).to eq(origin)
+    end
+
+    it "round-trips an improver version with its source experiment" do
+      origin = described_class::Origin.new(kind: "improver", source_prompt_id: nil, source_experiment_id: 34)
+      expect(origin_of(origin.to_metadata_json)).to eq(origin)
+    end
+
+    it "exposes the known kinds" do
+      expect(described_class::Origin::KINDS).to eq(%w[snapshot fork improver])
+    end
+
+    it "does not break activation of a row with non-JSON metadata" do
+      prompt = create(:orchestration_prompt, metadata: "not json")
+      expect { prompt.activate! }.not_to raise_error
+      expect(prompt.origin).to be_nil
+    end
+  end
 end

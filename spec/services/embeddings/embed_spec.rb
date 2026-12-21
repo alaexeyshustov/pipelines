@@ -1,6 +1,8 @@
 require "rails_helper"
 
 RSpec.describe Embeddings::Embed do
+  include EmbeddingHelpers
+
   let(:url) { EmbeddingHelpers::OLLAMA_EMBEDDINGS_URL }
 
   def vector(seed) = Array.new(Embeddings::Client::DIMENSIONS) { |i| i == seed ? 1.0 : 0.0 }
@@ -102,8 +104,20 @@ RSpec.describe Embeddings::Embed do
   it "embeds under another model when asked, next to the existing one" do
     email = create(:email)
     described_class.call([ email ])
-    described_class.call([ email ], model: "bge-m3")
+    described_class.call([ email ], model: LlmModels.ref("ollama/bge-m3"))
     expect(email.embeddings.pluck(:model)).to contain_exactly("qwen3-embedding:0.6b", "bge-m3")
     expect(a_request(:post, url).with(body: hash_including("model" => "bge-m3"))).to have_been_made
+  end
+
+  it "embeds through Mistral and stores under mistral-embed when that is the configured model" do
+    Setting.create!(key: "embedding_model", value: "mistral-embed")
+    stub_mistral_embeddings(vector(0))
+    email = create(:email)
+
+    described_class.call([ email ])
+
+    expect(email.embeddings.sole).to have_attributes(model: "mistral-embed", dimensions: 1024)
+    expect(a_request(:post, EmbeddingHelpers::MISTRAL_EMBEDDINGS_URL)).to have_been_made.once
+    expect(a_request(:post, url)).not_to have_been_made
   end
 end

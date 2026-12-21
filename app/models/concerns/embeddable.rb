@@ -23,8 +23,8 @@ module Embeddable
     def semantic_search(query, limit: 20)
       return [] if query.blank?
 
-      model = LlmModels.embedding
-      Embedding.nearest(Embeddings::Client.query(query.to_s, model:), type: polymorphic_name, model:, scope: all, limit:)
+      ref = LlmModels.embedding_ref
+      Embedding.nearest(Embeddings::Client.query(query.to_s, model: ref), type: polymorphic_name, model: ref.model, scope: all, limit:)
     end
 
     # FTS5 matches (FtsSearchable) and semantic neighbours fused by reciprocal rank (Neighbor::Reranking.rrf), best first.

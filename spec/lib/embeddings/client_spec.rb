@@ -2,17 +2,22 @@ require "rails_helper"
 
 RSpec.describe Embeddings::Client do
   let(:url) { EmbeddingHelpers::OLLAMA_EMBEDDINGS_URL }
+  let(:mistral_url) { "https://api.mistral.ai/v1/embeddings" }
 
   # module_function leaves private instance copies besides the module-level methods. Mutant mutates those
   # (Embeddings::Client#documents, #query), so the specs exercise them through a host that includes the module.
   let(:host) { stub_const('EmbeddingClientHost', Class.new { include Embeddings::Client }).new }
 
-  def vector(seed) = Array.new(described_class::DIMENSIONS) { |i| (seed + i) / 10_000.0 }
+  def vector(seed, size = described_class::DIMENSIONS) = Array.new(size) { |i| (seed + i) / 10_000.0 }
 
-  def stub_ollama(*vectors)
-    body = { data: vectors.map { |v| { embedding: v } }, usage: { prompt_tokens: 3 } }.to_json
-    stub_request(:post, url).to_return(status: 200, body:, headers: { "Content-Type" => "application/json" })
+  def embeddings_response(*vectors)
+    { status: 200, headers: { "Content-Type" => "application/json" },
+      body: { data: vectors.map { |v| { embedding: v } }, usage: { prompt_tokens: 3 } }.to_json }
   end
+
+  def stub_ollama(*vectors) = stub_request(:post, url).to_return(embeddings_response(*vectors))
+
+  def stub_mistral(*vectors) = stub_request(:post, mistral_url).to_return(embeddings_response(*vectors))
 
   describe "module-level calls" do
     it "embed documents and queries like the instance copies" do
@@ -25,7 +30,7 @@ RSpec.describe Embeddings::Client do
   describe ".documents" do
     it "uses the given model instead of the configured one" do
       stub_ollama(vector(1))
-      host.send(:documents, [ "x" ], model: "custom-embedder")
+      host.send(:documents, [ "x" ], model: LlmModels.ref("ollama/custom-embedder"))
       expect(a_request(:post, url).with(body: hash_including("model" => "custom-embedder"))).to have_been_made
     end
 
@@ -49,6 +54,36 @@ RSpec.describe Embeddings::Client do
       ))).to have_been_made
     end
 
+    it "asks a local model other than Qwen3 for its native size" do
+      stub_ollama(vector(1))
+      host.send(:documents, [ "x" ], model: LlmModels.ref("ollama/bge-m3"))
+      expect(a_request(:post, url).with { |req| !JSON.parse(req.body).key?("dimensions") }).to have_been_made
+    end
+
+    it "embeds through Mistral for mistral-embed, with no size asked and no Ollama call" do
+      stub_mistral(vector(1))
+      expect(host.send(:documents, [ "plain text" ], model: LlmModels.ref("mistral-embed"))).to eq([ vector(1) ])
+      expect(a_request(:post, mistral_url).with { |req|
+        JSON.parse(req.body) == { "model" => "mistral-embed", "input" => [ "plain text" ] }
+      }).to have_been_made
+      expect(a_request(:post, url)).not_to have_been_made
+    end
+
+    it "embeds through Mistral when the configured model is mistral-embed" do
+      Setting.create!(key: "embedding_model", value: "mistral-embed")
+      stub_mistral(vector(1))
+      expect(host.send(:documents, [ "x" ])).to eq([ vector(1) ])
+      expect(a_request(:post, url)).not_to have_been_made
+    end
+
+    it "raises a clear error when the model's vectors do not have 1024 dimensions" do
+      stub_ollama(vector(1), vector(2, 768))
+      expect { host.send(:documents, [ "a", "b" ], model: LlmModels.ref("ollama/nomic-embed-text")) }
+        .to raise_error(described_class::DimensionMismatch,
+                        "nomic-embed-text returns 768-dimensional vectors; embeddings must have 1024 " \
+                        "(Embeddings::Client::DIMENSIONS)")
+    end
+
     it "makes no request for no texts" do
       expect(host.send(:documents, [])).to eq([])
       expect(a_request(:post, url)).not_to have_been_made
@@ -58,7 +93,7 @@ RSpec.describe Embeddings::Client do
   describe ".query" do
     it "passes the given model through" do
       stub_ollama(vector(1))
-      host.send(:query, "q", model: "custom-embedder")
+      host.send(:query, "q", model: LlmModels.ref("ollama/custom-embedder"))
       expect(a_request(:post, url).with(body: hash_including("model" => "custom-embedder"))).to have_been_made
     end
 
@@ -79,6 +114,12 @@ RSpec.describe Embeddings::Client do
       expect(host.send(:query, "lease terms")).to eq(vector(5))
       expected = "Instruct: Given a search query, retrieve relevant emails and documents\nQuery: lease terms"
       expect(a_request(:post, url).with(body: hash_including("input" => [ expected ]))).to have_been_made
+    end
+
+    it "sends the query as is to a model other than Qwen3" do
+      stub_mistral(vector(5))
+      expect(host.send(:query, "lease terms", model: LlmModels.ref("mistral-embed"))).to eq(vector(5))
+      expect(a_request(:post, mistral_url).with(body: hash_including("input" => [ "lease terms" ]))).to have_been_made
     end
   end
 end

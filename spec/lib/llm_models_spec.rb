@@ -106,10 +106,37 @@ RSpec.describe LlmModels do
       end
     end
 
+    it "is the model name without a local provider prefix, so stored embeddings keep their name" do
+      with_env("EMBEDDING_MODEL", "ollama/bge-m3") do
+        expect(described_class.embedding).to eq("bge-m3")
+      end
+    end
+
     it "prefers Setting over ENV" do
       Setting.create!(key: "embedding_model", value: "db-model")
       with_env("EMBEDDING_MODEL", "env-model") do
         expect(described_class.embedding).to eq("db-model")
+      end
+    end
+  end
+
+  describe ".embedding_ref" do
+    it "defaults to Qwen3 on the local Ollama" do
+      with_env("EMBEDDING_MODEL", nil) do
+        expect(described_class.embedding_ref).to eq(LlmModels::ModelRef.new(model: "qwen3-embedding:0.6b", provider: :ollama))
+      end
+    end
+
+    it "leaves a hosted id bare for the registry to resolve" do
+      with_env("EMBEDDING_MODEL", "mistral-embed") do
+        expect(described_class.embedding_ref).to eq(LlmModels::ModelRef.new(model: "mistral-embed", provider: nil))
+      end
+    end
+
+    it "prefers Setting over ENV" do
+      Setting.create!(key: "embedding_model", value: "ollama/db-model")
+      with_env("EMBEDDING_MODEL", "mistral-embed") do
+        expect(described_class.embedding_ref).to eq(LlmModels::ModelRef.new(model: "db-model", provider: :ollama))
       end
     end
   end

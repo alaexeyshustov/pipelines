@@ -4,6 +4,9 @@ module Orchestration
 
     def self.enabled_steps: (Pipeline pipeline) -> Array[Step]
     def self.step_with_actions: (Step step) -> Step
+    def self.matching: (String ref) -> Array[Pipeline]
+    def self.matching_steps: (Pipeline pipeline, String ref) -> Array[Step]
+    def self.id_ref?: (String ref) -> bool
     def self.name_taken?: (String name) -> bool
     def self.preload_for_export: (Array[Pipeline] pipelines) -> void
   end

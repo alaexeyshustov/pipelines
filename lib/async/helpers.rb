@@ -3,10 +3,10 @@ module Async
     def self.with_semaphore(concurrency: 5, items: [])
       Sync do
         semaphore = Async::Semaphore.new(concurrency)
-        tasks = items.map do |item|
-          semaphore.async { yield(item) }
-        end
+        tasks = items.map { |item| semaphore.async { yield(item) } }
         tasks.flat_map(&:wait)
+      ensure
+        tasks&.each(&:stop)
       end
     end
 

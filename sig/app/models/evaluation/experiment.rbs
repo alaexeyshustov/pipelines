@@ -59,7 +59,7 @@ module Evaluation
     def agent_name: () -> String?
     def runner_model: () -> String?
     def newer_experiment: () -> Experiment?
-    def per_metric_averages: () -> Hash[String, Float]
+    def per_metric_averages: () -> Hash[String, Float?]
 
     private
 

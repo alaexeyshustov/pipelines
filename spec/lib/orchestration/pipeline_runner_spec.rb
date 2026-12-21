@@ -2000,4 +2000,146 @@ RSpec.describe Orchestration::PipelineRunner do
       end
     end
   end
+
+  describe 'escaping errors (GH #184)' do
+    include_context 'with recording service steps'
+
+    let!(:sa_first) { add_step_action(add_step(1), "s1") }
+    let!(:sa_second) { add_step_action(add_step(2), "s2") }
+    let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
+
+    # Lets the first n beats through, then raises +error+: the run dies after step 1 with step 2's ActionRun prepared.
+    def raise_on_beat(number, error)
+      calls_so_far = 0
+      allow(Orchestration::PipelineRunRepository).to receive(:beat).and_wrap_original do |original, *args|
+        calls_so_far += 1
+        raise error if calls_so_far == number
+
+        original.call(*args)
+      end
+    end
+
+    def action_statuses(pipeline_run) = Orchestration::ActionRun.where(pipeline_run:).order(:id).pluck(:status)
+
+    it '(a) fails the run and its active ActionRuns with the error, keeps completed ones and re-raises', :aggregate_failures do
+      raise_on_beat(3, RuntimeError.new("boom"))
+
+      expect { described_class.new(run).run }.to raise_error(RuntimeError, "boom")
+
+      expect(stored(run)).to have_attributes(status: "failed", error: "RuntimeError: boom", finished_at: be_present)
+      expect(action_run_for(run, sa_first)).to have_attributes(status: "completed", error: nil)
+      expect(action_run_for(run, sa_second)).to have_attributes(status: "failed", error: "RuntimeError: boom",
+                                                                 finished_at: be_present)
+    end
+
+    it '(a) leaves the failed run resumable' do
+      raise_on_beat(3, RuntimeError.new("boom"))
+
+      expect { described_class.new(run).run }.to raise_error(RuntimeError)
+
+      expect(stored(run)).to be_resumable
+    end
+
+    it '(b) records the class name when the message is blank' do
+      raise_on_beat(3, RuntimeError.new(""))
+
+      expect { described_class.new(run).run }.to raise_error(RuntimeError)
+
+      expect(stored(run)).to have_attributes(status: "failed", error: "RuntimeError")
+      expect(action_run_for(run, sa_second).error).to eq("RuntimeError")
+    end
+
+    it '(c) mutates nothing when the claim was taken over (Superseded)', :aggregate_failures do
+      seed_action_run(run, sa_second, status: "running")
+      allow(sync).to receive(:call) do |**input|
+        Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "someone-else", status: "running")
+        { "tag" => input[:tag] }
+      end
+
+      allow(Orchestration::PipelineRunRepository).to receive(:mark_failed).and_call_original
+
+      expect { described_class.new(run).run }.to raise_error(described_class::Superseded)
+
+      expect(Orchestration::PipelineRunRepository).not_to have_received(:mark_failed)
+      expect(stored(run)).to have_attributes(status: "running", claim_token: "someone-else", error: nil, finished_at: nil)
+      expect(action_statuses(run)).to contain_exactly("completed", "running")
+    end
+
+    it "(d) leaves the new owner's rows untouched when another error escapes after a takeover" do
+      sa_second.step.update!(enabled: false)
+      seed_action_run(run, sa_second, status: "running")
+      allow(Orchestration::PipelineRunRepository).to receive(:mark_completed).and_wrap_original do |*|
+        Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "someone-else")
+        raise "boom"
+      end
+
+      expect { described_class.new(run).run }.to raise_error(RuntimeError, "boom")
+
+      expect(stored(run)).to have_attributes(status: "running", claim_token: "someone-else", error: nil, finished_at: nil)
+      expect(action_statuses(run)).to contain_exactly("completed", "running")
+    end
+
+    it '(e) logs a failure of the failing write as a warning and still raises the original error' do
+      raise_on_beat(3, RuntimeError.new("boom"))
+      allow(Orchestration::ActionRunRepository).to receive(:fail_active).and_raise(ActiveRecord::StatementInvalid, "db gone")
+      allow(Rails.logger).to receive(:warn)
+
+      expect { described_class.new(run).run }.to raise_error(RuntimeError, "boom")
+
+      expect(Rails.logger).to have_received(:warn).with(/db gone/)
+    end
+
+    it '(e) does not leave the run failed while its ActionRuns are still active when the failing write breaks halfway' do
+      raise_on_beat(3, RuntimeError.new("boom"))
+      allow(Orchestration::ActionRunRepository).to receive(:fail_active).and_raise(ActiveRecord::StatementInvalid, "db gone")
+      allow(Rails.logger).to receive(:warn)
+
+      expect { described_class.new(run).run }.to raise_error(RuntimeError, "boom")
+
+      expect(stored(run).status).to eq("running")
+      expect(action_run_for(run, sa_second).status).to eq("pending")
+    end
+
+    it '(f) does not rescue Busy: the live worker keeps its run' do
+      live = fresh_run
+      allow(Orchestration::ActionRunRepository).to receive(:fail_active)
+
+      expect { described_class.new(live).run }.to raise_error(described_class::Busy)
+
+      expect(stored(live)).to have_attributes(status: "running", error: nil)
+      expect(Orchestration::ActionRunRepository).not_to have_received(:fail_active)
+    end
+
+    it '(f) does not rescue a failing claim: a run nobody owns is not failed by the runner' do
+      allow(Orchestration::PipelineRunRepository).to receive(:claim).and_raise(ActiveRecord::StatementInvalid, "db gone")
+      allow(Orchestration::PipelineRunRepository).to receive(:mark_failed)
+
+      expect { described_class.new(run).run }.to raise_error(ActiveRecord::StatementInvalid, /db gone/)
+
+      expect(Orchestration::PipelineRunRepository).not_to have_received(:mark_failed)
+      expect(stored(run).status).to eq("pending")
+    end
+
+    context 'when one action of a parallel step raises past its own handling while another is still running' do
+      let(:other) { add_step_action(sa_first.step, "s1b", position: 2) }
+
+      it '(g) leaves no running ActionRun behind and fails the run with the error', :aggregate_failures do # rubocop:disable RSpec/ExampleLength
+        other
+        never = Async::Condition.new
+        allow(sync).to receive(:call) do |**input|
+          raise "step failed" if input[:tag] == "s1"
+
+          never.wait
+        end
+        allow(Orchestration::ActionRunRepository).to receive(:mark_failed).and_raise(ActiveRecord::StatementInvalid, "db gone")
+
+        # The timeout turns an unstopped sibling (the reactor would wait for it forever) into a failure instead of a hang.
+        expect { Timeout.timeout(5) { described_class.new(run).run } }.to raise_error(ActiveRecord::StatementInvalid, /db gone/)
+
+        expect(stored(run)).to have_attributes(status: "failed", error: "ActiveRecord::StatementInvalid: db gone")
+        expect(Orchestration::ActionRun.where(pipeline_run: run, status: "running")).to be_empty
+        expect(action_statuses(run)).to all(eq("failed"))
+      end
+    end
+  end
 end

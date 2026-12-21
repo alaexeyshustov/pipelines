@@ -21,7 +21,7 @@ architecture :ruby_conventions
 component(:evaluation, in: %w[lib/evaluation/**/*.rb app/models/evaluation/**/*.rb
                               app/services/evaluation/**/*.rb])
 component(:orchestration, in: %w[lib/orchestration/**/*.rb app/models/orchestration/**/*.rb
-                                 app/repositories/orchestration/**/*.rb])
+                                 app/repositories/orchestration/**/*.rb app/services/orchestration/**/*.rb])
   .cannot_use(:evaluation)
 
 # Orchestration reads and writes records through the persistence layer (app/repositories), never ActiveRecord itself

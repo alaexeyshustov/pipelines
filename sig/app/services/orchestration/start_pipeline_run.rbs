@@ -1,0 +1,29 @@
+module Orchestration
+  class StartPipelineRun
+    class Result < Data
+      include ServiceResult
+
+      attr_reader pipeline_run: PipelineRun?
+      attr_reader error: Refused?
+
+      def self.new: (pipeline_run: PipelineRun?, error: Refused?) -> instance
+    end
+
+    class Refused < StandardError
+      attr_reader messages: Array[String]
+
+      def initialize: (Array[String] messages) -> void
+    end
+
+    @form: PipelineRunForm
+
+    def self.call: (pipeline: Pipeline, input: PipelineRunForm::raw_input?, ?target_step: Step?, ?enqueue: bool) -> Result
+
+    def initialize: (pipeline: Pipeline, input: PipelineRunForm::raw_input?, ?target_step: Step?) -> void
+    def call: (?enqueue: bool) -> Result
+
+    private
+
+    def messages: () -> Array[String]
+  end
+end

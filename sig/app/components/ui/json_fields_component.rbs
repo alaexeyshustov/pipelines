@@ -8,6 +8,7 @@ module UI
     @schema: json_object
     @name_prefix: String?
     @hints: Hash[String, String]
+    @coercer: Orchestration::InitialInputCoercer?
 
     def initialize: (
       form: ActionView::Helpers::FormBuilder,
@@ -17,16 +18,11 @@ module UI
     ) -> void
 
     def fields: () -> Array[{ name: String, schema: json_object, kind: Symbol, required: bool, description: json_object_value, hint: String? }]
-    def hardcoded_display: (json_object field_schema) -> String
+    def hardcoded_display: (String field_name) -> String
     def input_name: (String field_name, ?array: bool) -> String
 
     private
 
-    def properties: () -> json_object
-    def required_fields: () -> Array[String]
-    def field_kind: (json_object schema) -> Symbol
-    def array_with_checkboxes?: (json_object schema) -> bool
-    def string_with_enum?: (json_object schema) -> bool
-    def numeric_type?: (json_object schema) -> bool
+    def coercer: () -> Orchestration::InitialInputCoercer
   end
 end

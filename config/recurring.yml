@@ -5,6 +5,12 @@ production:
     queue: default
     description: "Check enabled pipelines and enqueue due runs every minute"
 
+  fail_abandoned_runs:
+    class: Orchestration::FailAbandonedRunsJob
+    schedule: "*/15 * * * *"
+    queue: default
+    description: "Fail pipeline runs that show no sign of life for over an hour every 15 minutes"
+
   wizard_draft_cleanup:
     class: Evaluation::WizardDraftCleanupJob
     schedule: "0 */6 * * *"

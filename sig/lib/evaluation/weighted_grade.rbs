@@ -1,0 +1,15 @@
+module Evaluation
+  class WeightedGrade
+    @scores: Hash[String, Float?]
+    @metrics: Array[Metric]
+
+    def self.call: (scores: Hash[String, Float?], metrics: Array[Metric]) -> Float?
+
+    def initialize: (scores: Hash[String, Float?], metrics: Array[Metric]) -> void
+    def call: () -> Float?
+
+    private
+
+    def weighted_scores: () -> Array[[ Float, Float ]]
+  end
+end

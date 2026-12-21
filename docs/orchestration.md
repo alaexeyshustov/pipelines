@@ -47,7 +47,7 @@ Executors run inside `Async` tasks, and `ActiveSupport::CurrentAttributes` are i
 
 ### Stale runs (heartbeat)
 
-A run whose `PipelineRunJob` died (a deploy, a crash) stays `running` and would block `PipelineRunForm` and `SchedulerJob` for ever. `orchestration_pipeline_runs.heartbeat_at` is set when a run starts and before and after each step by `PipelineRunner`, and by the per-record loops of the executors, the per-message loop of `Email::InboxSync` and the per-attachment loop of `Document::IngestEmailAttachments` through `Orchestration::Heartbeat.beat` (at most once a minute; a no-op outside a run). A pending or running run whose heartbeat (else `started_at`, else `created_at`) is older than `PipelineRun::STALE_AFTER` (10 minutes) no longer blocks: `PipelineRun.blocking` is what `Pipeline#run_in_progress?` and `SchedulerJob` use. Only one item (one message fetch, one OCR call) that takes longer than that can make a live run look stale. A queued run that never started falls back to `created_at`, so it also stops blocking after 10 minutes (accepted). If `DocumentsEmbed`'s duplicate detection raises after the embedding succeeded, the document stays embedded, `Document::DetectDuplicatesJob` is enqueued and the id is also listed in `failed`.
+A run whose `PipelineRunJob` died (a deploy, a crash) stays `running` and would block `PipelineRunForm` and `SchedulerJob` for ever. `orchestration_pipeline_runs.heartbeat_at` is set when a run starts and before and after each step by `PipelineRunner`, and by the per-record loops of the executors, the per-message loop of `Email::InboxSync` and the per-attachment loop of `Document::IngestEmailAttachments` through `Orchestration::Heartbeat.beat` (at most once a minute; a no-op outside a run). A pending or running run whose heartbeat (else `started_at`, else `created_at`) is older than `PipelineRun::STALE_AFTER` (10 minutes) no longer blocks: `PipelineRun.blocking` is what `Pipeline#run_in_progress?` and `SchedulerJob` use. Only one item (one message fetch, one OCR call) that takes longer than that can make a live run look stale. A queued run that never started falls back to `created_at`, so it also stops blocking after 10 minutes (accepted). Stale only lifts the block. A run with no sign of life for over `PipelineRun::ABANDONED_AFTER` (1 hour) is abandoned: `Orchestration::FailAbandonedRunsJob` (recurring, production, every 15 minutes) calls `PipelineRunRepository.fail_abandoned`, which in one transaction sets such runs to `failed` (error `PipelineRun::ABANDONED_ERROR`, `claim_token` cleared, `finished_at` = last sign of life) and fails their pending and running `ActionRun`s (`finished_at` = sweep time). A failed run can be resumed. A run that dies with an error the runner sees (an exception escaping the claimed run) is failed at once by `PipelineRunner`, with its active `ActionRun`s, and the error is re-raised. If `DocumentsEmbed`'s duplicate detection raises after the embedding succeeded, the document stays embedded, `Document::DetectDuplicatesJob` is enqueued and the id is also listed in `failed`.
 
 ### Resuming a run
 
@@ -57,7 +57,7 @@ A failed run, or a stale in-progress one, can be resumed (run page, "Resume"; `P
 - **Token.** Every later write of the run (per-step beat, final status, `Orchestration::Heartbeat`) goes through `#owned_update(token, ...)`, which only writes while the token is still the stored one. The runner raises `PipelineRunner::Superseded` at the next step boundary when it was taken over; `Heartbeat` only skips (ActionExecutor rescues `StandardError`, so it must not raise).
 - **Reuse.** `StepActionRuns` loads the run's `ActionRun`s once. Completed ones are kept and their outputs (plus `_initial`) feed later steps; the others are reset in place (same row), missing ones are created. The unique index on `(pipeline_run_id, step_action_id)` backs this up. A fully completed step is not executed again.
 - **Changed pipeline.** A resume runs the pipeline's current enabled steps, matching `ActionRun`s by `step_action_id`. New steps run, disabled steps are skipped, and a mapping to the output of a skipped or removed step fails the run with `unknown output key`.
-- **Job.** `PipelineRunJob` retries `Busy` after `STALE_AFTER + 1.minute`, 3 attempts, then logs and drops it (the run is not failed); `Superseded` is discarded. A graceful worker shutdown re-queues the job, which resumes the run after the wait. After a hard crash the job is marked failed and the run must be resumed from the UI.
+- **Job.** `PipelineRunJob` retries `Busy` after `STALE_AFTER + 1.minute`, 3 attempts, then logs and drops it (the run is not failed); `Superseded` is discarded. A graceful worker shutdown re-queues the job, which resumes the run after the wait. After a hard crash the job is marked failed; the run stays in progress (resumable from the UI once stale, after 10 minutes) until `Orchestration::FailAbandonedRunsJob` fails it (see Stale runs).
 - **Accepted gap.** A worker that was taken over may finish its in-flight action and, because the reset is in place, overwrite the same `ActionRun` row. It needs one item that takes longer than `STALE_AFTER`.
 
 ## Running one step
@@ -68,6 +68,28 @@ A step can run on its own ("Run this step" on the pipeline page; `POST /orchestr
 - **Inputs.** `PipelineRunner` seeds its outputs with `Orchestration::UpstreamOutputs.for(source_run)` (the completed outputs along the chain, newer over older) and `_initial`, then runs only `steps_to_run`. `PipelineRunForm` dry-runs the step's input mappings and refuses with the missing output. For the first step with an `initial_input_schema` the button opens the same input dialog as "Run now".
 - **Scheduler and history.** `SchedulerJob` reads only `PipelineRun.full`. The history shows a Scope column; failed and single-step runs can be deleted (`PipelineRun#deletable?`), which nullifies the source link of the runs that continued from them.
 - **Resume** works as for a full run: the runner re-reads the target step.
+
+## Running from the CLI
+
+`bin/pipeline run --pipeline ID|NAME [--step ID|NAME] [--inline] [key=value ...]` starts a manual run, the same way the run dialog does (`Orchestration::StartPipelineRun`, then `PipelineRunJob`). `Orchestration::Cli::RunCommand` holds the flow; `bin/pipeline` only parses the options.
+
+- **Pipeline and step.** An all-digit value is an id first, then a name; anything else is a name. Several matches are refused and their ids listed.
+- **`--inline`.** Runs `PipelineRunner` in this process instead of enqueueing the job. Ctrl-C during an inline run leaves the run `running`.
+- **Inputs.** Only the pipeline's first enabled step takes `key=value` pairs (a value may contain `=`); any other pipeline or step takes none. The strings are cast by `Orchestration::InitialInputCoercer`, the same code the run dialog uses. Unknown and hardcoded keys are refused; a blank value is absent.
+- **Value formats.** Boolean `true`/`false`/`1`/`0` (absent is `false`); integer; number (an Integer if it parses as one, else a Float); date `YYYY-MM-DD`; array `a,b` (checked against `items.enum` when there is one, and against `minItems`); a string enum takes one listed value.
+- **Missing required fields.** On a terminal, each one is asked for on stderr (an enum as a numbered list). Without one (a pipe, CI), they are listed with the accepted values and the command exits 2. State checks (disabled, run in progress, step not startable) run before the first prompt.
+- **Output.** Results go to stdout (`Run #12 enqueued (needs bin/jobs)`, or `Run #12 completed` for `--inline`); prompts and `ERROR:` lines go to stderr.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Run enqueued, or the inline run completed |
+| 1 | The inline run failed (its error is printed) |
+| 2 | Usage or invalid input: no `--pipeline`, a bad pair, an unknown key, a value that does not cast, a missing required field without a terminal |
+| 3 | Pipeline or step not found, or the name is ambiguous |
+| 4 | Refused: pipeline disabled, a run in progress, step disabled or not startable, or the inline run was busy |
+| 130 | Aborted at a prompt (Ctrl-C or end of input); no run is created |
+
+dry-cli's own parse errors (an unknown option) also exit 1.
 
 ## Configuration
 

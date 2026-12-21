@@ -1,0 +1,46 @@
+<%# herb:disable html-anchor-require-href 1 %>
+<% if @prompts.empty? %>
+  <div class="rounded-md border border-gray-200 bg-white p-6 text-sm text-gray-600">
+    No prompt versions yet. Create the first one in the
+    <%= link_to "experiment wizard", new_evaluation_experiment_path(step: 1), class: "text-blue-600 hover:underline" %>:
+    pick an agent on the Agent &amp; Prompt step and use "+ Create new version from current agent settings".
+  </div>
+<% else %>
+  <div data-controller="prompt-compare"
+       data-prompt-compare-compare-url-value="<%= compare_evaluation_prompts_path %>">
+    <dl class="mb-4 space-y-1 text-sm text-gray-600">
+      <div><dt class="inline font-medium text-gray-900">Active</dt>
+        <dd class="inline"> is the version pipelines run with. A version can be activated once it has a completed experiment or was active before; Deactivate falls back to the agent's default prompt.</dd></div>
+      <div><dt class="inline font-medium text-gray-900">Score</dt>
+        <dd class="inline"> is the weighted overall grade of the version's latest completed experiment.</dd></div>
+      <div><dt class="inline font-medium text-gray-900">Diff</dt>
+        <dd class="inline"> compares this version's prompt text with the agent's newest other version, so older versions are diffed against the newest one.</dd></div>
+      <div><dt class="inline font-medium text-gray-900">Compare Experiments</dt>
+        <dd class="inline"> compares two selected versions' per-metric averages and unweighted overall average (so it can differ from Score); both need a completed experiment.</dd></div>
+      <div><dt class="inline font-medium text-gray-900">Improve Prompt</dt>
+        <dd class="inline"> is on the agent's latest experiment page and creates a new version; it is evaluated automatically if the agent already has a completed experiment.</dd></div>
+    </dl>
+
+    <div class="mb-4 flex justify-end">
+      <a href="#"
+         data-prompt-compare-target="compareLink"
+         class="inline-flex items-center px-4 py-2 text-sm font-medium rounded-md bg-blue-600 text-white opacity-50 pointer-events-none"
+         aria-disabled="true">
+        Compare Experiments
+      </a>
+    </div>
+
+    <%= render UI::LegacyTableComponent.new(collection: @prompts, empty_message: "No prompts found.") do |table| %>
+      <% table.with_columns([
+        { label: nil, cell: ->(prompt) { checkbox(prompt) } },
+        { key: "name",       label: "Agent",   variant: :strong },
+        { key: "version",    label: "Version", cell: ->(prompt) { prompt.label }, variant: :muted },
+        { label: "Active",   cell: ->(prompt) { active_badge(prompt) } },
+        { label: "Origin",   cell: ->(prompt) { origin_cell(prompt) }, variant: :muted },
+        { label: "Score",    cell: ->(prompt) { score_cell(prompt) } },
+        { key: "created_at", label: "Created", cell: ->(prompt) { prompt.created_at.strftime("%b %d, %Y") }, variant: :muted }
+      ]) %>
+      <% table.with_action_column(actions: ->(prompt) { row_actions(prompt) }) %>
+    <% end %>
+  </div>
+<% end %>

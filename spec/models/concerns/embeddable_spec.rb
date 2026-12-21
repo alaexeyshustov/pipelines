@@ -31,6 +31,19 @@ RSpec.describe Embeddable do
 
       expect(Email.semantic_search("q").map(&:embeddable)).to eq([ alive ])
     end
+
+    it "embeds the query through Mistral and searches its vectors when that is the configured model" do
+      Setting.create!(key: "embedding_model", value: "mistral-embed")
+      stub_mistral_embeddings(unit_vector(0))
+      mistral_hit = create(:email)
+      embed_as(mistral_hit, unit_vector(0), model: "mistral-embed")
+      embed_as(create(:email), unit_vector(0), model: "qwen3-embedding:0.6b")
+
+      expect(Email.semantic_search("q").map(&:embeddable)).to eq([ mistral_hit ])
+      mistral_query = { "model" => "mistral-embed", "input" => [ "q" ] }
+      expect(a_request(:post, EmbeddingHelpers::MISTRAL_EMBEDDINGS_URL).with(body: mistral_query)).to have_been_made.once
+      expect(a_request(:post, EmbeddingHelpers::OLLAMA_EMBEDDINGS_URL)).not_to have_been_made
+    end
   end
 
   describe ".hybrid_search" do

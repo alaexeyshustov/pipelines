@@ -9,9 +9,11 @@ module Evaluation
     def self.group: (*top) -> relation
     def self.average: (Symbol column) -> Float?
     def self.pluck: (*(String | Symbol)) -> Array[json_object_value]
+    def self.average_scores_by_experiment_and_metric: (Array[Integer] experiment_ids) -> Hash[[ Integer, String ], Float?]
     def self.justification_join_source: () -> Array[Arel::Nodes::Join]
     def self.overall_average: (Experiment experiment) -> Float?
-    def self.per_metric_averages: (Experiment experiment) -> Hash[String, Float]
+    def self.per_metric_averages: (Experiment experiment) -> Hash[String, Float?]
+    def self.per_metric_averages_by_experiment: (Array[Integer] experiment_ids) -> Hash[Integer, Hash[String, Float?]]
 
     def score: () -> Float?
     def score=: (Float | Integer | nil) -> (Float | Integer | nil)

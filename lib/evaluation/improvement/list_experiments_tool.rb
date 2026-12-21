@@ -13,7 +13,7 @@ module Evaluation
         return [] if experiments.empty?
 
         metrics = load_metrics(prompt_name)
-        averages_by_experiment = bulk_per_metric_averages(experiments)
+        averages_by_experiment = EvaluationResult.per_metric_averages_by_experiment(experiments.map(&:id))
 
         experiments.map { |exp| format_experiment(exp, metrics, averages_by_experiment[exp.id] || {}) }
       end
@@ -31,68 +31,14 @@ module Evaluation
         Metric.active_for_agent(prompt_name).to_a # : Array[Evaluation::Metric]
       end
 
-      def bulk_per_metric_averages(experiments)
-        averages_for(experiments).each_with_object(Hash.new) { |(key, avg), memo| accumulate_metric(memo, key, avg) }
-      end
-
-      def accumulate_metric(memo, key, avg)
-        exp_id, metric_name = key
-        metric_averages = memo[exp_id]
-        unless metric_averages
-          metric_averages = Hash.new
-          memo[exp_id] = metric_averages
-        end
-        metric_averages[metric_name] = avg
-        metric_averages
-      end
-
-      def averages_for(experiments)
-        EvaluationResult
-          .joins(result_justification_join)
-          .where(experiment: experiments)
-          .group(EvaluationResult.arel_table[:experiment_id], Justification.arel_table[:metric_name])
-          .average(EvaluationResult.arel_table[:score]) # : Hash[[Integer, String], Numeric?]
-      end
-
-      def result_justification_join
-        results_table        = EvaluationResult.arel_table
-        justifications_table = Justification.arel_table
-        results_table
-          .join(justifications_table)
-          .on(justifications_table[:evaluation_result_id].eq(results_table[:id]))
-          .join_sources
-      end
-
       def format_experiment(experiment, metrics, averages)
         {
           experiment_id: experiment.id,
           date: experiment.created_at.to_date.to_s,
           prompt_version: experiment.prompt&.version || 0,
           per_metric_averages: averages,
-          overall_average: weighted_average(averages, metrics)
+          overall_average: (WeightedGrade.call(scores: averages, metrics:) || 0.0).round(2).to_f
         }
-      end
-
-      def weighted_average(averages, metrics)
-        return 0.0 if metrics.empty? || averages.empty?
-
-        weighted_sum, total_weight = accumulate_weights(averages, metrics)
-        return 0.0 if total_weight.zero?
-
-        (weighted_sum / total_weight).round(2).to_f
-      end
-
-      def accumulate_weights(averages, metrics)
-        weighted_sum = 0.0
-        total_weight = 0.0
-        metrics.each do |metric|
-          score = averages[metric.name.to_s]
-          next if score.nil?
-
-          weighted_sum += Float(score.to_s) * metric.weight.to_f
-          total_weight += metric.weight.to_f
-        end
-        [ weighted_sum, total_weight ]
       end
     end
   end

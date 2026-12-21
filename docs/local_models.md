@@ -5,7 +5,7 @@ RubyLLM's Ollama provider lets agents and evaluation chats run against a local m
 ## Setup
 
 1. Run Ollama and pull a model: `ollama pull qwen3`.
-2. Ollama is expected at `http://localhost:11434/v1` (also used for embeddings, ADR 0014); set `OLLAMA_API_BASE` to point elsewhere, and `OLLAMA_API_KEY` only behind an authenticating proxy. Chat models stay hosted until a model setting names a local model.
+2. Ollama is expected at `http://localhost:11434/v1` (also used for embeddings in development and test: `EMBEDDING_MODEL` defaults to `ollama/qwen3-embedding:0.6b`, ADR 0014); set `OLLAMA_API_BASE` to point elsewhere, and `OLLAMA_API_KEY` only behind an authenticating proxy. Chat models stay hosted until a model setting names a local model.
 3. Point a model setting at it as `ollama/<model>`, e.g. `EMAILS_AGENT_MODEL=ollama/qwen3`, `EVALUATION_LLM_MODEL=ollama/qwen3:8b`, or an agent/pipeline model of `ollama/qwen3`.
 
 ## Model ids

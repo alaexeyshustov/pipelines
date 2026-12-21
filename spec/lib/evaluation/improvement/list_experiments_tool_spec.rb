@@ -64,6 +64,30 @@ RSpec.describe Evaluation::Improvement::ListExperimentsTool do
         expect(results.first[:overall_average]).to eq(4.5)
       end
 
+      it "rounds the overall average to two decimals" do
+        create(:evaluation_metric, agent_name: prompt_name, name: "clarity", weight: 2.0)
+        result_with_justification(past_experiment, metric_name: "clarity", score: 1.0)
+
+        results = tool.execute(prompt_name: prompt_name, current_experiment_id: current_experiment.id)
+        # (3.0 * 1 + 1.0 * 2) / 3 = 1.6666...
+        expect(results.first[:overall_average]).to eq(1.67)
+      end
+
+      it "reports 0.0 as the overall average when no metric has a score" do
+        empty = create(:evaluation_experiment, status: :completed, prompt: prompt)
+        result_with_justification(empty, metric_name: "accuracy", score: nil)
+
+        row = tool.execute(prompt_name: prompt_name, current_experiment_id: current_experiment.id).find { |r| r[:experiment_id] == empty.id }
+        expect(row).to include(per_metric_averages: { "accuracy" => nil }, overall_average: 0.0)
+      end
+
+      it "reports 0.0 and empty averages for an experiment without results" do
+        bare = create(:evaluation_experiment, status: :completed, prompt: prompt)
+
+        row = tool.execute(prompt_name: prompt_name, current_experiment_id: current_experiment.id).find { |r| r[:experiment_id] == bare.id }
+        expect(row).to include(per_metric_averages: {}, overall_average: 0.0)
+      end
+
       it "orders results by created_at ascending" do
         later_prompt = create(:orchestration_prompt, name: prompt_name)
         later_experiment = create(:evaluation_experiment, status: :completed, prompt: later_prompt)

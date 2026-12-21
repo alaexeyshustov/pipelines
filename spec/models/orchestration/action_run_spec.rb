@@ -16,6 +16,38 @@ RSpec.describe Orchestration::ActionRun do
     it 'contains expected STATUSES' do
       expect(Orchestration::ActionRun::STATUSES).to eq(%w[pending running completed failed])
     end
+
+    it 'contains expected ACTIVE_STATUSES' do
+      expect(Orchestration::ActionRun::ACTIVE_STATUSES).to eq(%w[pending running])
+    end
+  end
+
+  describe '.active' do
+    it 'returns pending and running action runs and excludes completed and failed ones' do
+      pending, running, completed, failed = %w[pending running completed failed].map do |status|
+        create(:orchestration_action_run, status:)
+      end
+
+      expect(described_class.active).to contain_exactly(pending, running)
+      expect(described_class.active).not_to include(completed, failed)
+    end
+  end
+
+  describe '.fail_active' do
+    it 'fails only the active action runs of the given pipeline runs and returns how many' do
+      run, other = create_list(:orchestration_pipeline_run, 2)
+      now = Time.zone.parse('2026-01-01 12:00')
+      running = create(:orchestration_action_run, pipeline_run: run, status: 'running')
+      completed = create(:orchestration_action_run, pipeline_run: run, status: 'completed')
+      untouched = create(:orchestration_action_run, pipeline_run: other, status: 'running')
+
+      expect(described_class.fail_active([ run.id ], 'boom', now)).to eq(1)
+
+      rows = described_class.where(id: [ running.id, completed.id, untouched.id ]).order(:id)
+                            .pluck(:status, :error, :finished_at, :updated_at)
+      expect(rows).to eq([ [ 'failed', 'boom', now, now ], [ 'completed', nil, completed.finished_at, completed.updated_at ],
+                           [ 'running', nil, nil, untouched.updated_at ] ])
+    end
   end
 
   describe 'associations' do

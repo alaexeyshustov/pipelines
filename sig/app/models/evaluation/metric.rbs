@@ -5,7 +5,7 @@ module Evaluation
     type relation = _Relation[Metric, Integer]
 
     def self.table_name: () -> String
-    def self.for_agent: (String? agent_name) -> relation
+    def self.for_agent: (String? | Array[String?] agent_name) -> relation
     def self.active: () -> relation
     def self.active_for_agent: (String? agent_name) -> relation
     def self.find_or_initialize_by: (**top attrs) -> Metric
