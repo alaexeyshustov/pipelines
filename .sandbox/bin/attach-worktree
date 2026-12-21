@@ -21,8 +21,11 @@ OP_SERVICE_ACCOUNT_TOKEN on the host).
 Agents reach the network only through the shared egress gateway. One-time
 setup in ~/.config/pipelines-sandbox (see .sandbox/docs/sandbox-network.md):
   ca/ca-cert.pem, ca/ca-key.pem  dedicated CA (key mode 600)
-  gh-token                       fine-grained GitHub PAT (github_pat_..., mode 600)
-Rotating the PAT takes effect on the next recreate-worktree.
+  op-token                       1Password service-account token (ops_..., mode 600)
+The gateway injects the GitHub, OpenAI and Mistral credentials from 1Password;
+the agent holds only phantoms. Rotating a secret in 1Password takes effect
+within 15 minutes with no recreate. A replaced op-token recreates only the
+gateway, on the next attach.
 USAGE
 }
 
@@ -162,8 +165,9 @@ IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_help
 # so the CLI reads the Environment -- signed in with `op signin` or a service
 # account's OP_SERVICE_ACCOUNT_TOKEN. Each secret is exported only to `podman
 # run` (with_op_secrets) and passed by name, so no value appears on a command
-# line and no other host command sees it. The GitHub token is the exception:
-# sandbox-network run-agent reads it from ~/.config/pipelines-sandbox/gh-token.
+# line and no other host command sees it. The GitHub, OpenAI and Mistral keys
+# are not passed at all: the egress gateway injects them (the agent holds
+# phantoms), so the Environment must not carry them.
 op_secret_names=()
 op_secret_values=()
 op_secret_env=()
@@ -185,8 +189,12 @@ if [[ -n "${SANDBOX_OP_ENVIRONMENT:-}" ]]; then
       if name.match?(/\A(?:(?:DYLD|LD|BASH|CONTAINERS?|PODMAN|XDG|SSH|SANDBOX)_|(?:ENV|SHELLOPTS|TMPDIR)\z)/)
         abort "1Password secret #{name} would configure host tools; rename it"
       end
-      # run-agent owns these: the gateway proxy, the CA bundle and the GitHub token.
-      if name.match?(/\A(?:GH_TOKEN|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|OLLAMA_API_BASE|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|BUNDLE_SSL_CA_CERT|GIT_SSL_CAINFO|NODE_USE_ENV_PROXY)\z/)
+      # Any OP_* variable would give the agent 1Password access.
+      if name.start_with?("OP_")
+        abort "1Password secret #{name} would give the agent 1Password access; rename it"
+      end
+      # run-agent owns these: the gateway proxy, the CA bundle and the phantom credentials.
+      if name.match?(/\A(?:GH_TOKEN|OPENAI_API_KEY|MISTRAL_API_KEY|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|OLLAMA_API_BASE|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|BUNDLE_SSL_CA_CERT|GIT_SSL_CAINFO|NODE_USE_ENV_PROXY)\z/)
         abort "1Password secret #{name} would override the sandbox egress configuration; rename it"
       end
       puts "#{name} #{Base64.strict_encode64(secret.fetch("value").to_s)}"

@@ -140,7 +140,8 @@ install_workspace_dependencies() {
 }
 
 # The container has no SSH key, so the SSH remote (git@github.com:...) cannot
-# fetch or push. Rewrite it to HTTPS authenticated by the host's gh token.
+# fetch or push. Rewrite it to HTTPS. GH_TOKEN is a phantom here; the egress
+# gateway swaps in the real token for this repository's git paths.
 # Global (container-only) config; the rewrite covers every SSH remote URL the
 # clone was made with, so it is the single owner of it.
 configure_github_https() {

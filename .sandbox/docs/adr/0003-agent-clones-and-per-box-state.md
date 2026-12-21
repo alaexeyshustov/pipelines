@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by 0004
 ---
 
 # One standalone clone and per-box state for each agent
@@ -119,7 +119,9 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   `--pids-limit 2048`, `no-new-privileges`. `run_agent` refuses
   `--cap-add`, `--cap-drop`, `--privileged`, `--security-opt`, `--pids-limit`,
   `--network`, `--net`, `--userns` and `--device` from callers, in both
-  `--flag value` and `--flag=value` form. A further `--cap-add` needs a live
+  `--flag value` and `--flag=value` form. [ADR 0004](0004-credential-injection-at-the-gateway.md)
+  extends this to `--env`/`-e` (any spelling) for a phantom, `OP_*` or `*` name,
+  `--env-host`, `--env-file`, `--env-merge` and `--secret` with `type=env`. A further `--cap-add` needs a live
   failure that justifies it and is recorded here. Chromium system specs that
   fail in the box are fixed there, not with `SYS_ADMIN`. apt needs
   SETUID/SETGID to drop to its `_apt` user, so each profile image sets

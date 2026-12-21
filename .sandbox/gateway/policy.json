@@ -50,8 +50,24 @@
       "api.anthropic.com",
       "claude.ai",
       "platform.claude.com",
-      "api.openai.com",
-      "api.mistral.ai",
+      {
+        "domain": "api.openai.com",
+        "endpoints": [
+          {
+            "method": "*",
+            "path": "/v1/**"
+          }
+        ]
+      },
+      {
+        "domain": "api.mistral.ai",
+        "endpoints": [
+          {
+            "method": "*",
+            "path": "/v1/**"
+          }
+        ]
+      },
       "gmail.googleapis.com",
       "www.googleapis.com",
       "oauth2.googleapis.com",
@@ -138,11 +154,132 @@
           {
             "method": "*",
             "path": "/graphql"
+          },
+          {
+            "method": "GET",
+            "path": "/user"
           }
         ]
       },
       "*.actions.githubusercontent.com",
       "*.blob.core.windows.net"
-    ]
+    ],
+    "credentials": [
+      "github_api",
+      "github_git",
+      "mistral",
+      "openai"
+    ],
+    "custom_credentials": {
+      "github_api": {
+        "upstream": "https://api.github.com",
+        "credential_key": "cmd://github_api",
+        "env_var": "GH_TOKEN",
+        "endpoint_rules": [
+          {
+            "method": "*",
+            "path": "/repos/alaexeyshustov/pipelines"
+          },
+          {
+            "method": "*",
+            "path": "/repos/alaexeyshustov/pipelines/**"
+          },
+          {
+            "method": "*",
+            "path": "/graphql"
+          },
+          {
+            "method": "GET",
+            "path": "/user"
+          }
+        ]
+      },
+      "github_git": {
+        "upstream": "https://github.com",
+        "credential_key": "cmd://github_git",
+        "env_var": "GH_TOKEN",
+        "endpoint_rules": [
+          {
+            "method": "*",
+            "path": "/alaexeyshustov/pipelines.git/**"
+          },
+          {
+            "method": "GET",
+            "path": "/alaexeyshustov/pipelines/info/refs"
+          },
+          {
+            "method": "POST",
+            "path": "/alaexeyshustov/pipelines/git-upload-pack"
+          },
+          {
+            "method": "POST",
+            "path": "/alaexeyshustov/pipelines/git-receive-pack"
+          }
+        ],
+        "inject_mode": "basic_auth"
+      },
+      "openai": {
+        "upstream": "https://api.openai.com",
+        "credential_key": "cmd://openai",
+        "env_var": "OPENAI_API_KEY",
+        "endpoint_rules": [
+          {
+            "method": "*",
+            "path": "/v1/**"
+          }
+        ]
+      },
+      "mistral": {
+        "upstream": "https://api.mistral.ai",
+        "credential_key": "cmd://mistral",
+        "env_var": "MISTRAL_API_KEY",
+        "endpoint_rules": [
+          {
+            "method": "*",
+            "path": "/v1/**"
+          }
+        ]
+      }
+    }
+  },
+  "credential_capture": {
+    "github_api": {
+      "command": [
+        "/usr/local/bin/gateway-op-read",
+        "--prefix",
+        "github_pat_",
+        "op://pipelines-sandbox-agent/github/token"
+      ],
+      "timeout_secs": 15,
+      "cache_ttl_secs": 900
+    },
+    "github_git": {
+      "command": [
+        "/usr/local/bin/gateway-op-read",
+        "--prefix",
+        "github_pat_",
+        "--basic",
+        "x-access-token",
+        "op://pipelines-sandbox-agent/github/token"
+      ],
+      "timeout_secs": 15,
+      "cache_ttl_secs": 900
+    },
+    "openai": {
+      "command": [
+        "/usr/local/bin/gateway-op-read",
+        "op://pipelines-sandbox-agent/openai/credential"
+      ],
+      "timeout_secs": 15,
+      "cache_ttl_secs": 900
+    },
+    "mistral": {
+      "command": [
+        "/usr/local/bin/gateway-op-read",
+        "op://pipelines-sandbox-agent/mistral/credential"
+      ],
+      "timeout_secs": 15,
+      "cache_ttl_secs": 900
+    }
   }
 }

@@ -1,12 +1,14 @@
 ---
-status: accepted, amended by 0003
+status: accepted, amended by 0003, 0004
 ---
 
 # Egress gateway for agent containers: nono, a local CA and a VM firewall
 
 Amends [ADR 0001](0001-podman-sandbox-for-github-issues.md). Amended by
 [ADR 0003](0003-agent-clones-and-per-box-state.md) (agent hardening, where the
-helper runs from, the #346 limitation). Ported from the
+helper runs from, the #346 limitation) and by
+[ADR 0004](0004-credential-injection-at-the-gateway.md) (credential injection,
+nono 0.84). Ported from the
 propstack `.codex` toolkit, trimmed for this repository. Operating guide:
 [sandbox-network.md](../sandbox-network.md).
 
@@ -69,11 +71,12 @@ container had unrestricted outbound access and the host's full-scope
 - **Dedicated CA** at `~/.config/pipelines-sandbox/ca/` (ECDSA P-256, PKCS#8,
   key mode 600), never added to the Keychain, so a leaked key cannot
   impersonate sites for the host. The helper refuses to start without it.
-- **One fine-grained PAT shared by all agents** in
-  `~/.config/pipelines-sandbox/gh-token`, replacing `gh auth token`. It is
-  scoped to `alaexeyshustov/pipelines`. `/graphql` is allowed but cannot be
-  path-scoped, so the token's own repository scope is the real limit; the helper
-  refuses anything not starting with `github_pat_`.
+- **One fine-grained PAT shared by all agents**, replacing `gh auth token`. It
+  is scoped to `alaexeyshustov/pipelines`. `/graphql` is allowed but cannot be
+  path-scoped, so the token's own repository scope is the real limit.
+  *Superseded by [ADR 0004](0004-credential-injection-at-the-gateway.md):* the
+  PAT no longer lives in `gh-token` or reaches agents; the gateway reads it from
+  1Password and injects it, and agents hold a phantom.
 - **Split fingerprints.** The agent fingerprint (run-agent arguments including
   the gateway address, plus the CA certificate and the proxy token) is part of
   `launch_config_tag`. The gateway fingerprint (helper, `.sandbox/gateway/*`
@@ -101,10 +104,11 @@ container had unrestricted outbound access and the host's full-scope
 
 ### Limitations
 
-- Allowed hosts are still leak paths: the model APIs (Anthropic, OpenAI,
-  Mistral) and Google APIs accept any caller's key, and GitHub is limited by the
-  PAT's repository scope rather than by path. Credential injection (nono
-  `--credential`) is a follow-up. npm is tunnelled, so `npm publish` isn't
+- Allowed hosts are still leak paths: the model APIs and Google APIs accept any
+  caller's key, and GitHub is limited by the PAT's repository scope rather than
+  by path. ADR 0004 moved the GitHub, OpenAI and Mistral credentials to the
+  gateway; the Anthropic key and the other `SANDBOX_OP_ENVIRONMENT` secrets
+  remain in the agent. npm is tunnelled, so `npm publish` isn't
   blocked by the gateway (it needs an npm token the agent doesn't have).
 - No agent-to-agent isolation: all agents share one bridge and can reach each
   other's dev servers. Accepted for a single-user setup.
@@ -120,7 +124,8 @@ container had unrestricted outbound access and the host's full-scope
 ## Verification
 
 2026-11-27, macOS 26.7.2, Podman 5.5.1 client / 5.5.2 server (rootful
-`podman-machine-default`, VM kernel 6.12.13), nono 0.82.0, agent image
+`podman-machine-default`, VM kernel 6.12.13), nono 0.82.0 (superseded by
+0.84.0, see ADR 0004), agent image
 `pipelines-claude-matt-agent-amd64:eef854c8…`.
 
 `sandbox_network_integration.rb`: all 15 checks pass. Direct egress, DNS

@@ -2,9 +2,9 @@
 # frozen_string_literal: true
 
 # Manual end-to-end check of the egress gateway (GH #267) on the rootful Podman
-# machine. Not part of the *_test.rb suite: it needs the real CA and PAT in
-# ~/.config/pipelines-sandbox, builds/reconciles the real gateway, and runs one
-# disposable agent.
+# machine. Not part of the *_test.rb suite: it needs the real CA and the 1Password
+# service-account op-token in ~/.config/pipelines-sandbox, builds/reconciles the
+# real gateway, and runs one disposable agent.
 #
 #   ruby .sandbox/test/integration/sandbox_network_integration.rb <agent-image-tag>
 #
@@ -13,6 +13,9 @@
 require "json"
 require "net/http"
 require "open3"
+require "tempfile"
+
+require_relative "../../bin/sandbox_network"
 
 ROOT = File.expand_path("../../..", __dir__)
 HELPER = File.join(ROOT, ".sandbox", "bin", "sandbox-network")
@@ -31,6 +34,21 @@ AGENT_SCRIPT = <<~'BASH'
 BASH
 
 $failures = 0
+
+# The fixed values the agent holds in place of the real credentials.
+PHANTOMS = SandboxNetwork::PHANTOMS
+POLICY_SNAPSHOT = File.join(Dir.home, ".config", "pipelines-sandbox", "policy.json")
+
+# {credential name => wrapper arguments} from the policy snapshot the gateway runs.
+def credential_references
+  JSON.parse(File.read(POLICY_SNAPSHOT)).fetch("credential_capture").transform_values { _1.fetch("command").drop(1) }
+end
+
+# The real value, read inside the gateway; it never touches argv on the host.
+def gateway_value(arguments) = podman("exec", GATEWAY, "gateway-op-read", *arguments).first
+
+# true when the shell pipeline succeeds (grep found a match).
+def shell(command) = run("sh", "-c", command).last
 
 def run(*command)
   stdout, stderr, status = Open3.capture3(*command)
@@ -164,6 +182,99 @@ begin
     host_port = mapping.split(":").last.to_i
     body = Net::HTTP.get(URI("http://127.0.0.1:#{host_port}")) rescue nil
     [body == "sandbox-ok", mapping]
+  end
+
+  # Credential injection (GH #268). Needs the real service account in op-token
+  # and the three vault items; the agent holds only phantoms.
+  check("the agent's environment holds each phantom, no OP_ variable and no op binary") do
+    environment = agent("env").first.lines(chomp: true).to_h { _1.split("=", 2) }
+    phantoms_ok = PHANTOMS.all? { |name, value| environment[name] == value }
+    _, has_op = agent("bash", "-c", "command -v op")
+    [phantoms_ok && environment.keys.grep(/\AOP_/).empty? && !has_op, environment.keys.grep(/\AOP_/).join(",")]
+  end
+
+  check("no real credential value is in the agent's environment, filesystem, or the gateway's logs") do
+    values = credential_references.map { |name, arguments| [ name, gateway_value(arguments) ] }
+    found = values.flat_map do |name, value|
+      next [ "#{name}: empty value" ] if value.empty?
+
+      Tempfile.create("secret", mode: File::RDWR | File::CREAT | File::EXCL, perm: 0o600) do |file|
+        file.write(value)
+        file.flush
+        {
+          "env" => agent("env").first,
+          "/proc/1/environ" => agent("cat", "/proc/1/environ").first,
+          "export" => shell("podman export #{AGENT} | grep -aqF -f #{file.path}"),
+          "gateway logs" => shell("podman logs #{GATEWAY} 2>&1 | grep -aqF -f #{file.path}")
+        }.filter_map do |where, content|
+          hit = content == true || (content.is_a?(String) && content.include?(value))
+          "#{name} in #{where}" if hit
+        end
+      end
+    end
+    [found.empty?, found.join(", ")]
+  end
+
+  # run-agent already reconciled the gateway, so ensure would find it running and
+  # unchanged and skip the credential checks; a stopped gateway makes it start
+  # the gateway and run them. A restart keeps the container Id.
+  check("ensure against the real service account prints no credential warning") do
+    podman("stop", "--time", "2", GATEWAY)
+    _, stderr, ok = run(HELPER, "ensure")
+    [ok && !stderr.match?(/^Warning: credential \S+ is unavailable/), stderr.strip]
+  end
+
+  check("GET api.github.com/user with the phantom is injected (200), also through gh") do
+    code = http_code("-H", "Authorization: Bearer #{PHANTOMS.fetch("GH_TOKEN")}", "https://api.github.com/user")
+    _, gh_ok = agent("gh", "api", "user")
+    [code == "200" && gh_ok, "status #{code}, gh #{gh_ok}"]
+  end
+
+  # The repository is public, so only receive-pack proves authentication.
+  check("git receive-pack advertisement is injected (200)") do
+    code = http_code("https://github.com/alaexeyshustov/pipelines.git/info/refs?service=git-receive-pack")
+    [code == "200", "status #{code}"]
+  end
+
+  check("a github.com path outside the credential route gets no credential (401)") do
+    code = http_code("https://github.com/rubysec/ruby-advisory-db.git/info/refs?service=git-receive-pack")
+    [code == "401", "status #{code}"]
+  end
+
+  check("GET /v1/models is injected on OpenAI and Mistral (200)") do
+    codes = { "OPENAI_API_KEY" => "https://api.openai.com/v1/models", "MISTRAL_API_KEY" => "https://api.mistral.ai/v1/models" }.to_h do |name, url|
+      [ name, http_code("-H", "Authorization: Bearer #{PHANTOMS.fetch(name)}", url) ]
+    end
+    [codes.values.all?("200"), codes.inspect]
+  end
+
+  check("another repository on api.github.com with the phantom is refused (403) and logged as endpoint_policy") do
+    code = http_code("-H", "Authorization: Bearer #{PHANTOMS.fetch("GH_TOKEN")}", "https://api.github.com/repos/other/repo")
+    logs = podman("logs", GATEWAY).then { _1[0] + _1[1] }
+    logged = logs.lines.grep(/proxy request denied/).any? { _1.include?("endpoint_policy") && _1.include?("/repos/other/repo") }
+    [code == "403" && logged, "status #{code}, logged #{logged}"]
+  end
+
+  check("api.openai.com/v2/x is refused (403)") do
+    code = http_code("-H", "Authorization: Bearer #{PHANTOMS.fetch("OPENAI_API_KEY")}", "https://api.openai.com/v2/x")
+    [code == "403", "status #{code}"]
+  end
+
+  check("example.com with a phantom is refused (403) and logged as host_denied") do
+    code, = agent("curl", "-sS", "--max-time", "20", "-o", "/dev/null", "-w", "%{http_connect}",
+                  "-H", "Authorization: Bearer #{PHANTOMS.fetch("GH_TOKEN")}", "https://example.com")
+    logs = podman("logs", GATEWAY).then { _1[0] + _1[1] }
+    denied = logs.lines.grep(/proxy request denied/).any? { _1.include?("host_denied") && _1.include?("example.com") }
+    [code == "403" && denied, "status #{code}, logged #{denied}"]
+  end
+
+  check("the service-account token is mounted in the gateway, absent in the agent, and sees exactly one vault") do
+    _, _, mounted = podman("exec", GATEWAY, "test", "-e", "/run/gateway/op-token")
+    _, in_agent = agent("test", "-e", "/run/gateway/op-token")
+    vaults, _, listed = podman("exec", GATEWAY, "bash", "-c",
+                               'OP_SERVICE_ACCOUNT_TOKEN="$(< /run/gateway/op-token)" OP_CACHE=false OP_CONFIG_DIR="$(mktemp -d)" op vault list --format=json')
+    count = listed ? JSON.parse(vaults).size : nil
+    [mounted && !in_agent && count == 1, "mounted #{mounted}, in agent #{in_agent}, vaults #{count.inspect}"]
   end
 
   check("ensure keeps the gateway Id") do

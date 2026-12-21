@@ -1,14 +1,41 @@
 #!/usr/bin/env ruby
 
-# Stub for `op environment secret list <environment> --reveal --format=json`.
-# STUB_OP_ENVIRONMENTS describes Environments as JSON: {"<id>": {"<name>": "<value>"}}.
+# Stub for the 1Password CLI.
+#
+#   op environment secret list <environment> --reveal --format=json
+#       STUB_OP_ENVIRONMENTS describes Environments as JSON: {"<id>": {"<name>": "<value>"}}.
+#   op read --no-newline -- <op://vault/item/field>
+#       STUB_OP_ITEMS maps references to values as JSON: {"op://v/i/f": "<value>"}.
+#       Prints the value without a newline; an unknown reference fails like the real CLI.
+#
+# STUB_OP_FAILURE=true makes every command fail.
+# STUB_OP_LOG=<file> appends one JSON line per call: {"argv": [...], "env": {...}, "config_dir_mode": "700"|null}.
+# "env" holds the value, or null when unset, of OP_SERVICE_ACCOUNT_TOKEN, OP_CACHE, OP_CONFIG_DIR and
+# NONO_PROXY_PASS; "config_dir_mode" is the octal permission bits of OP_CONFIG_DIR at the time of the call.
 
 require "json"
 
+LOGGED_VARIABLES = %w[OP_SERVICE_ACCOUNT_TOKEN OP_CACHE OP_CONFIG_DIR NONO_PROXY_PASS].freeze
+
+if (log = ENV["STUB_OP_LOG"])
+  config_dir = ENV["OP_CONFIG_DIR"]
+  mode = config_dir && File.directory?(config_dir) ? format("%o", File.stat(config_dir).mode & 0o777) : nil
+  entry = { argv: ARGV, env: LOGGED_VARIABLES.to_h { [_1, ENV[_1]] }, config_dir_mode: mode }
+  File.open(log, "a") { _1.puts JSON.generate(entry) }
+end
+
 abort "[ERROR] no active session found for account my" if ENV["STUB_OP_FAILURE"] == "true"
-abort "Unexpected op command: #{ARGV.join(" ")}" unless ARGV[0, 3] == %w[environment secret list] && ARGV[4..] == %w[--reveal --format=json]
 
-environments = JSON.parse(ENV.fetch("STUB_OP_ENVIRONMENTS", "{}"))
-secrets = environments.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an environment." }
+if ARGV[0, 3] == %w[environment secret list] && ARGV[4..] == %w[--reveal --format=json]
+  environments = JSON.parse(ENV.fetch("STUB_OP_ENVIRONMENTS", "{}"))
+  secrets = environments.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an environment." }
 
-puts JSON.generate(secrets.map { |name, value| { name: name, value: value, concealed: true } })
+  puts JSON.generate(secrets.map { |name, value| { name: name, value: value, concealed: true } })
+elsif ARGV[0, 3] == %w[read --no-newline --] && ARGV.size == 4
+  items = JSON.parse(ENV.fetch("STUB_OP_ITEMS", "{}"))
+  value = items.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an item in the vault." }
+
+  print value
+else
+  abort "Unexpected op command: #{ARGV.join(" ")}"
+end

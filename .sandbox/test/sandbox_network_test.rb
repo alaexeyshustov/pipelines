@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "tmpdir"
+require "uri"
 require_relative "sandbox_fixtures"
 
 # The helper does not exist until it is implemented. Record the load failure
@@ -33,10 +34,13 @@ STUB_BIN = File.expand_path("support", __dir__)
 #   active_connection_uri(connections, env)        CONTAINER_HOST > CONTAINER_CONNECTION > default
 #   validate_firewall_target!(machines:, connection_uri:, host_os:)
 #   validate_ca!(ca_dir)                           ca-cert.pem + ca-key.pem
-#   read_pat!(path)                                returns the token
+#   read_op_token!(path)                           returns the 1Password service-account token (ops_..., mode 600)
+#   PHANTOMS                                       {env name => fixed phantom value} the agent holds in place of secrets
 #   agent_args(gateway_ip:, ca_cert:)              Array of `podman run` arguments
-#   agent_fingerprint(gateway_ip:, ca_cert:)       sha256 hex
-#   gateway_fingerprint(sandbox_dir:, ca_cert:)    sha256 hex over helper + gateway/ + CA cert
+#   agent_fingerprint(gateway_ip:, ca_cert:, proxy_token:)  sha256 hex
+#   gateway_fingerprint(sandbox_dir:, ca_cert:, proxy_token:, op_token:)
+#                                                  sha256 hex over helper + gateway/ + CA cert + both tokens
+#   gateway_run_args(address, fingerprint, state)  `podman run` arguments of the gateway (mounts op-token)
 #   prepare_state_dir(dir)                         creates it 0700, refuses a wider one
 #   proxy_token(dir)                               hex password in dir/proxy-token (0600), stable
 #   snapshot_policy(dir, source)                   atomic copy to dir/policy.json, returns its path
@@ -47,7 +51,50 @@ module HelperRequired
   end
 end
 
+# Readers for the gateway sources, and the nono version gate, shared by the
+# source tests below.
+module GatewaySources
+  private
+
+  def policy_path = File.join(GATEWAY_DIR, "policy.json")
+
+  def read_gateway(name)
+    path = File.join(GATEWAY_DIR, name)
+    flunk "#{path} does not exist yet" unless File.exist?(path)
+    File.read(path)
+  end
+
+  def policy = JSON.parse(read_gateway("policy.json"))
+  def entries = policy.dig("network", "allow_domain")
+  def domain_of(entry) = entry.is_a?(Hash) ? entry.fetch("domain") : entry
+
+  def endpoints(domain)
+    entry = entries.find { domain_of(_1) == domain }
+    flunk "#{domain} is not in the policy" unless entry.is_a?(Hash)
+    entry.fetch("endpoints")
+  end
+
+  def containerfile_nono_version = read_gateway("Containerfile")[/^ARG NONO_VERSION=(\S+)$/, 1]
+
+  # The nono-dependent tests run only on the version the gateway image pins.
+  def skip_unless_gateway_nono
+    pinned = containerfile_nono_version
+    version, = Open3.capture2e("nono", "--version")
+    skip "nono #{pinned} is not installed" unless pinned && version.match?(/\b#{Regexp.escape(pinned)}\b/)
+    read_gateway("policy.json")
+  rescue Errno::ENOENT
+    skip "nono is not installed"
+  end
+
+  def nono_decision(url)
+    stdout, = Open3.capture3("nono", "why", "--profile", policy_path, "--host", url, "--json")
+    JSON.parse(stdout).fetch("status")
+  end
+end
+
 class GatewaySourceTest < Minitest::Test
+  include GatewaySources
+
   EXPECTED_DOMAINS = %w[
     rubygems.org index.rubygems.org registry.npmjs.org api.anthropic.com claude.ai platform.claude.com
     api.openai.com api.mistral.ai
@@ -105,18 +152,29 @@ class GatewaySourceTest < Minitest::Test
   def test_github_api_is_limited_to_this_repository_and_graphql
     repo = "alaexeyshustov/pipelines"
 
-    assert_equal [ "/graphql", "/repos/#{repo}", "/repos/#{repo}/**" ], endpoints("api.github.com").map { _1.fetch("path") }.uniq.sort
+    assert_equal [ "/graphql", "/repos/#{repo}", "/repos/#{repo}/**", "/user" ], endpoints("api.github.com").map { _1.fetch("path") }.uniq.sort
+  end
+
+  # `gh api user` needs it; read-only.
+  def test_github_api_allows_only_get_on_user
+    assert_equal [ "GET" ], endpoints("api.github.com").select { _1.fetch("path") == "/user" }.map { _1.fetch("method") }
   end
 
   def test_policy_passes_nono_validation
-    skip_unless_nono_0_82
+    skip_unless_gateway_nono
     stdout, stderr, status = Open3.capture3("nono", "profile", "validate", policy_path)
 
     assert status.success?, stdout + stderr
   end
 
+  def test_policy_allows_the_user_endpoint_under_nono
+    skip_unless_gateway_nono
+
+    assert_equal "allowed", nono_decision("https://api.github.com/user")
+  end
+
   def test_policy_allows_the_issue_examples_under_nono
-    skip_unless_nono_0_82
+    skip_unless_gateway_nono
     %w[
       https://github.com/alaexeyshustov/pipelines
       https://github.com/alaexeyshustov/pipelines.git/info/refs
@@ -128,7 +186,7 @@ class GatewaySourceTest < Minitest::Test
   end
 
   def test_policy_denies_other_repositories_and_hosts_under_nono
-    skip_unless_nono_0_82
+    skip_unless_gateway_nono
     %w[
       https://github.com/openai/codex
       https://api.github.com/repos/other/repo
@@ -139,12 +197,29 @@ class GatewaySourceTest < Minitest::Test
   def test_containerfile_pins_nono_and_verifies_checksums
     containerfile = read_gateway("Containerfile")
 
-    assert_match(/^ARG NONO_VERSION=0\.82\.0$/, containerfile)
-    assert_match(/^ARG NONO_SHA256_ARM64=\h{64}$/, containerfile)
-    assert_match(/^ARG NONO_SHA256_AMD64=\h{64}$/, containerfile)
+    assert_match(/^ARG NONO_VERSION=0\.84\.0$/, containerfile)
+    assert_match(/^ARG NONO_SHA256_ARM64=537361bf7d6d442e393f7879c7dd0867a451141a0f7523857c5da068fe7a5d11$/, containerfile)
+    assert_match(/^ARG NONO_SHA256_AMD64=2d113ca50d83caf8c8ce3e04a7cc563c5a7e27056f591eaf44dc0d555baf7b85$/, containerfile)
     assert_includes containerfile, "sha256sum --check"
     refute_includes containerfile, "SHA256SUMS.txt"
     assert_match(/\bsocat\b/, containerfile)
+  end
+
+  # The gateway runs `op read` for the cmd:// captures (GH #268).
+  def test_containerfile_installs_a_checksummed_op_and_the_capture_wrapper
+    containerfile = read_gateway("Containerfile")
+
+    assert_match(/^ARG OP_VERSION=\d+\.\d+\.\d+$/, containerfile)
+    assert_match(/^ARG OP_SHA256_ARM64=\h{64}$/, containerfile)
+    assert_match(/^ARG OP_SHA256_AMD64=\h{64}$/, containerfile)
+    assert_match(/\bunzip\b/, containerfile)
+    assert_includes containerfile, "op --version"
+    assert_match(%r{^COPY\s+--chmod=0?755\s+op-read\.sh\s+/usr/local/bin/gateway-op-read$}, containerfile)
+  end
+
+  # The service-account token reaches only the capture wrapper, never nono's environment.
+  def test_entrypoint_does_not_export_the_service_account_token
+    refute_includes read_gateway("entrypoint.sh"), "OP_SERVICE_ACCOUNT_TOKEN"
   end
 
   def test_entrypoint_runs_nono_proxy_verbosely_with_the_mounted_credentials
@@ -183,43 +258,202 @@ class GatewaySourceTest < Minitest::Test
 
     assert status.success?, stderr
   end
+end
+
+# Credential injection at the gateway (GH #268): the policy's credential routes,
+# their `cmd://` captures, and the pairing with the allow list.
+class GatewayCredentialTest < Minitest::Test
+  include GatewaySources
+
+  ROUTES = %w[github_api github_git mistral openai].freeze
+  WRAPPER = "/usr/local/bin/gateway-op-read".freeze
+  VAULT = "op://pipelines-sandbox-agent".freeze
+  REFERENCES = {
+    "github_api" => "#{VAULT}/github/token", "github_git" => "#{VAULT}/github/token",
+    "openai" => "#{VAULT}/openai/credential", "mistral" => "#{VAULT}/mistral/credential"
+  }.freeze
+  UPSTREAMS = {
+    "github_api" => "https://api.github.com", "github_git" => "https://github.com",
+    "openai" => "https://api.openai.com", "mistral" => "https://api.mistral.ai"
+  }.freeze
+  ENV_VARS = { "github_api" => "GH_TOKEN", "github_git" => "GH_TOKEN", "openai" => "OPENAI_API_KEY", "mistral" => "MISTRAL_API_KEY" }.freeze
+  GIT_RULES = [
+    { "method" => "*", "path" => "/alaexeyshustov/pipelines.git/**" },
+    { "method" => "GET", "path" => "/alaexeyshustov/pipelines/info/refs" },
+    { "method" => "POST", "path" => "/alaexeyshustov/pipelines/git-upload-pack" },
+    { "method" => "POST", "path" => "/alaexeyshustov/pipelines/git-receive-pack" }
+  ].freeze
+  V1_RULE = [ { "method" => "*", "path" => "/v1/**" } ].freeze
+
+  def test_credentials_are_exactly_the_custom_credential_routes
+    assert_equal ROUTES, custom_credentials.keys.sort
+    assert_equal ROUTES, policy.dig("network", "credentials").sort
+  end
+
+  def test_routes_point_at_their_hosts_and_environment_variables
+    assert_equal UPSTREAMS, custom_credentials.transform_values { _1.fetch("upstream") }
+    assert_equal ENV_VARS, custom_credentials.transform_values { _1.fetch("env_var") }
+  end
+
+  def test_every_credential_key_is_a_cmd_capture_with_a_matching_entry
+    custom_credentials.each do |name, route|
+      assert_equal "cmd://#{name}", route.fetch("credential_key"), name
+    end
+    assert_equal ROUTES, capture.keys.sort
+  end
+
+  def test_the_repository_holds_only_references_never_values_or_op_keys
+    json = read_gateway("policy.json")
+
+    assert_empty custom_credentials.values.select { _1.fetch("credential_key", "").start_with?("op://") }
+    refute_includes json, "phantom_format"
+    # "--prefix github_pat_" is an argument; a value is the prefix followed by token characters.
+    values = json_strings(JSON.parse(json)).grep(/(?:github_pat_|\bsk-|\bops_)[A-Za-z0-9_-]/)
+
+    assert_empty values, "the policy holds what looks like a credential value"
+  end
+
+  def test_captures_run_the_wrapper_on_the_vault_reference_with_ttl_900_and_timeout_15
+    capture.each do |name, entry|
+      command = entry.fetch("command")
+
+      assert_equal WRAPPER, command.first, name
+      assert_equal REFERENCES.fetch(name), command.last, name
+      assert_equal 900, entry.fetch("cache_ttl_secs"), name
+      assert_equal 15, entry.fetch("timeout_secs"), name
+    end
+  end
+
+  # The wrapper moves read_pat!'s github_pat_ check to request time; git needs user:token.
+  def test_github_captures_demand_a_fine_grained_pat_and_git_adds_the_user
+    %w[github_api github_git].each do |name|
+      assert_includes capture.dig(name, "command").each_cons(2).to_a, %w[--prefix github_pat_], name
+    end
+    assert_includes capture.dig("github_git", "command").each_cons(2).to_a, %w[--basic x-access-token]
+    refute_includes capture.dig("github_api", "command"), "--basic"
+  end
+
+  def test_github_git_injects_with_basic_auth_and_the_others_with_a_bearer_header
+    assert_equal "basic_auth", custom_credentials.dig("github_git", "inject_mode")
+    %w[github_api openai mistral].each do |name|
+      route = custom_credentials.fetch(name)
+
+      assert_equal "header", route.fetch("inject_mode", "header"), name
+      assert_equal "Authorization", route.fetch("inject_header", "Authorization"), name
+      assert_equal "Bearer {}", route.fetch("credential_format", "Bearer {}"), name
+    end
+  end
+
+  # The route decides where the credential is injected; the allow entry decides
+  # what is reachable at all.
+  def test_each_route_host_has_an_allow_entry_that_contains_the_route_rules
+    custom_credentials.each do |name, route|
+      host = URI.parse(route.fetch("upstream")).host
+      allowed = endpoints(host)
+      rules = route.fetch("endpoint_rules")
+
+      refute_empty rules, name
+      uncovered = rules.reject { |rule| allowed.any? { covers?(_1, rule) } }
+
+      assert_empty uncovered, "#{name}: route rules not covered by the allow entry for #{host}"
+    end
+  end
+
+  def test_github_api_route_covers_every_allowed_api_endpoint
+    assert_equal endpoints("api.github.com").sort_by(&:to_a), custom_credentials.dig("github_api", "endpoint_rules").sort_by(&:to_a)
+  end
+
+  def test_github_git_route_is_limited_to_this_repositorys_git_paths
+    assert_equal GIT_RULES.sort_by(&:to_a), custom_credentials.dig("github_git", "endpoint_rules").sort_by(&:to_a)
+  end
+
+  def test_openai_and_mistral_allow_only_v1
+    %w[api.openai.com api.mistral.ai].each { assert_equal V1_RULE, endpoints(_1), _1 }
+    %w[openai mistral].each { assert_equal V1_RULE, custom_credentials.dig(_1, "endpoint_rules"), _1 }
+  end
+
+  def test_no_other_host_gets_a_credential
+    hosts = custom_credentials.values.map { URI.parse(_1.fetch("upstream")).host }
+
+    assert_empty hosts & %w[rubygems.org index.rubygems.org registry.npmjs.org api.anthropic.com]
+    assert_equal %w[api.github.com api.mistral.ai api.openai.com github.com], hosts.uniq.sort
+  end
+
+  def test_proxy_banner_lists_each_route_intercepted_with_route_and_allow_rule_counts
+    skip_unless_gateway_nono
+    banner = proxy_banner
+    routes = banner.scan(%r{^\s*(https://\S+) \| creds: (cmd://\S+) \S* ?\| intercept: on \| endpoint_rules: (\d+)}).map { |upstream, key, count| [ upstream, key, count.to_i ] }
+    expected = custom_credentials.map do |name, route|
+      host = URI.parse(route.fetch("upstream")).host
+      [ route.fetch("upstream"), "cmd://#{name}", route.fetch("endpoint_rules").size + endpoints(host).size ]
+    end
+
+    assert_equal expected.sort, routes.sort, banner
+  end
+
+  # nono 0.84 also lists the allow-only hosts that have endpoints, as "creds: none".
+  def test_proxy_banner_gives_no_credential_to_the_hosts_it_lists_as_creds_none
+    skip_unless_gateway_nono
+    credential_hosts = custom_credentials.values.map { URI.parse(_1.fetch("upstream")).host }
+    bare = proxy_banner.scan(%r{^\s*https://(\S+?)(?::\d+)? \| creds: none\b}).flatten
+
+    assert_empty bare & credential_hosts
+  end
 
   private
 
-  def policy_path = File.join(GATEWAY_DIR, "policy.json")
-
-  def read_gateway(name)
-    path = File.join(GATEWAY_DIR, name)
-    flunk "#{path} does not exist yet" unless File.exist?(path)
-    File.read(path)
+  def json_strings(node)
+    case node
+    when String then [ node ]
+    when Array then node.flat_map { json_strings(_1) }
+    when Hash then node.flat_map { |key, value| json_strings(key) + json_strings(value) }
+    else []
+    end
   end
 
-  def policy = JSON.parse(read_gateway("policy.json"))
-  def entries = policy.dig("network", "allow_domain")
-  def domain_of(entry) = entry.is_a?(Hash) ? entry.fetch("domain") : entry
+  # An allow endpoint covers a rule when the method is equal or "*" and the
+  # path is equal or the allow path ends in "/**" and the rule lies beneath it.
+  def covers?(allow, rule)
+    return false unless allow.fetch("method") == "*" || allow.fetch("method") == rule.fetch("method")
 
-  def endpoints(domain)
-    entry = entries.find { domain_of(_1) == domain }
-    flunk "#{domain} is not in the policy" unless entry.is_a?(Hash)
-    entry.fetch("endpoints")
+    allow_path = allow.fetch("path")
+    allow_path == rule.fetch("path") ||
+      (allow_path.end_with?("/**") && rule.fetch("path").start_with?(allow_path.delete_suffix("**")))
   end
 
-  def skip_unless_nono_0_82
-    version, = Open3.capture2e("nono", "--version")
-    skip "nono 0.82.x is not installed" unless version.match?(/\b0\.82\.\d+/)
-    read_gateway("policy.json")
-  rescue Errno::ENOENT
-    skip "nono is not installed"
-  end
+  def custom_credentials = policy.dig("network", "custom_credentials") || flunk("the policy has no network.custom_credentials")
+  def capture = policy["credential_capture"] || flunk("the policy has no credential_capture")
 
-  def nono_decision(url)
-    stdout, = Open3.capture3("nono", "why", "--profile", policy_path, "--host", url, "--json")
-    JSON.parse(stdout).fetch("status")
+  # Starts the proxy offline (cmd:// keys are not resolved at startup) and
+  # returns what it prints before "Press Ctrl-C".
+  def proxy_banner
+    Dir.mktmpdir("nono-home") do |home|
+      environment = { "HOME" => home, "NONO_NO_UPDATE_CHECK" => "1", "NONO_PROXY_PASS" => "banner-test" }
+      Open3.popen2e(environment, "nono", "proxy", "--port", "0", "--profile", policy_path) do |stdin, output, thread|
+        stdin.close
+        lines = []
+        reader = Thread.new { output.each_line { |line| lines << line; break if line.include?("Press Ctrl-C") } }
+        reader.join(15)
+        begin
+          Process.kill("TERM", thread.pid)
+        rescue Errno::ESRCH
+          nil
+        end
+        reader.kill
+        lines.join.gsub(/\e\[[\d;]*m/, "")
+      end
+    end
   end
 end
 
 class SandboxNetworkUnitTest < Minitest::Test
   include HelperRequired
+
+  # Fixed placeholders the agent holds instead of the real secrets; the gateway
+  # injects the real ones. Not secrets themselves.
+  EXPECTED_PHANTOMS = {
+    "GH_TOKEN" => "github_pat_sandbox_phantom", "OPENAI_API_KEY" => "sk-sandbox-phantom", "MISTRAL_API_KEY" => "sandbox-phantom"
+  }.freeze
 
   def setup
     super
@@ -502,31 +736,63 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_raises(SandboxNetwork::Error) { SandboxNetwork.validate_ca!(ca_dir) }
   end
 
-  # GitHub token
+  # 1Password service-account token
 
-  def test_read_pat_accepts_a_fine_grained_token
-    assert_equal "github_pat_test", SandboxNetwork.read_pat!(write_token("github_pat_test\n"))
+  def test_read_op_token_accepts_a_service_account_token
+    assert_equal "ops_test", SandboxNetwork.read_op_token!(write_token("ops_test\n"))
   end
 
-  def test_read_pat_refuses_classic_and_oauth_tokens_and_says_why
-    %w[gho_abc ghp_abc].each do |token|
-      error = assert_raises(SandboxNetwork::Error, token) { SandboxNetwork.read_pat!(write_token("#{token}\n")) }
-      assert_includes error.message, "/graphql"
+  def test_read_op_token_refuses_anything_that_is_not_a_service_account_token
+    %w[github_pat_abc ghp_abc eyJhbGciOi].each do |token|
+      error = assert_raises(SandboxNetwork::Error, token) { SandboxNetwork.read_op_token!(write_token("#{token}\n")) }
+      assert_includes error.message, "ops_"
     end
   end
 
-  def test_read_pat_refuses_a_token_that_others_can_read
-    path = write_token("github_pat_test\n")
+  def test_read_op_token_refuses_a_token_that_others_can_read
+    path = write_token("ops_test\n")
     File.chmod(0o644, path)
 
-    assert_raises(SandboxNetwork::Error) { SandboxNetwork.read_pat!(path) }
+    assert_raises(SandboxNetwork::Error) { SandboxNetwork.read_op_token!(path) }
   end
 
-  def test_read_pat_explains_how_to_create_a_missing_token
-    error = assert_raises(SandboxNetwork::Error) { SandboxNetwork.read_pat!(File.join(@workspace, "gh-token")) }
+  def test_read_op_token_explains_how_to_create_a_missing_token
+    error = assert_raises(SandboxNetwork::Error) { SandboxNetwork.read_op_token!(File.join(@workspace, "op-token")) }
 
-    assert_includes error.message, "gh-token"
-    assert_includes error.message, "github_pat_"
+    assert_includes error.message, "op-token"
+    assert_includes error.message, "sandbox-network.md"
+  end
+
+  # phantoms
+
+  def test_check_credentials_with_no_credential_capture_checks_nothing_and_stays_quiet
+    File.write(File.join(@workspace, "policy.json"), JSON.generate("network" => {}))
+    stub = File.join(@workspace, "bin")
+    FileUtils.mkdir_p(stub)
+    File.write(File.join(stub, "podman"), "#!/bin/bash\necho called >> \"#{@workspace}/podman.log\"\nexit 1\n")
+    File.chmod(0o755, File.join(stub, "podman"))
+    original = ENV.fetch("PATH")
+    ENV["PATH"] = "#{stub}:#{original}"
+    _, stderr = capture_io { SandboxNetwork.check_credentials(@workspace) }
+
+    assert_empty stderr
+    refute_path_exists File.join(@workspace, "podman.log")
+  ensure
+    ENV["PATH"] = original
+  end
+
+  def test_phantoms_are_the_documented_fixed_values
+    assert SandboxNetwork.const_defined?(:PHANTOMS), "SandboxNetwork::PHANTOMS is not defined"
+    assert_equal EXPECTED_PHANTOMS, SandboxNetwork::PHANTOMS
+  end
+
+  def test_the_policys_credential_environment_variables_are_exactly_the_phantom_names
+    policy = JSON.parse(File.read(File.join(GATEWAY_DIR, "policy.json")))
+    env_vars = (policy.dig("network", "custom_credentials") || {}).values.map { _1.fetch("env_var") }.uniq.sort
+
+    assert_equal EXPECTED_PHANTOMS.keys.sort, env_vars
+    assert SandboxNetwork.const_defined?(:PHANTOMS), "SandboxNetwork::PHANTOMS is not defined"
+    assert_equal SandboxNetwork::PHANTOMS.keys.sort, env_vars
   end
 
   # agent arguments and fingerprints
@@ -542,6 +808,23 @@ class SandboxNetworkUnitTest < Minitest::Test
       "--env NO_PROXY=localhost,127.0.0.1,::1,sandbox-gateway,sandbox-gateway.internal", "--env no_proxy=localhost,127.0.0.1,::1,sandbox-gateway,sandbox-gateway.internal",
       "--env OLLAMA_API_BASE=http://sandbox-gateway.internal:11434/v1", "--add-host sandbox-gateway.internal:10.89.7.2"
     ].each { assert_includes joined, _1 }
+  end
+
+  def test_agent_args_pass_each_phantom_by_name_and_never_a_value_or_an_op_variable
+    arguments = agent_args
+    joined = arguments.join(" ")
+
+    EXPECTED_PHANTOMS.each_key { assert_includes arguments.each_cons(2).to_a, [ "--env", _1 ], _1 }
+    EXPECTED_PHANTOMS.each_value { refute_includes joined, _1 }
+    refute_includes joined, "op-token"
+    refute_match(/(?<![A-Z0-9])OP_/, joined)
+  end
+
+  def test_gateway_run_args_mount_the_op_token_read_only
+    arguments = SandboxNetwork.gateway_run_args("10.89.7.2", "fingerprint", "/state")
+
+    assert_includes arguments, "type=bind,src=/state/op-token,dst=/run/gateway/op-token,ro"
+    refute_includes arguments.join(" "), "ops_"
   end
 
   def test_agent_args_add_back_only_the_listed_capabilities
@@ -597,32 +880,36 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_equal %i[ca_cert gateway_ip proxy_token], SandboxNetwork.method(:agent_fingerprint).parameters.map(&:last).sort
   end
 
-  def test_gateway_fingerprint_follows_the_helper_the_gateway_files_the_policy_the_ca_and_the_proxy_token
+  def test_gateway_fingerprint_follows_the_helper_the_gateway_files_the_policy_the_ca_the_proxy_token_and_the_op_token
     sandbox_dir = File.join(@workspace, "sandbox")
     cert = File.join(write_ca, "ca-cert.pem")
     {
       "bin/sandbox-network" => "#!/bin/bash\n", "bin/sandbox_network.rb" => "# helper\n",
       "gateway/Containerfile" => "FROM scratch\n", "gateway/entrypoint.sh" => "#!/bin/bash\n",
-      "gateway/policy.json" => "{}\n"
+      "gateway/policy.json" => "{}\n", "gateway/op-read.sh" => "#!/bin/bash\n"
     }.each do |relative, contents|
       FileUtils.mkdir_p(File.dirname(File.join(sandbox_dir, relative)))
       File.write(File.join(sandbox_dir, relative), contents)
     end
-    baseline = SandboxNetwork.gateway_fingerprint(sandbox_dir: sandbox_dir, ca_cert: cert, proxy_token: "t1")
+    fingerprint = ->(proxy_token: "t1", op_token: "o1") do
+      SandboxNetwork.gateway_fingerprint(sandbox_dir: sandbox_dir, ca_cert: cert, proxy_token: proxy_token, op_token: op_token)
+    end
+    baseline = fingerprint.call
     assert_match(/\A\h{64}\z/, baseline)
 
-    %w[bin/sandbox_network.rb bin/sandbox-network gateway/Containerfile gateway/entrypoint.sh gateway/policy.json].each do |relative|
+    %w[bin/sandbox_network.rb bin/sandbox-network gateway/Containerfile gateway/entrypoint.sh gateway/policy.json gateway/op-read.sh].each do |relative|
       path = File.join(sandbox_dir, relative)
       original = File.read(path)
       File.write(path, "#{original}# changed\n")
-      refute_equal baseline, SandboxNetwork.gateway_fingerprint(sandbox_dir: sandbox_dir, ca_cert: cert, proxy_token: "t1"), relative
+      refute_equal baseline, fingerprint.call, relative
       File.write(path, original)
     end
 
-    assert_equal baseline, SandboxNetwork.gateway_fingerprint(sandbox_dir: sandbox_dir, ca_cert: cert, proxy_token: "t1")
-    refute_equal baseline, SandboxNetwork.gateway_fingerprint(sandbox_dir: sandbox_dir, ca_cert: cert, proxy_token: "t2")
+    assert_equal baseline, fingerprint.call
+    refute_equal baseline, fingerprint.call(proxy_token: "t2")
+    refute_equal baseline, fingerprint.call(op_token: "o2")
     File.write(cert, SandboxFixtures.generate_ca.last.to_pem)
-    refute_equal baseline, SandboxNetwork.gateway_fingerprint(sandbox_dir: sandbox_dir, ca_cert: cert, proxy_token: "t1")
+    refute_equal baseline, fingerprint.call
   end
 
   # state directory
@@ -688,7 +975,7 @@ class SandboxNetworkUnitTest < Minitest::Test
   end
 
   def write_token(contents)
-    path = File.join(@workspace, "gh-token")
+    path = File.join(@workspace, "op-token")
     SandboxFixtures.write_secret(path, contents)
     path
   end
@@ -704,6 +991,9 @@ class SandboxNetworkCliTest < Minitest::Test
   HELPER = File.join(SANDBOX_DIR, "bin", "sandbox-network")
   GATEWAY = "pipelines-sandbox-gateway".freeze
   AGENT = "pipelines-claude-matt-gh-267".freeze
+  EXPECTED_PHANTOM_VALUES = {
+    "GH_TOKEN" => "github_pat_sandbox_phantom", "OPENAI_API_KEY" => "sk-sandbox-phantom", "MISTRAL_API_KEY" => "sandbox-phantom"
+  }.freeze
 
   def setup
     super
@@ -755,7 +1045,99 @@ class SandboxNetworkCliTest < Minitest::Test
     assert_match(%r{src=\S+/ca/ca-cert\.pem,dst=/run/ca/ca-cert\.pem,ro}, run)
     assert_match(%r{src=\S+/proxy-token,dst=/run/gateway/token,ro}, run)
     assert_match(%r{src=\S+/policy\.json,dst=/run/gateway/policy\.json,ro}, run)
+    assert_match(%r{src=\S+/op-token,dst=/run/gateway/op-token,ro}, run)
     refute_includes run, File.read(File.join(@state, "proxy-token")).strip
+    refute_includes run, SandboxFixtures::OP_TOKEN
+  end
+
+  # After the gateway is created or started, each credential is checked once
+  # through the wrapper inside it; the arguments come from the policy snapshot.
+  def test_ensure_checks_every_credential_after_creating_the_gateway
+    _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "absent")
+
+    assert status.success?, stderr
+    assert_equal expected_checks, credential_checks
+    assert_operator calls.index { _1.start_with?("run --detach") }, :<, calls.index(credential_checks.first)
+    refute_match(/warn/i, stderr)
+  end
+
+  # A hung `op` must not block ensure and every attach; nono's timeout_secs
+  # bounds only what nono runs itself, so the exec is bounded with coreutils
+  # timeout inside the gateway (macOS has none on the host).
+  def test_ensure_bounds_each_credential_check_with_a_timeout_inside_the_gateway
+    _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "absent")
+    wrapper_calls = calls.grep(/gateway-op-read/)
+
+    assert status.success?, stderr
+    refute_empty wrapper_calls
+    wrapper_calls.each { assert_match(/\Aexec #{GATEWAY} timeout 15 gateway-op-read --check /, _1) }
+  end
+
+  # The firewall must be in place before anything else runs in the gateway.
+  def test_ensure_applies_the_firewall_before_checking_credentials_on_a_fresh_create
+    _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "absent")
+    firewall = calls.index { _1.match?(/\Amachine ssh\b.*\bnft -f -\z/) }
+    first_check = calls.index { _1.include?("gateway-op-read --check") }
+
+    assert status.success?, stderr
+    assert firewall, "expected the firewall to be applied, got #{calls}"
+    assert first_check, "expected a credential check, got #{calls}"
+    assert_operator firewall, :<, first_check
+  end
+
+  def test_ensure_checks_every_credential_after_starting_an_exited_gateway
+    _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "exited")
+
+    assert status.success?, stderr
+    assert_equal expected_checks, credential_checks
+    assert_operator calls.index { _1.match?(/\A(?:container )?start\b.*#{GATEWAY}/) }, :<, calls.index(credential_checks.first)
+  end
+
+  def test_ensure_checks_every_credential_after_replacing_a_stale_gateway
+    _, stderr, status = run_cli("ensure", "STUB_GATEWAY_FINGERPRINT" => "stale")
+
+    assert status.success?, stderr
+    assert_equal expected_checks, credential_checks
+  end
+
+  def test_ensure_does_not_check_credentials_on_a_running_unchanged_gateway
+    _, stderr, status = run_cli("ensure")
+
+    assert status.success?, stderr
+    assert_empty credential_checks
+  end
+
+  def test_ensure_only_warns_when_a_credential_check_fails
+    wrapper = podman_wrapper(<<~BASH)
+      case "$*" in
+        "exec #{GATEWAY} timeout 15 gateway-op-read --check"*"op://pipelines-sandbox-agent/openai/credential") exit 1 ;;
+      esac
+    BASH
+    _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "absent", "PATH" => "#{wrapper}:#{STUB_BIN}:#{ENV.fetch("PATH")}")
+
+    assert status.success?, stderr
+    assert_match(/warn/i, stderr)
+    assert_includes stderr, "openai"
+    refute_includes stderr, "mistral"
+    assert_equal expected_checks, credential_checks, "every credential is still checked"
+  end
+
+  def test_ensure_warns_about_a_leftover_gh_token_and_never_hands_it_to_podman
+    SandboxFixtures.write_secret(File.join(@state, "gh-token"), "github_pat_real\n")
+    _, stderr, status = run_cli("ensure")
+
+    assert status.success?, stderr
+    assert_match(/warn/i, stderr)
+    assert_includes stderr, "gh-token"
+    refute_includes calls.join("\n"), "github_pat_real"
+    refute_includes stderr, "github_pat_real"
+  end
+
+  def test_ensure_does_not_mention_gh_token_when_there_is_none
+    _, stderr, status = run_cli("ensure")
+
+    assert status.success?, stderr
+    refute_includes stderr, "gh-token"
   end
 
   def test_ensure_replaces_a_gateway_with_a_stale_fingerprint
@@ -951,13 +1333,123 @@ class SandboxNetworkCliTest < Minitest::Test
     assert_includes calls.find { _1.start_with?("run ") }, "--network-alias=box"
   end
 
-  def test_run_agent_refuses_a_token_that_is_not_a_fine_grained_pat
-    File.write(File.join(@state, "gh-token"), "ghp_classic\n")
+  def test_run_agent_refuses_an_op_token_that_is_not_a_service_account_token
+    File.write(File.join(@state, "op-token"), "github_pat_classic\n")
     _, stderr, status = run_cli("run-agent", AGENT, "--interactive", "image")
 
     refute status.success?
-    assert_includes stderr, "github_pat_"
+    assert_includes stderr, "ops_"
     assert_empty(calls.grep(/\Arun\b/))
+  end
+
+  # The caller's flags come after agent_args and would otherwise override a
+  # phantom or hand the agent 1Password access.
+  def test_run_agent_refuses_environment_flags_that_set_a_phantom_or_reach_1password
+    [
+      [ [ "--env", "OPENAI_API_KEY" ], "OPENAI_API_KEY" ],
+      [ [ "-e", "GH_TOKEN=x" ], "GH_TOKEN" ],
+      [ [ "--env=MISTRAL_API_KEY=x" ], "MISTRAL_API_KEY" ],
+      [ [ "--env", "OP_SERVICE_ACCOUNT_TOKEN" ], "OP_SERVICE_ACCOUNT_TOKEN" ],
+      [ [ "--env-host" ], "--env-host" ],
+      [ [ "--env-file=f" ], "--env-file" ],
+      [ [ "--env-file", "f" ], "--env-file" ]
+    ].each do |spelling, named|
+      _, stderr, status = run_cli("run-agent", AGENT, *spelling, "image")
+
+      refute status.success?, spelling.join(" ")
+      assert_includes stderr, named, spelling.join(" ")
+    end
+    assert_empty(calls.grep(/\Arun\b/))
+  end
+
+  # Spellings the plain `--env NAME` check let through: attached values,
+  # pflag shorthand clusters ending in e, bare OP_ names, --env-merge, an
+  # env-type --secret, and globs that copy the caller's environment.
+  def test_run_agent_refuses_the_remaining_environment_spellings
+    accepted = []
+    [
+      [ [ "-eGH_TOKEN=x" ], "GH_TOKEN" ],
+      [ [ "-ie", "GH_TOKEN=x" ], "GH_TOKEN" ],
+      [ [ "-tie", "OP_SERVICE_ACCOUNT_TOKEN=ops_x" ], "OP_SERVICE_ACCOUNT_TOKEN" ],
+      [ [ "-eOP_X" ], "OP_X" ],
+      [ [ "--env-merge", "GH_TOKEN=x" ], "--env-merge" ],
+      [ [ "--env-merge=X=1" ], "--env-merge" ],
+      [ [ "--secret", "s,type=env,target=GH_TOKEN" ], "--secret" ],
+      [ [ "--secret=s,type=env,target=X" ], "--secret" ],
+      [ [ "--env", "*" ], "*" ],
+      [ [ "--env", "OP*" ], "OP*" ],
+      [ [ "--env=GH*" ], "GH*" ]
+    ].each do |spelling, named|
+      _, stderr, status = run_cli("run-agent", AGENT, *spelling, "image")
+
+      accepted << spelling.join(" ") if status.success?
+      assert_includes stderr, named, spelling.join(" ") unless status.success?
+    end
+
+    assert_empty accepted, "run-agent accepted these spellings"
+  end
+
+  # The refusal must not over-match.
+  def test_run_agent_still_accepts_harmless_flags_and_container_commands
+    [
+      [ "-it", "image" ], [ "-d", "image" ], [ "--detach", "image" ], [ "--secret", "s", "image" ],
+      [ "-e", "FOO=1", "image" ], [ "image", "bash", "-lec", "echo hi" ]
+    ].each do |spelling|
+      File.delete(@log) if File.exist?(@log)
+      _, stderr, status = run_cli("run-agent", AGENT, *spelling)
+
+      assert status.success?, "#{spelling.join(" ")}: #{stderr}"
+      assert(calls.any? { _1.start_with?("run ") }, spelling.join(" "))
+    end
+  end
+
+  def test_run_agent_refuses_the_remaining_spellings_of_an_owned_environment_variable
+    [
+      [ [ "-e", "GH_TOKEN" ], "GH_TOKEN" ],
+      [ [ "--env=OP_SERVICE_ACCOUNT_TOKEN=ops_x" ], "OP_SERVICE_ACCOUNT_TOKEN" ],
+      [ [ "-e=OP_CONNECT_TOKEN" ], "OP_CONNECT_TOKEN" ],
+      [ [ "--env", "OP_X=1" ], "OP_X" ],
+      [ [ "--env-host=true" ], "--env-host" ]
+    ].each do |spelling, named|
+      _, stderr, status = run_cli("run-agent", AGENT, *spelling, "image")
+
+      refute status.success?, spelling.join(" ")
+      assert_includes stderr, named, spelling.join(" ")
+    end
+    assert_empty(calls.grep(/\Arun\b/))
+  end
+
+  def test_run_agent_accepts_an_ordinary_environment_variable_with_a_value
+    _, stderr, status = run_cli("run-agent", AGENT, "--env", "FOO=1", "-e", "BAR", "image")
+
+    assert status.success?, stderr
+    assert_includes calls.find { _1.start_with?("run ") }, "--env FOO=1"
+  end
+
+  # Guard: refusing the phantom names must not refuse other secrets passed by name.
+  def test_run_agent_still_accepts_other_environment_variables
+    _, stderr, status = run_cli("run-agent", AGENT, "--env", "YAHOO_APP_PASSWORD", "--env=OTHER=1", "image")
+
+    assert status.success?, stderr
+    assert_includes calls.find { _1.start_with?("run ") }, "--env YAHOO_APP_PASSWORD"
+  end
+
+  def test_run_agent_scrubs_op_variables_and_never_hands_a_leftover_gh_token_to_podman
+    SandboxFixtures.write_secret(File.join(@state, "gh-token"), "github_pat_real\n")
+    spy_log = File.join(@workspace, "spy.log")
+    wrapper = podman_wrapper(<<~BASH)
+      if [[ "$1" == run && " $* " != *" --detach "* ]]; then { echo "ARGS $*"; env; } >> "#{spy_log}"; fi
+    BASH
+    _, stderr, status = run_cli("run-agent", AGENT, "--interactive", "image", "PATH" => "#{wrapper}:#{STUB_BIN}:#{ENV.fetch("PATH")}",
+                                                                              "OP_SERVICE_ACCOUNT_TOKEN" => "ops_caller", "OP_CONNECT_TOKEN" => "connect")
+    seen = File.read(spy_log)
+
+    assert status.success?, stderr
+    assert_empty seen.lines.grep(/\AOP_/)
+    refute_includes seen, "ops_caller"
+    refute_includes seen, "github_pat_real"
+    assert_includes seen, "GH_TOKEN=github_pat_sandbox_phantom"
+    refute_includes File.read(@env_log), "github_pat_real"
   end
 
   def test_run_agent_runs_podman_with_the_agent_args_and_the_proxy_environment
@@ -975,7 +1467,8 @@ class SandboxNetworkCliTest < Minitest::Test
     refute_includes run, "ca-key.pem"
     %w[HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy].each { assert_equal proxy, environment[_1], _1 }
     assert_includes run, "--env NO_PROXY=localhost,127.0.0.1,::1,sandbox-gateway,sandbox-gateway.internal"
-    assert_equal "github_pat_test", environment["GH_TOKEN"]
+    EXPECTED_PHANTOM_VALUES.each { |name, value| assert_equal value, environment[name], name }
+    assert_empty environment.keys.grep(/\AOP_/)
   end
 
   def test_ensure_connects_a_running_gateway_that_is_off_the_shared_network
@@ -1015,13 +1508,34 @@ class SandboxNetworkCliTest < Minitest::Test
     assert(calls.any? { _1.start_with?("run --detach") }, calls.inspect)
   end
 
-  def test_ensure_refuses_a_bad_token_before_creating_anything
-    File.write(File.join(@state, "gh-token"), "ghp_classic\n")
-    _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "absent", "STUB_PODMAN_NETWORK" => "absent")
+  def test_ensure_refuses_a_bad_op_token_before_creating_anything
+    {
+      "not a service-account token" => -> { File.write(File.join(@state, "op-token"), "github_pat_classic\n") },
+      "readable by others" => -> { File.chmod(0o644, File.join(@state, "op-token")) },
+      "missing" => -> { FileUtils.rm_f(File.join(@state, "op-token")) }
+    }.each do |description, breakage|
+      SandboxFixtures.install(@home)
+      breakage.call
+      File.delete(@log) if File.exist?(@log)
+      _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "absent", "STUB_PODMAN_NETWORK" => "absent")
 
-    refute status.success?
-    assert_includes stderr, "github_pat_"
-    assert_empty(calls.grep(/\A(?:network create|build|run|machine ssh)\b/))
+      refute status.success?, description
+      assert_includes stderr, "op-token", description
+      assert_empty(calls.grep(/\A(?:network create|build|run|machine ssh)\b/), description)
+    end
+  end
+
+  def test_gateway_fingerprint_follows_the_op_token_and_the_agent_fingerprint_does_not
+    agent, = run_cli("fingerprint")
+    gateway, = run_cli("fingerprint", "--gateway")
+    SandboxFixtures.write_secret(File.join(@state, "op-token"), "ops_rotated\n")
+    @gateway_fingerprint = nil
+    agent_after, = run_cli("fingerprint")
+    gateway_after, stderr, status = run_cli("fingerprint", "--gateway")
+
+    assert status.success?, stderr
+    assert_equal agent, agent_after
+    refute_equal gateway, gateway_after
   end
 
   def test_ensure_refuses_a_state_directory_others_can_read
@@ -1069,6 +1583,16 @@ class SandboxNetworkCliTest < Minitest::Test
     assert_includes stderr, "sandbox-network ensure"
   end
 
+  def test_gateway_fingerprint_without_an_op_token_is_a_clean_error_not_a_stack_trace
+    FileUtils.rm_f(File.join(@state, "op-token"))
+    stdout, stderr, status = run_cli("fingerprint", "--gateway")
+
+    refute status.success?
+    assert_empty stdout
+    assert_includes stderr, "op-token"
+    refute_match(/\.rb:\d+:in /, stderr)
+  end
+
   def test_gateway_fingerprint_does_not_need_podman
     agent, = run_cli("fingerprint", "STUB_PODMAN_NETWORK" => "absent")
     gateway, stderr, status = run_cli("fingerprint", "--gateway", "STUB_PODMAN_NETWORK" => "absent")
@@ -1083,10 +1607,14 @@ class SandboxNetworkCliTest < Minitest::Test
     environment = File.read(@env_log)
 
     assert status.success?, stderr
-    assert_includes environment, "GH_TOKEN=github_pat_test\0"
     run = calls.find { _1.start_with?("run ") }
-    refute_includes run, "github_pat_test"
-    assert_includes run, "--env GH_TOKEN"
+    EXPECTED_PHANTOM_VALUES.each do |name, value|
+      assert_includes environment, "#{name}=#{value}\0"
+      assert_includes run, "--env #{name}"
+      refute_includes run, value
+    end
+    refute_match(/^OP_/, environment.split("\0").join("\n"))
+    refute_includes run, SandboxFixtures::OP_TOKEN
     assert_includes run, "--env HTTP_PROXY"
   end
 
@@ -1136,6 +1664,26 @@ class SandboxNetworkCliTest < Minitest::Test
 
   def calls
     File.exist?(@log) ? File.readlines(@log, chomp: true) : []
+  end
+
+  # The `exec` calls that check one credential through the wrapper in the gateway.
+  def credential_checks = calls.grep(/\Aexec #{GATEWAY} timeout 15 gateway-op-read --check /).sort
+
+  def expected_checks
+    snapshot = File.join(@state, "policy.json")
+    capture = JSON.parse(File.read(snapshot))["credential_capture"] or flunk "the policy has no credential_capture"
+    capture.values.map { "exec #{GATEWAY} timeout 15 gateway-op-read --check #{_1.fetch("command").drop(1).join(" ")}" }.sort
+  end
+
+  # A `podman` that runs the stub first, then the given bash; its exit status
+  # is the stub's unless the body exits itself. Returns the directory for PATH.
+  def podman_wrapper(body)
+    directory = File.join(@workspace, "wrapper")
+    FileUtils.mkdir_p(directory)
+    path = File.join(directory, "podman")
+    File.write(path, "#!/bin/bash\n\"#{File.join(STUB_BIN, "podman")}\" \"$@\"\nstatus=$?\n#{body}\nexit $status\n")
+    File.chmod(0o755, path)
+    directory
   end
 
   def cli_environment(extra = {})

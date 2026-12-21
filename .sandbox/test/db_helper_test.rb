@@ -23,7 +23,7 @@ module DbHelperTestSupport
     @home_directory = File.join(@temporary_directory, "home")
     FileUtils.mkdir_p(File.join(@home_directory, ".claude-container"))
     File.write(File.join(@home_directory, ".claude-container", "oauth-token"), "token")
-    # What the user supplies once: the egress CA and the fine-grained GitHub token.
+    # What the user supplies once: the egress CA and the 1Password service-account token.
     @sandbox_state = SandboxFixtures.install(@home_directory)
     @podman_state = File.join(@temporary_directory, "podman-state")
     # The primary checkout: DB_HELPER_REPO_ROOT points here, and clones live
@@ -690,13 +690,13 @@ class DbHelperAttachOnePasswordTest < Minitest::Test
   # The host has no 1Password desktop app to mount a .env, so attach reads the
   # Environment with the CLI and passes each secret by name, never by value.
   def test_attach_passes_1password_environment_secrets_by_name
-    attached, calls = attach_with_secrets("GH-134", "OPENAI_API_KEY" => "sk-'se cret'$HOME")
+    attached, calls = attach_with_secrets("GH-134", "YAHOO_APP_PASSWORD" => "pw-'se cret'$HOME")
     run = agent_run(calls)
 
     assert attached.fetch(2).success?, attached.fetch(1)
-    assert_includes run, "--env OPENAI_API_KEY "
+    assert_includes run, "--env YAHOO_APP_PASSWORD "
     refute_includes run, "se cret"
-    assert_includes podman_environment, "OPENAI_API_KEY=sk-'se cret'$HOME"
+    assert_includes podman_environment, "YAHOO_APP_PASSWORD=pw-'se cret'$HOME"
   end
 
   # PEM keys and JSON credentials span lines and often end with a newline.
@@ -747,16 +747,29 @@ class DbHelperAttachOnePasswordTest < Minitest::Test
     assert_nil(agent_run(calls))
   end
 
-  # These would override the gateway proxy, the CA bundle or the GitHub token
-  # that run-agent sets for the agent.
+  # These would override the gateway proxy, the CA bundle or a phantom credential
+  # that run-agent sets for the agent. The gateway injects the real OpenAI and
+  # Mistral keys, so they must not reach the agent through the Environment.
   def test_attach_refuses_a_1password_secret_that_overrides_the_egress_configuration
-    %w[GH_TOKEN HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY OLLAMA_API_BASE SSL_CERT_FILE NODE_EXTRA_CA_CERTS
+    %w[GH_TOKEN OPENAI_API_KEY MISTRAL_API_KEY HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY OLLAMA_API_BASE SSL_CERT_FILE NODE_EXTRA_CA_CERTS
        CURL_CA_BUNDLE REQUESTS_CA_BUNDLE BUNDLE_SSL_CA_CERT GIT_SSL_CAINFO NODE_USE_ENV_PROXY].each_with_index do |name, index|
       attached, calls = attach_with_secrets("GH-#{200 + index}", name => "override")
 
       refute attached.fetch(2).success?, "#{name} must be refused"
       assert_includes attached.fetch(1), name
       assert_includes attached.fetch(1), "egress configuration", name
+      assert_nil agent_run(calls), name
+    end
+  end
+
+  # Any OP_* secret would give the agent 1Password access.
+  def test_attach_refuses_a_1password_secret_that_would_give_the_agent_1password_access
+    %w[OP_SERVICE_ACCOUNT_TOKEN OP_CONNECT_TOKEN].each_with_index do |name, index|
+      attached, calls = attach_with_secrets("GH-#{240 + index}", name => "ops_leak")
+
+      refute attached.fetch(2).success?, "#{name} must be refused"
+      assert_includes attached.fetch(1), name
+      assert_includes attached.fetch(1), "1Password access", name
       assert_nil agent_run(calls), name
     end
   end
@@ -853,8 +866,26 @@ class DbHelperAttachGatewayTest < Minitest::Test
       "dst=/run/sandbox-ca.crt,ro"
     ].each { assert_includes run, _1 }
     refute_includes run, "ca-key.pem"
-    assert_equal "github_pat_test", environment["GH_TOKEN"]
+    {
+      "GH_TOKEN" => "github_pat_sandbox_phantom", "OPENAI_API_KEY" => "sk-sandbox-phantom", "MISTRAL_API_KEY" => "sandbox-phantom"
+    }.each { |name, phantom| assert_equal phantom, environment[name], name }
+    refute_match(/\bOP_/, run)
+    assert_empty environment.keys.grep(/\AOP_/)
     assert_match(%r{\Ahttp://nono:\h{64}@sandbox-gateway:3128\z}, environment["HTTPS_PROXY"])
+  end
+
+  # Boxes used to receive the real PAT from gh-token. A leftover file must never
+  # reach the agent or any podman call.
+  def test_attach_never_passes_a_leftover_gh_token_to_podman
+    SandboxFixtures.write_secret(File.join(@sandbox_state, "gh-token"), "github_pat_real\n")
+    environment_log = File.join(@temporary_directory, "podman-env.log")
+    attached, calls = attach_logging_podman("GH-155", "STUB_PODMAN_ENV_LOG" => environment_log)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert agent_run(calls), "the agent was not launched: #{calls}"
+    refute_includes File.read(environment_log), "github_pat_real"
+    refute_includes calls.join("\n"), "github_pat_real"
+    assert_includes File.read(environment_log), "GH_TOKEN=github_pat_sandbox_phantom\0"
   end
 
   def test_attach_no_longer_asks_host_gh_for_a_token
@@ -900,8 +931,8 @@ class DbHelperAttachGatewayTest < Minitest::Test
     {
       "missing CA" => -> { FileUtils.rm_rf(File.join(@sandbox_state, "ca")) },
       "CA key readable by others" => -> { File.chmod(0o644, File.join(@sandbox_state, "ca", "ca-key.pem")) },
-      "classic GitHub token" => -> { File.write(File.join(@sandbox_state, "gh-token"), "ghp_x\n") },
-      "missing GitHub token" => -> { FileUtils.rm_f(File.join(@sandbox_state, "gh-token")) },
+      "op-token not a service-account token" => -> { File.write(File.join(@sandbox_state, "op-token"), "github_pat_x\n") },
+      "missing op-token" => -> { FileUtils.rm_f(File.join(@sandbox_state, "op-token")) },
       "rootless podman" => { "STUB_PODMAN_ROOTLESS" => "true" },
       "mismatched remote engine" => { "STUB_PODMAN_CONNECTION_URI" => "ssh://root@127.0.0.1:1/run/podman/podman.sock" },
       "unmanaged gateway container" => { "STUB_PODMAN_GATEWAY" => "unmanaged" },

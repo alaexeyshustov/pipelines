@@ -2,12 +2,17 @@
 
 Agents started by `.sandbox/bin/attach-worktree` reach the network only through
 one shared gateway, `pipelines-sandbox-gateway`, which runs `nono proxy` with a
-dedicated CA and the allowlist in `.sandbox/gateway/policy.json`. Rationale and
-limits: [ADR 0002](adr/0002-egress-gateway-nono-vm-firewall.md).
+dedicated CA and the allowlist in `.sandbox/gateway/policy.json`. It also holds
+the GitHub, OpenAI and Mistral credentials: agents carry phantoms, and the
+gateway reads the real values from 1Password. Rationale and limits:
+[ADR 0002](adr/0002-egress-gateway-nono-vm-firewall.md) and
+[ADR 0004](adr/0004-credential-injection-at-the-gateway.md).
 
 Requires a rootful `podman machine` (the only one), the active Podman connection
 pointing at it, and macOS. Nothing else needs installing: the helper is Ruby
-stdlib, nono runs inside the gateway image.
+stdlib, nono and the 1Password CLI run inside the gateway image. The host's
+nono (`brew upgrade nono`) should match the gateway's pin (0.84.0), or the
+nono-dependent tests skip.
 
 ## Topology
 
@@ -36,7 +41,8 @@ anything wider):
 ~/.config/pipelines-sandbox/
   ca/ca-cert.pem    CA certificate (agents get this one only)
   ca/ca-key.pem     CA key, mode 600 (gateway only)
-  gh-token          fine-grained PAT, mode 600
+  op-token          1Password service-account token (ops_...), mode 600;
+                    replace it and the next attach recreates only the gateway
   policy.json       snapshot of .sandbox/gateway/policy.json (generated)
   proxy-token       nono password, mode 600 (generated once; delete it to
                     rotate, and the next attach replaces the gateway and agent)
@@ -62,10 +68,19 @@ chmod 700 ~/.config/pipelines-sandbox
 Replacing the CA changes both fingerprints: the gateway is rebuilt and agents
 are replaced on their next attach.
 
-### GitHub token
+### Credentials
 
-Create a fine-grained PAT, resource owner `alaexeyshustov`, repository
-`alaexeyshustov/pipelines` only, with:
+The gateway reads three secrets from the 1Password vault `pipelines-sandbox-agent`
+(test-scoped keys only):
+
+| Reference | Used for |
+|---|---|
+| `op://pipelines-sandbox-agent/github/token` | `GH_TOKEN`: `gh`, GraphQL and `git push` |
+| `op://pipelines-sandbox-agent/openai/credential` | `OPENAI_API_KEY` |
+| `op://pipelines-sandbox-agent/mistral/credential` | `MISTRAL_API_KEY` |
+
+The GitHub item is a fine-grained PAT, resource owner `alaexeyshustov`,
+repository `alaexeyshustov/pipelines` only, with:
 
 | Permission | Access |
 |---|---|
@@ -75,15 +90,71 @@ Create a fine-grained PAT, resource owner `alaexeyshustov`, repository
 | Actions | Read |
 | Metadata | Read |
 
+The wrapper refuses a value that does not start with `github_pat_`: `/graphql`
+is allowed and cannot be path-scoped, so only a fine-grained token's repository
+scope limits GitHub access.
+
+Create a read-only service account for that one vault (check the syntax with
+`op service-account create --help`), and save the token it prints once, with
+mode 600:
+
 ```bash
-install -m 600 /dev/null ~/.config/pipelines-sandbox/gh-token
-pbpaste > ~/.config/pipelines-sandbox/gh-token   # or edit the file
+op service-account create pipelines-sandbox-gateway \
+  --vault pipelines-sandbox-agent:read_items --expires-in 90d
+install -m 600 /dev/null ~/.config/pipelines-sandbox/op-token
+pbpaste > ~/.config/pipelines-sandbox/op-token   # or edit the file
 ```
 
-It must start with `github_pat_`: `/graphql` is allowed and cannot be
-path-scoped, so only a fine-grained token's repository scope limits GitHub
-access. It is passed to agents as `GH_TOKEN`. After rotating it, run
-`.sandbox/bin/recreate-worktree <issue>` for each existing sandbox.
+It must start with `ops_`. `ensure` refuses a missing, wider-than-600 or
+non-`ops_` file. Agents get `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY`
+as fixed phantom values; they never get `OP_*` or `op`.
+
+### Rotation
+
+The service-account token expires after 90 days (`--expires-in 90d`). The
+credential check runs only when `ensure` creates or starts the gateway, so after
+expiry a running gateway silently returns 503s: rotate before then.
+
+A secret rotated in 1Password takes effect within 15 minutes (the capture's
+`cache_ttl_secs`), or immediately after `podman restart pipelines-sandbox-gateway`.
+No agent is touched. For a new service-account token, replace the file: the next
+attach (or `sandbox-network ensure`) recreates only the gateway (the gateway
+fingerprint changes); agents are left alone. Replace it by rename, not in place.
+
+### Migrating from `gh-token`
+
+Every box started before this change holds the real PAT, and boxes started with
+`SANDBOX_OP_ENVIRONMENT` hold the real OpenAI and Mistral keys.
+
+0. Before any `ensure` or attach: create the vault, its items and the read-only
+   service account (see Credentials), and save the token to
+   `~/.config/pipelines-sandbox/op-token` with mode 600 and the `ops_` prefix.
+   Without it `ensure` fails with "token not found".
+1. Create **new** test-scoped keys in the vault.
+2. Revoke the old PAT and the old OpenAI and Mistral keys.
+3. Delete `~/.config/pipelines-sandbox/gh-token`.
+4. Remove `OPENAI_API_KEY` and `MISTRAL_API_KEY` from the Environment; attach
+   refuses them afterwards.
+5. Attach or `recreate-worktree` every box.
+
+`ensure` warns while a `gh-token` file exists. It never reads its value.
+
+## Adding a credential
+
+1. Put the secret in the vault and note its `op://pipelines-sandbox-agent/<item>/<field>`.
+2. In `.sandbox/gateway/policy.json`: add the route name to `network.credentials`;
+   a `network.custom_credentials.<name>` entry (`upstream`, `credential_key`
+   `cmd://<name>`, `env_var`, `endpoint_rules`; `inject_mode: basic_auth` for
+   git); and `credential_capture.<name>` with `command`
+   `["/usr/local/bin/gateway-op-read", …, "op://…"]`, `timeout_secs` 15 and
+   `cache_ttl_secs` 900.
+3. Give the upstream host an `allow_domain` object whose endpoints contain the
+   route's `endpoint_rules`. Without it nono keeps the host out of the allowlist.
+4. Add the `env_var` and a fixed phantom to `PHANTOMS` in
+   `.sandbox/bin/sandbox_network.rb`, and the name to the egress-override regex
+   in `.sandbox/bin/attach-worktree`. The phantom names are part of the agent
+   fingerprint, so agents are replaced on their next attach.
+5. `nono profile validate .sandbox/gateway/policy.json`.
 
 ## Extending the allowlist
 
@@ -128,7 +199,10 @@ podman logs pipelines-sandbox-gateway 2>&1 | grep 'proxy request denied'
 ```
 
 The line carries the host, method, path and a `denial_category`
-(`host_denied` for an unlisted host). A 403 in the agent with no matching line
+(`host_denied` for an unlisted host; `endpoint_policy` for a path or method
+outside the rules, including a credential host's unmapped paths;
+`managed_credential_unavailable` when `gateway-op-read` failed, which the agent
+sees as a 503). A 403 in the agent with no matching line
 did not come from the gateway. For path or method denials, compare the request
 against the endpoint rules with `nono why --host <url>`.
 
@@ -149,7 +223,12 @@ Podman's VM can reach. The alias is in `NO_PROXY`, so the request bypasses nono.
 ## Limitations
 
 - Allowed hosts remain leak paths (model and Google APIs accept any key); GitHub
-  is limited by the PAT's repository scope.
+  is limited by the PAT's repository scope. The Anthropic key and other
+  `SANDBOX_OP_ENVIRONMENT` secrets still reach the agent.
+- A phantom sent to another allowed host is forwarded unchanged; it is worthless
+  there. nono cannot refuse by header content.
+- The service-account token is out of nono's environment, not out of its reach
+  (same uid, readable mount). A 1Password outage means 503 on the credentialed hosts.
 - npm is tunnelled, so the gateway doesn't block `npm publish`; it needs an
   npm token the agent doesn't have. RubyGems stays `GET`/`HEAD` only.
 - All agents share one bridge and can reach each other's dev servers.
@@ -169,7 +248,10 @@ All messages are prefixed `Sandbox network error:`.
 | `The egress CA is missing in …` | Run the CA commands above. |
 | `… must have mode 600 (chmod 600 …)` | `chmod 600` the key or token; `chmod 700` the state directory. |
 | `… must be a PKCS#8 key` / `is not a CA certificate` / `does not match` | Recreate the CA with the commands above. |
-| `GitHub token not found` / `must hold a fine-grained token` | Create the PAT as above; classic and OAuth tokens are refused. |
+| `1Password service-account token not found` / `must hold a 1Password service-account token` | Create the service account and `op-token` as above. |
+| `Warning: credential … is unavailable` (from `ensure`) | The token is expired or revoked, the vault item or field is wrong, the GitHub value does not start with `github_pat_`, or 1Password is unreachable or the check timed out (15 s). Run `podman exec pipelines-sandbox-gateway timeout 15 gateway-op-read --check <args>` to see why; egress to other hosts still works. |
+| `Warning: …/gh-token is no longer used` | Follow Migrating from `gh-token`. |
+| `run-agent owns …` | Drop the `--env`/`-e` (any spelling, including `-ie NAME`) for a phantom, `OP_*` or `*` name, and `--env-host`, `--env-file`, `--env-merge` or `--secret …type=env`. |
 | `Rootless Podman is not supported` | `podman machine set --rootful`, restart the machine. |
 | `Expected exactly one podman machine` / `must be rootful` | Keep one machine, rootful. |
 | `The active Podman connection … is not the local rootful machine` | Unset `CONTAINER_HOST`/`CONTAINER_CONNECTION` or use `podman system connection default <machine>-root`. |

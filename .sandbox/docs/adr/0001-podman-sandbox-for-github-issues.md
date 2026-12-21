@@ -18,7 +18,7 @@ running Claude Code with `--dangerously-skip-permissions` against that clone.
 ```bash
 gem install dry-cli sqlite3            # once per host Ruby
 claude setup-token                     # once per host; save to ~/.claude-container/oauth-token
-# once per host: egress CA and fine-grained GitHub PAT in ~/.config/pipelines-sandbox
+# once per host: egress CA and 1Password service-account op-token in ~/.config/pipelines-sandbox
 # (commands in .sandbox/docs/sandbox-network.md)
 .sandbox/bin/init-worktree 42          # clone + branch for GitHub issue #42, then attaches
 .sandbox/bin/init-worktree --zed 42    # same, but opens Zed instead of attaching
@@ -89,7 +89,8 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
   VM firewall on the sandbox bridge; see
   [ADR 0002](0002-egress-gateway-nono-vm-firewall.md)). GitHub auth is one
   shared fine-grained PAT from `~/.config/pipelines-sandbox/gh-token`, not the
-  host's `gh auth token`.
+  host's `gh auth token`. *Superseded by [ADR 0004](0004-credential-injection-at-the-gateway.md):
+  the gateway injects the PAT from 1Password; there is no `gh-token`.*
 - `db_helper` runs on the host Ruby with global gems rather than the app's
   bundle, so it works before `bundle install` and across Ruby upgrades.
 
@@ -107,3 +108,4 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
 - Old gateway images (`localhost/pipelines-sandbox-gateway:<fingerprint>`) are
   not pruned.
 - Rotating the PAT only reaches existing sandboxes through `recreate-worktree`.
+  *Superseded by ADR 0004: a rotated secret takes effect within 15 minutes, with no recreate.*

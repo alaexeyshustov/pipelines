@@ -46,8 +46,8 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Not handled: `| sh` / `| bash` (a script piped into a shell), `bash <<<`
   here-strings, `bash <(...)` process substitution, `find -exec` with anything
   but a bare `git`/`gh` word (`-exec sh -c`), scripts written to disk and then
-  run, `ruby -e`, `cat`, `curl` with `GH_TOKEN` (the gateway policy and the
-  PAT's scope are what limit it), aliases and shell functions,
+  run, `ruby -e`, `cat`, `curl` with `GH_TOKEN` (a phantom: the gateway policy
+  and the PAT's scope are what limit it), aliases and shell functions,
   variable-built commands (`$cmd push`), `$'\x70ush'` escapes, commands
   split across string concatenation, and escaped backticks nested in a
   backtick substitution inside double quotes

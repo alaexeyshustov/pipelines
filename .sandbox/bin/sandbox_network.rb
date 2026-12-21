@@ -51,6 +51,20 @@ module SandboxNetwork
   AGENT_PIDS_LIMIT = 2048
   # Flags agent_args owns; run-agent refuses them from callers.
   HARDENING_FLAGS = %w[--cap-add --cap-drop --privileged --security-opt --pids-limit --network --net --userns --device].freeze
+  # What the agent holds in place of each secret the gateway injects (GH #268).
+  # Fixed and worthless: nono swaps them for the real values on mapped
+  # endpoints only. Keep the keys equal to the policy's custom_credentials env_var set.
+  PHANTOMS = {
+    "GH_TOKEN" => "github_pat_sandbox_phantom",
+    "OPENAI_API_KEY" => "sk-sandbox-phantom",
+    "MISTRAL_API_KEY" => "sandbox-phantom"
+  }.freeze
+  # run-agent refuses callers' environment names that are a PHANTOMS key (it would be overridden), start with OP_
+  # (1Password access, matched by this pattern) or contain * (could match either).
+  OP_VARIABLE_PATTERN = /\AOP_/
+  # Seconds a credential check may take inside the gateway; macOS hosts have no timeout(1).
+  CHECK_TIMEOUT = "15"
+  OP_TOKEN_MOUNT = "/run/gateway/op-token"
   READY_SCRIPT = "exec 3<>/dev/tcp/127.0.0.1/3128 && exec 4<>/dev/tcp/127.0.0.1/11434"
   READY_ATTEMPTS = 30
   READY_INTERVAL = 0.2
@@ -191,20 +205,19 @@ module SandboxNetwork
     MESSAGE
   end
 
-  # One fine-grained PAT shared by all agents. Classic and OAuth tokens are
-  # refused: `/graphql` is allowed and cannot be path-scoped, so the token's
-  # own repository scope is the only limit.
-  def read_pat!(path)
+  # The 1Password service-account token the gateway's capture wrapper reads. It
+  # is the only secret the gateway holds; agents never see it.
+  def read_op_token!(path)
     unless File.file?(path)
-      raise Error, "GitHub token not found: #{path}. Create a fine-grained PAT for alaexeyshustov/pipelines " \
-                   "(see .sandbox/docs/sandbox-network.md) and save it there with mode 600; it must start with github_pat_"
+      raise Error, "1Password service-account token not found: #{path}. Create a read-only service account " \
+                   "(see .sandbox/docs/sandbox-network.md) and save its token there with mode 600; it must start with ops_"
     end
 
-    require_private!(path, "GitHub token")
+    require_private!(path, "1Password service-account token")
     token = File.read(path).strip
-    return token if token.start_with?("github_pat_")
+    return token if token.start_with?("ops_")
 
-    raise Error, "#{path} must hold a fine-grained token (github_pat_...): classic and OAuth tokens cannot be limited to one repository, and /graphql cannot be path-scoped"
+    raise Error, "#{path} must hold a 1Password service-account token (ops_...)"
   end
 
   def require_private!(path, description)
@@ -216,8 +229,8 @@ module SandboxNetwork
   # Agents
 
   # Everything `podman run` needs to put an agent behind the gateway. Secrets
-  # (the PAT and the proxy URL) are passed by name; run-agent sets their values
-  # in the environment, never in argv.
+  # (the phantoms and the proxy URL) are passed by name; run-agent sets their
+  # values in the environment, never in argv.
   # `--dns=127.0.0.1` overwrites the base image's /etc/resolv.conf (1.1.1.1 /
   # 1.0.0.1) so DNS lookups fail immediately with ECONNREFUSED instead of
   # hanging 20s against the VM firewall's drop rule (e.g. Ruby's URI#find_proxy
@@ -232,7 +245,8 @@ module SandboxNetwork
       "--mount", "type=bind,src=#{ca_cert},dst=/run/sandbox-ca.crt,ro",
       *PROXY_VARIABLES.flat_map { ["--env", _1] },
       "--env", "NO_PROXY=#{NO_PROXY}", "--env", "no_proxy=#{NO_PROXY}",
-      "--env", "OLLAMA_API_BASE=#{OLLAMA_API_BASE}", "--env", "GH_TOKEN"
+      "--env", "OLLAMA_API_BASE=#{OLLAMA_API_BASE}",
+      *PHANTOMS.keys.flat_map { ["--env", _1] }
     ]
   end
 
@@ -240,6 +254,7 @@ module SandboxNetwork
   # running agents, a policy edit does not.
   # The proxy token is in both fingerprints: the gateway reads it once at
   # start and agents carry it in HTTPS_PROXY, so a new token replaces both.
+  # The op-token is in the gateway's only: agents never see it.
   def agent_fingerprint(gateway_ip:, ca_cert:, proxy_token:)
     Digest::SHA256.hexdigest(
       "#{JSON.generate(agent_args(gateway_ip: gateway_ip, ca_cert: ca_cert))}\0#{File.binread(ca_cert)}\0#{proxy_token}"
@@ -247,15 +262,17 @@ module SandboxNetwork
   end
 
   # Names the gateway's identity: the helper that builds it, its image sources
-  # (including the policy), the CA it signs with and its proxy token.
-  def gateway_fingerprint(sandbox_dir:, ca_cert:, proxy_token:)
+  # (including the policy), the CA it signs with and its two tokens. The op-token
+  # is a single-file bind mount, which pins the file's inode at container start,
+  # so a token replaced by rename only reaches a gateway that is recreated.
+  def gateway_fingerprint(sandbox_dir:, ca_cert:, proxy_token:, op_token:)
     files = [File.join(sandbox_dir, "bin", "sandbox-network"), File.join(sandbox_dir, "bin", "sandbox_network.rb")]
     files += Dir.glob(File.join(sandbox_dir, "gateway", "**", "*")).select { File.file?(_1) }.sort
     digest = Digest::SHA256.new
     files.each do |file|
       digest << file.delete_prefix("#{sandbox_dir}/") << "\0" << File.binread(file) << "\0"
     end
-    digest << File.binread(ca_cert) << "\0" << proxy_token
+    digest << File.binread(ca_cert) << "\0" << proxy_token << "\0" << op_token
     digest.hexdigest
   end
 
@@ -343,6 +360,7 @@ module SandboxNetwork
     mounts = {
       File.join(state, "proxy-token") => "/run/gateway/token",
       File.join(state, "policy.json") => "/run/gateway/policy.json",
+      File.join(state, "op-token") => OP_TOKEN_MOUNT,
       File.join(state, "ca", "ca-cert.pem") => "/run/ca/ca-cert.pem",
       File.join(state, "ca", "ca-key.pem") => "/run/ca/ca-key.pem"
     }
@@ -369,7 +387,8 @@ module SandboxNetwork
   end
 
   # Replaces a gateway built from other sources, starts a stopped one and
-  # makes sure it sits on the shared network. Agents are not touched.
+  # makes sure it sits on the shared network. Agents are not touched. Returns
+  # true when it created or started the gateway.
   def ensure_gateway(network, fingerprint, state)
     address = gateway_address(network)
     gateway = inspect_gateway
@@ -387,11 +406,36 @@ module SandboxNetwork
     if gateway.nil?
       build_gateway_image(fingerprint)
       podman(*gateway_run_args(address, fingerprint, state))
+      true
     else
-      podman("start", GATEWAY) unless gateway.dig("State", "Status") == "running"
+      started = gateway.dig("State", "Status") != "running"
+      podman("start", GATEWAY) if started
       attached = (inspect_network&.fetch("containers", nil) || {}).values.any? { _1["name"] == GATEWAY }
       podman("network", "connect", "--ip", address, NETWORK, GATEWAY) unless attached
+      started
     end
+  end
+
+  # Reads each credential once through the wrapper in the gateway and warns
+  # about the ones it cannot read. Only warns: an outage or a typo must not
+  # block egress to hosts that need no credential. No value leaves the gateway.
+  def check_credentials(state)
+    capture = JSON.parse(File.read(File.join(state, "policy.json"))).fetch("credential_capture", {})
+    capture.each do |name, entry|
+      next if podman?("exec", GATEWAY, "timeout", CHECK_TIMEOUT, "gateway-op-read", "--check", *entry.fetch("command").drop(1))
+
+      warn "Warning: credential #{name} is unavailable; requests that need it will get 503. " \
+           "Check the op-token, the vault item #{entry.fetch("command").last} and, for GitHub, that the token is a fine-grained PAT " \
+           "(see .sandbox/docs/sandbox-network.md)"
+    end
+  end
+
+  # The PAT used to live in gh-token and reach every agent. Its value is never read.
+  def warn_about_leftover_pat(state)
+    return unless File.exist?(File.join(state, "gh-token"))
+
+    warn "Warning: #{File.join(state, "gh-token")} is no longer used; the gateway reads GitHub from 1Password. " \
+         "Revoke that PAT and delete the file (see Migrating from gh-token in .sandbox/docs/sandbox-network.md)"
   end
 
   def wait_until_ready!
@@ -418,16 +462,17 @@ module SandboxNetwork
     machine = firewall_machine
     ca_dir = File.join(state, "ca")
     validate_ca!(ca_dir)
-    # Checked here too, not only at launch, so no attach path starts with a token run-agent would refuse.
-    read_pat!(File.join(state, "gh-token"))
+    op_token = read_op_token!(File.join(state, "op-token"))
+    warn_about_leftover_pat(state)
     snapshot_policy(state, File.join(SANDBOX_DIR, "gateway", "policy.json"))
     token = proxy_token(state)
     network = ensure_network
-    fingerprint = gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: File.join(ca_dir, "ca-cert.pem"), proxy_token: token)
-    ensure_gateway(network, fingerprint, state)
+    fingerprint = gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: File.join(ca_dir, "ca-cert.pem"), proxy_token: token, op_token: op_token)
+    started = ensure_gateway(network, fingerprint, state)
     wait_until_ready!
     network = inspect_network
     apply_firewall(machine, network.fetch("network_interface"))
+    check_credentials(state) if started
     network
   end
 
@@ -461,6 +506,34 @@ module SandboxNetwork
     raise Error, "run-agent owns the container's privileges; drop #{flag} from the podman arguments" if flag
   end
 
+  # A caller's --env after agent_args would replace a phantom, or hand the agent
+  # 1Password access; --env-host, --env-file and --env-merge import whatever the
+  # host holds, and --secret with type=env injects a named variable.
+  def refuse_credential_environment!(podman_args)
+    podman_args.each_with_index do |argument, index|
+      flag, inline = argument.split("=", 2)
+      raise Error, "run-agent owns the container's environment; drop #{flag} from the podman arguments" if %w[--env-host --env-file --env-merge].include?(flag)
+      if flag == "--secret" && (inline || podman_args[index + 1]).to_s.split(",").include?("type=env")
+        raise Error, "run-agent owns the container's environment; drop --secret with type=env from the podman arguments"
+      end
+
+      name = environment_name(argument, inline, podman_args[index + 1])
+      next unless name && (PHANTOMS.key?(name) || name.match?(OP_VARIABLE_PATTERN) || name.include?("*"))
+
+      raise Error, "run-agent owns #{name}: it is a phantom credential, would give the agent 1Password access or matches such names; drop it from the podman arguments"
+    end
+  end
+
+  # The variable name an --env, -e or pflag shorthand cluster ending in e (-ie, -eNAME) sets, if any.
+  def environment_name(argument, inline, following)
+    if %w[--env -e].include?(argument.split("=", 2).first)
+      value = inline || following
+    elsif (cluster = argument.match(/\A-[a-zA-Z]*?e(=?)(.*)\z/))
+      value = cluster[2].empty? ? following : cluster[2]
+    end
+    value&.split("=", 2)&.first
+  end
+
   def run_agent(container, podman_args)
     validate_container_name!(container)
     # The validated name is the one that runs; a caller --name would bypass it.
@@ -468,13 +541,15 @@ module SandboxNetwork
       raise Error, "run-agent names the container itself; drop --name from the podman arguments"
     end
     refuse_hardening_flags!(podman_args)
+    refuse_credential_environment!(podman_args)
     state = prepare_state_dir(state_dir)
-    token = read_pat!(File.join(state, "gh-token"))
     network = with_lock(state) { ensure_all(state) }
     proxy = "http://nono:#{proxy_token(state)}@#{GATEWAY_HOST}:3128"
     environment = PROXY_VARIABLES.to_h { [_1, proxy] }
-    environment.merge!("NO_PROXY" => NO_PROXY, "no_proxy" => NO_PROXY, "GH_TOKEN" => token)
+    environment.merge!("NO_PROXY" => NO_PROXY, "no_proxy" => NO_PROXY, **PHANTOMS)
     arguments = agent_args(gateway_ip: gateway_address(network), ca_cert: File.join(state, "ca", "ca-cert.pem"))
+    # The agent never gets 1Password access, even from the caller's environment.
+    ENV.keys.grep(OP_VARIABLE_PATTERN).each { environment[_1] = nil }
     exec(environment, "podman", "run", "--name", container, *arguments, *podman_args)
   end
 
@@ -485,7 +560,8 @@ module SandboxNetwork
     # Creates the token if it's missing, so this agrees with the next ensure.
     token = proxy_token(prepare_state_dir(state_dir))
     if gateway
-      puts gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: ca_cert, proxy_token: token)
+      op_token = File.read(File.join(state_dir, "op-token")).strip
+      puts gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: ca_cert, proxy_token: token, op_token: op_token)
     else
       network = inspect_network or raise Error, "#{NETWORK} does not exist yet; run sandbox-network ensure"
       puts agent_fingerprint(gateway_ip: gateway_address(network), ca_cert: ca_cert, proxy_token: token)
