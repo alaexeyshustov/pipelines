@@ -54,7 +54,7 @@ Verified with a loopback experiment: `nono proxy` against local HTTP and HTTPS e
 ## Decisions
 
 - **User's calls (2026-12-21):**
-  - **Vault and items:** vault `pipelines-sandbox-agent`; `op://pipelines-sandbox-agent/github/token`, `op://pipelines-sandbox-agent/openai/credential`, `op://pipelines-sandbox-agent/mistral/credential`. Test-scoped keys only. The user creates them.
+  - ~~**Vault and items:** vault `pipelines-sandbox-agent`; `op://pipelines-sandbox-agent/github/token`, `op://pipelines-sandbox-agent/openai/credential`, `op://pipelines-sandbox-agent/mistral/credential`.~~ **Superseded:** the gateway reads the existing 1Password Environment `pipelines` instead. See [Revision: the `pipelines` Environment](#revision-the-pipelines-environment-2026-12-21). Test-scoped keys only.
   - **Anthropic stays** on `SANDBOX_OP_ENVIRONMENT`, recorded as a known leak path in ADR 0004.
   - **Acceptance criterion 3 is softened.** nono refuses unlisted hosts and endpoints outside the mapping on credential hosts, but a phantom sent to another allowed host (rubygems, Anthropic, github.com paths without credentials) is forwarded unchanged. It's worthless there. nono has no way to refuse by header content. Recorded in ADR 0004.
   - **TTL 900 s** (rotation within 15 min, about 4 `op read` calls per 15 min per host). Check `op service-account ratelimit` once the account exists.
@@ -121,6 +121,49 @@ Verified with a loopback experiment: `nono proxy` against local HTTP and HTTPS e
 - **run-agent refuses** caller `--env`/`-e` for a `PHANTOMS` name or anything starting with `OP_`, plus `--env-host` and `--env-file`. It also unsets `OP_*` in the environment it hands to `podman`.
 - **attach-worktree** refuses Environment secrets named `OPENAI_API_KEY`, `MISTRAL_API_KEY` or `OP_*`, before the image build.
 - **A new ADR 0004** records the decision. ADR 0002's Limitations and its PAT bullet are amended.
+
+## Revision: the `pipelines` Environment (2026-12-21)
+
+User's call after the PR opened: use the existing 1Password Environment `pipelines`, the one `SANDBOX_OP_ENVIRONMENT` already reads, instead of a new vault. Where this section conflicts with anything above, it wins.
+
+- **Source.** The secrets are named after the agent variables they replace: `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY` in Environment `pipelines`.
+  - So each capture's secret name equals its route's `env_var`, and a test pins that.
+  - The repo holds only the Environment name and the secret names. There are no `op://` references any more.
+- **`op` has no per-secret read for Environments** (2.42.0). The only call is `op environment secret list <env> --reveal --format=json`, which returns every secret.
+  - The wrapper becomes `gateway-op-read [--check] [--prefix P] [--basic USER] <environment> <NAME>`.
+  - It keeps the same token handling and `op` environment hygiene as before: `OP_CACHE=false`, a mode-700 `OP_CONFIG_DIR` under `/tmp`, and no `NONO_PROXY_PASS`.
+  - It runs that list call and pipes the JSON to `jq`, which selects exactly one secret named `NAME`.
+  - `NAME` must match `\A[A-Z_][A-Z0-9_]*\z` and is checked before `op` runs.
+  - A missing `NAME` exits 1 and prints nothing.
+  - It never prints another secret's value on stdout or stderr, and error messages name only the Environment and `NAME`.
+  - Values still pass only through pipes and the `printf` builtin, never through argv.
+  - `--prefix`, `--basic` and `--check` behave as before.
+- **Containerfile:** add `jq` to the gateway's apt packages.
+- **Policy capture commands**, with TTL 900 and timeout 15 unchanged:
+  - `github_api`: `[gateway-op-read, --prefix, github_pat_, pipelines, GH_TOKEN]`
+  - `github_git`: `[…, --prefix, github_pat_, --basic, x-access-token, pipelines, GH_TOKEN]`
+  - `openai`: `[…, pipelines, OPENAI_API_KEY]`
+  - `mistral`: `[…, pipelines, MISTRAL_API_KEY]`
+- **Service account.**
+  - Read access to Environment `pipelines` only, and no vaults. `op service-account create` can only grant vault access (`--vault`), so the docs say to grant the Environment in the 1Password app, and don't invent CLI flags.
+  - It can read every secret in `pipelines`, including `ANTHROPIC_API_KEY`, `YAHOO_APP_PASSWORD` and the rest. Agents already receive all of those through `SANDBOX_OP_ENVIRONMENT`, so the gateway, which is the more trusted side, learns nothing an agent doesn't have.
+  - ADR 0004 records this as the trade-off for one Environment. The principle becomes "can read only the agent's Environment".
+- **attach-worktree skips `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY`** from the Environment, where it used to refuse them. They're the gateway's copies.
+  - It doesn't pass them, so the agent keeps run-agent's phantoms.
+  - They stay out of `op_secrets_fingerprint`, so rotating them in the Environment doesn't replace agents (the rotation criterion).
+  - `OP_*`, the other egress-configuration names and the host-tool names are still refused.
+- **Integration:**
+  - The service-account check becomes: `op vault list` in the gateway shows no vault, and `op environment secret list pipelines` succeeds. Print names only.
+  - `gateway_value` keeps taking its arguments from the policy snapshot.
+- **Migration**, replacing the list above:
+  1. Put a **new** fine-grained PAT and **new** test-scoped OpenAI/Mistral keys into `pipelines` as `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY`.
+  2. Create the read-only service account with access to `pipelines` only, and save its token to `op-token` (600, `ops_`).
+  3. Revoke the old PAT and keys.
+  4. Delete `gh-token`.
+  5. Attach or `recreate-worktree` every box.
+  - The names stay in the Environment; attach skips them.
+- **Rotation:** change the value in `pipelines`. The gateway picks it up within the TTL, and agents aren't replaced.
+- **Test stub `op`:** the `environment secret list` mode is already there. Drop the `op read` mode if nothing uses it any more.
 
 ## Steps
 
