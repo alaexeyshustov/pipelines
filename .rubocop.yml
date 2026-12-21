@@ -54,7 +54,7 @@ Metrics/BlockLength:
   Max: 6
   CountAsOne:
   - hash
-  AllowedMethods: [ 'describe', 'context', 'schema', 'scope', 'aasm', 'respond_to', 'class_methods' ]
+  AllowedMethods: [ 'describe', 'context', 'schema', 'scope', 'aasm', 'respond_to', 'class_methods', 'namespace', 'task' ]
   Exclude:
     - 'Gemfile'
     - 'Steepfile'
