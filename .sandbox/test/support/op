@@ -4,9 +4,8 @@
 #
 #   op environment secret list <environment> --reveal --format=json
 #       STUB_OP_ENVIRONMENTS describes Environments as JSON: {"<id>": {"<name>": "<value>"}}.
-#   op read --no-newline -- <op://vault/item/field>
-#       STUB_OP_ITEMS maps references to values as JSON: {"op://v/i/f": "<value>"}.
-#       Prints the value without a newline; an unknown reference fails like the real CLI.
+#       Only the --reveal form is supported.
+#       An unknown Environment fails like the real CLI. There is no per-secret read for Environments.
 #
 # STUB_OP_FAILURE=true makes every command fail.
 # STUB_OP_LOG=<file> appends one JSON line per call: {"argv": [...], "env": {...}, "config_dir_mode": "700"|null}.
@@ -31,11 +30,6 @@ if ARGV[0, 3] == %w[environment secret list] && ARGV[4..] == %w[--reveal --forma
   secrets = environments.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an environment." }
 
   puts JSON.generate(secrets.map { |name, value| { name: name, value: value, concealed: true } })
-elsif ARGV[0, 3] == %w[read --no-newline --] && ARGV.size == 4
-  items = JSON.parse(ENV.fetch("STUB_OP_ITEMS", "{}"))
-  value = items.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an item in the vault." }
-
-  print value
 else
   abort "Unexpected op command: #{ARGV.join(" ")}"
 end

@@ -214,6 +214,7 @@ class GatewaySourceTest < Minitest::Test
     assert_match(/^ARG OP_SHA256_AMD64=\h{64}$/, containerfile)
     assert_match(/\bunzip\b/, containerfile)
     assert_includes containerfile, "op --version"
+    assert_match(/\bjq\b/, containerfile)
     assert_match(%r{^COPY\s+--chmod=0?755\s+op-read\.sh\s+/usr/local/bin/gateway-op-read$}, containerfile)
   end
 
@@ -267,11 +268,7 @@ class GatewayCredentialTest < Minitest::Test
 
   ROUTES = %w[github_api github_git mistral openai].freeze
   WRAPPER = "/usr/local/bin/gateway-op-read".freeze
-  VAULT = "op://pipelines-sandbox-agent".freeze
-  REFERENCES = {
-    "github_api" => "#{VAULT}/github/token", "github_git" => "#{VAULT}/github/token",
-    "openai" => "#{VAULT}/openai/credential", "mistral" => "#{VAULT}/mistral/credential"
-  }.freeze
+  ENVIRONMENT = "pipelines".freeze
   UPSTREAMS = {
     "github_api" => "https://api.github.com", "github_git" => "https://github.com",
     "openai" => "https://api.openai.com", "mistral" => "https://api.mistral.ai"
@@ -306,6 +303,7 @@ class GatewayCredentialTest < Minitest::Test
     json = read_gateway("policy.json")
 
     assert_empty custom_credentials.values.select { _1.fetch("credential_key", "").start_with?("op://") }
+    refute_includes json, "op://"
     refute_includes json, "phantom_format"
     # "--prefix github_pat_" is an argument; a value is the prefix followed by token characters.
     values = json_strings(JSON.parse(json)).grep(/(?:github_pat_|\bsk-|\bops_)[A-Za-z0-9_-]/)
@@ -313,12 +311,13 @@ class GatewayCredentialTest < Minitest::Test
     assert_empty values, "the policy holds what looks like a credential value"
   end
 
-  def test_captures_run_the_wrapper_on_the_vault_reference_with_ttl_900_and_timeout_15
+  def test_captures_run_the_wrapper_on_the_pipelines_environment_secret_with_ttl_900_and_timeout_15
     capture.each do |name, entry|
       command = entry.fetch("command")
 
       assert_equal WRAPPER, command.first, name
-      assert_equal REFERENCES.fetch(name), command.last, name
+      assert_equal [ ENVIRONMENT, ENV_VARS.fetch(name) ], command.last(2), name
+      assert_equal custom_credentials.dig(name, "env_var"), command.last, name
       assert_equal 900, entry.fetch("cache_ttl_secs"), name
       assert_equal 15, entry.fetch("timeout_secs"), name
     end
@@ -1110,7 +1109,7 @@ class SandboxNetworkCliTest < Minitest::Test
   def test_ensure_only_warns_when_a_credential_check_fails
     wrapper = podman_wrapper(<<~BASH)
       case "$*" in
-        "exec #{GATEWAY} timeout 15 gateway-op-read --check"*"op://pipelines-sandbox-agent/openai/credential") exit 1 ;;
+        "exec #{GATEWAY} timeout 15 gateway-op-read --check"*" pipelines OPENAI_API_KEY") exit 1 ;;
       esac
     BASH
     _, stderr, status = run_cli("ensure", "STUB_PODMAN_GATEWAY" => "absent", "PATH" => "#{wrapper}:#{STUB_BIN}:#{ENV.fetch("PATH")}")

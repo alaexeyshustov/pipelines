@@ -70,16 +70,20 @@ are replaced on their next attach.
 
 ### Credentials
 
-The gateway reads three secrets from the 1Password vault `pipelines-sandbox-agent`
-(test-scoped keys only):
+The gateway reads three secrets from the 1Password Environment `pipelines`, the
+one `SANDBOX_OP_ENVIRONMENT` reads (test-scoped keys only). Each is named after
+the variable it replaces in the agent:
 
-| Reference | Used for |
+| Secret in `pipelines` | Used for |
 |---|---|
-| `op://pipelines-sandbox-agent/github/token` | `GH_TOKEN`: `gh`, GraphQL and `git push` |
-| `op://pipelines-sandbox-agent/openai/credential` | `OPENAI_API_KEY` |
-| `op://pipelines-sandbox-agent/mistral/credential` | `MISTRAL_API_KEY` |
+| `GH_TOKEN` | `gh`, GraphQL and `git push` |
+| `OPENAI_API_KEY` | OpenAI |
+| `MISTRAL_API_KEY` | Mistral |
 
-The GitHub item is a fine-grained PAT, resource owner `alaexeyshustov`,
+`op` cannot read one secret of an Environment, so the wrapper lists the whole
+Environment and picks the secret by name; exactly one must match.
+
+The GitHub secret is a fine-grained PAT, resource owner `alaexeyshustov`,
 repository `alaexeyshustov/pipelines` only, with:
 
 | Permission | Access |
@@ -94,16 +98,29 @@ The wrapper refuses a value that does not start with `github_pat_`: `/graphql`
 is allowed and cannot be path-scoped, so only a fine-grained token's repository
 scope limits GitHub access.
 
-Create a read-only service account for that one vault (check the syntax with
+Create a service account with no vault access (check the syntax with
 `op service-account create --help`), and save the token it prints once, with
-mode 600:
+mode 600. `op service-account create` can only grant vaults (`--vault`), so
+grant the account read access to the `pipelines` Environment, and nothing else,
+in the 1Password app.
 
 ```bash
-op service-account create pipelines-sandbox-gateway \
-  --vault pipelines-sandbox-agent:read_items --expires-in 90d
+op service-account create pipelines-sandbox-gateway --expires-in 90d
 install -m 600 /dev/null ~/.config/pipelines-sandbox/op-token
 pbpaste > ~/.config/pipelines-sandbox/op-token   # or edit the file
 ```
+
+The account can read every secret in `pipelines`, not only the three above. Agents
+already receive all of them through `SANDBOX_OP_ENVIRONMENT`, so the gateway
+learns nothing an agent does not have (see ADR 0004).
+
+Every other secret in `pipelines` stays with the agents, for example:
+
+- `ANTHROPIC_API_KEY`: api.anthropic.com also carries Claude Code's own OAuth
+  traffic, so it isn't injected (a known leak path, ADR 0004).
+- `YAHOO_API_KEY`: an IMAP app password, which isn't HTTP.
+- `GMAIL_API_CLIENT_ID`, `GMAIL_API_CLIENT_SECRET` and `GMAIL_API_PROJECT_ID`:
+  Google OAuth client credentials travel in the token-request body, not a header.
 
 It must start with `ops_`. `ensure` refuses a missing, wider-than-600 or
 non-`ops_` file. Agents get `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY`
@@ -115,7 +132,7 @@ The service-account token expires after 90 days (`--expires-in 90d`). The
 credential check runs only when `ensure` creates or starts the gateway, so after
 expiry a running gateway silently returns 503s: rotate before then.
 
-A secret rotated in 1Password takes effect within 15 minutes (the capture's
+A secret rotated in the `pipelines` Environment takes effect within 15 minutes (the capture's
 `cache_ttl_secs`), or immediately after `podman restart pipelines-sandbox-gateway`.
 No agent is touched. For a new service-account token, replace the file: the next
 attach (or `sandbox-network ensure`) recreates only the gateway (the gateway
@@ -126,33 +143,35 @@ fingerprint changes); agents are left alone. Replace it by rename, not in place.
 Every box started before this change holds the real PAT, and boxes started with
 `SANDBOX_OP_ENVIRONMENT` hold the real OpenAI and Mistral keys.
 
-0. Before any `ensure` or attach: create the vault, its items and the read-only
-   service account (see Credentials), and save the token to
-   `~/.config/pipelines-sandbox/op-token` with mode 600 and the `ops_` prefix.
-   Without it `ensure` fails with "token not found".
-1. Create **new** test-scoped keys in the vault.
-2. Revoke the old PAT and the old OpenAI and Mistral keys.
-3. Delete `~/.config/pipelines-sandbox/gh-token`.
-4. Remove `OPENAI_API_KEY` and `MISTRAL_API_KEY` from the Environment; attach
-   refuses them afterwards.
+1. Put a **new** fine-grained PAT and **new** test-scoped OpenAI and Mistral
+   keys into `pipelines` as `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY`.
+2. Create the read-only service account with access to `pipelines` only (see
+   Credentials), and save its token to `~/.config/pipelines-sandbox/op-token`
+   with mode 600 and the `ops_` prefix. Without it `ensure` fails with "token
+   not found".
+3. Revoke the old PAT and the old OpenAI and Mistral keys.
+4. Delete `~/.config/pipelines-sandbox/gh-token`.
 5. Attach or `recreate-worktree` every box.
+
+The three names stay in the Environment; attach skips them.
 
 `ensure` warns while a `gh-token` file exists. It never reads its value.
 
 ## Adding a credential
 
-1. Put the secret in the vault and note its `op://pipelines-sandbox-agent/<item>/<field>`.
+1. Put the secret in the `pipelines` Environment, named after the variable the
+   agent uses (`NAME`, matching `^[A-Z_][A-Z0-9_]*$`).
 2. In `.sandbox/gateway/policy.json`: add the route name to `network.credentials`;
    a `network.custom_credentials.<name>` entry (`upstream`, `credential_key`
    `cmd://<name>`, `env_var`, `endpoint_rules`; `inject_mode: basic_auth` for
    git); and `credential_capture.<name>` with `command`
-   `["/usr/local/bin/gateway-op-read", …, "op://…"]`, `timeout_secs` 15 and
+   `["/usr/local/bin/gateway-op-read", …, "pipelines", "<NAME>"]`, `timeout_secs` 15 and
    `cache_ttl_secs` 900.
 3. Give the upstream host an `allow_domain` object whose endpoints contain the
    route's `endpoint_rules`. Without it nono keeps the host out of the allowlist.
 4. Add the `env_var` and a fixed phantom to `PHANTOMS` in
-   `.sandbox/bin/sandbox_network.rb`, and the name to the egress-override regex
-   in `.sandbox/bin/attach-worktree`. The phantom names are part of the agent
+   `.sandbox/bin/sandbox_network.rb`, and the name to the skip list in
+   `.sandbox/bin/attach-worktree`, so the Environment's copy is not passed to the agent. The phantom names are part of the agent
    fingerprint, so agents are replaced on their next attach.
 5. `nono profile validate .sandbox/gateway/policy.json`.
 
@@ -249,7 +268,7 @@ All messages are prefixed `Sandbox network error:`.
 | `… must have mode 600 (chmod 600 …)` | `chmod 600` the key or token; `chmod 700` the state directory. |
 | `… must be a PKCS#8 key` / `is not a CA certificate` / `does not match` | Recreate the CA with the commands above. |
 | `1Password service-account token not found` / `must hold a 1Password service-account token` | Create the service account and `op-token` as above. |
-| `Warning: credential … is unavailable` (from `ensure`) | The token is expired or revoked, the vault item or field is wrong, the GitHub value does not start with `github_pat_`, or 1Password is unreachable or the check timed out (15 s). Run `podman exec pipelines-sandbox-gateway timeout 15 gateway-op-read --check <args>` to see why; egress to other hosts still works. |
+| `Warning: credential … is unavailable` (from `ensure`) | The token is expired or revoked, the service account cannot read the `pipelines` Environment, the secret is missing, duplicated or empty, the GitHub value does not start with `github_pat_`, or 1Password is unreachable or the check timed out (15 s). Run `podman exec pipelines-sandbox-gateway timeout 15 gateway-op-read --check <args>` to see why; egress to other hosts still works. |
 | `Warning: …/gh-token is no longer used` | Follow Migrating from `gh-token`. |
 | `run-agent owns …` | Drop the `--env`/`-e` (any spelling, including `-ie NAME`) for a phantom, `OP_*` or `*` name, and `--env-host`, `--env-file`, `--env-merge` or `--secret …type=env`. |
 | `Rootless Podman is not supported` | `podman machine set --rootful`, restart the machine. |

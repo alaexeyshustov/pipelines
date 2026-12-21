@@ -185,7 +185,7 @@ begin
   end
 
   # Credential injection (GH #268). Needs the real service account in op-token
-  # and the three vault items; the agent holds only phantoms.
+  # and GH_TOKEN, OPENAI_API_KEY and MISTRAL_API_KEY in the pipelines Environment; the agent holds only phantoms.
   check("the agent's environment holds each phantom, no OP_ variable and no op binary") do
     environment = agent("env").first.lines(chomp: true).to_h { _1.split("=", 2) }
     phantoms_ok = PHANTOMS.all? { |name, value| environment[name] == value }
@@ -268,13 +268,31 @@ begin
     [code == "403" && denied, "status #{code}, logged #{denied}"]
   end
 
-  check("the service-account token is mounted in the gateway, absent in the agent, and sees exactly one vault") do
+  # `op` runs in the gateway with the mounted token, as the capture wrapper does. Without --reveal
+  # the list carries no values, and only names are printed here.
+  op_in_gateway = lambda do |*arguments|
+    podman("exec", GATEWAY, "bash", "-c",
+           'OP_SERVICE_ACCOUNT_TOKEN="$(< /run/gateway/op-token)" OP_CACHE=false OP_CONFIG_DIR="$(mktemp -d)" op "$@"',
+           "op", *arguments)
+  end
+
+  check("the service-account token is mounted in the gateway and absent in the agent") do
     _, _, mounted = podman("exec", GATEWAY, "test", "-e", "/run/gateway/op-token")
     _, in_agent = agent("test", "-e", "/run/gateway/op-token")
-    vaults, _, listed = podman("exec", GATEWAY, "bash", "-c",
-                               'OP_SERVICE_ACCOUNT_TOKEN="$(< /run/gateway/op-token)" OP_CACHE=false OP_CONFIG_DIR="$(mktemp -d)" op vault list --format=json')
+    [mounted && !in_agent, "mounted #{mounted}, in agent #{in_agent}"]
+  end
+
+  check("the service account sees no vault") do
+    vaults, _, listed = op_in_gateway.call("vault", "list", "--format=json")
     count = listed ? JSON.parse(vaults).size : nil
-    [mounted && !in_agent && count == 1, "mounted #{mounted}, in agent #{in_agent}, vaults #{count.inspect}"]
+    [count&.zero?, "vaults #{count.inspect}"]
+  end
+
+  check("the service account reads the pipelines Environment (names only)") do
+    secrets, _, listed = op_in_gateway.call("environment", "secret", "list", "pipelines", "--format=json")
+    names = listed ? JSON.parse(secrets).map { _1.fetch("name") } : nil
+    missing = names ? credential_references.values.map(&:last).uniq - names : nil
+    [names && missing.empty?, names ? "names #{names.sort.join(",")}" : "list failed"]
   end
 
   check("ensure keeps the gateway Id") do

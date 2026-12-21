@@ -13,18 +13,27 @@ end
 
 # .sandbox/gateway/op-read.sh, installed in the gateway as /usr/local/bin/gateway-op-read:
 #
-#   gateway-op-read [--check] [--prefix P] [--basic USER] op://vault/item/field
+#   gateway-op-read [--check] [--prefix P] [--basic USER] <environment> <NAME>
 #
 # nono runs it as a `cmd://` credential_capture command. It reads the service-account
 # token from ${GATEWAY_OP_TOKEN_FILE:-/run/gateway/op-token}, runs
-# `op read --no-newline -- <uri>` with that token in op's environment only, and prints
-# the value (optionally prefixed with USER: for basic auth). Run here against the stub op.
+# `op environment secret list <environment> --reveal --format=json` with that token in
+# op's environment only, selects the one secret named NAME with jq and prints its value
+# (optionally prefixed with USER: for basic auth). Other secrets never leave the wrapper.
+# Run here against the stub op.
 class GatewayOpReadTest < Minitest::Test
   SCRIPT = File.expand_path("../gateway/op-read.sh", __dir__)
   STUB_BIN = File.expand_path("support", __dir__)
-  URI_GITHUB = "op://pipelines-sandbox-agent/github/token".freeze
+  ENVIRONMENT = "pipelines".freeze
+  NAME = "GH_TOKEN".freeze
   TOKEN = "ops_wrapper_secret".freeze
   PAT = "github_pat_real_value".freeze
+  # Other secrets in the same Environment: their values must never leave the wrapper.
+  OTHERS = {
+    "OPENAI_API_KEY" => "sk-other-openai-value", "MISTRAL_API_KEY" => "other-mistral-value",
+    "YAHOO_APP_PASSWORD" => "other-yahoo-password", "ANTHROPIC_API_KEY" => "sk-ant-other-value"
+  }.freeze
+  SECRETS = { NAME => PAT }.merge(OTHERS).freeze
 
   def setup
     @workspace = Dir.mktmpdir("gateway-op-read")
@@ -44,79 +53,118 @@ class GatewayOpReadTest < Minitest::Test
   end
 
   def test_prints_the_value_without_a_newline
-    stdout, stderr, status = run_script(URI_GITHUB)
+    stdout, stderr, status = run_script(ENVIRONMENT, NAME)
 
     assert status.success?, stderr
     assert_equal PAT, stdout
   end
 
   def test_basic_prefixes_the_value_with_the_user
-    stdout, stderr, status = run_script("--basic", "x-access-token", URI_GITHUB)
+    stdout, stderr, status = run_script("--basic", "x-access-token", ENVIRONMENT, NAME)
 
     assert status.success?, stderr
     assert_equal "x-access-token:#{PAT}", stdout
   end
 
   def test_prefix_accepts_a_value_that_starts_with_it
-    stdout, stderr, status = run_script("--prefix", "github_pat_", URI_GITHUB)
+    stdout, stderr, status = run_script("--prefix", "github_pat_", ENVIRONMENT, NAME)
 
     assert status.success?, stderr
     assert_equal PAT, stdout
   end
 
-  def test_prefix_refuses_a_value_without_it_and_keeps_the_value_out_of_the_output
-    stdout, stderr, status = run_script("--prefix", "github_pat_", URI_GITHUB, items: { URI_GITHUB => "ghp_classic_value" })
+  def test_selects_the_named_secret_among_several
+    stdout, stderr, status = run_script(ENVIRONMENT, "MISTRAL_API_KEY")
+
+    assert status.success?, stderr
+    assert_equal OTHERS.fetch("MISTRAL_API_KEY"), stdout
+  end
+
+  def test_passes_op_exactly_the_environment_secret_list_arguments
+    _, stderr, status = run_script("--prefix", "github_pat_", "--basic", "x-access-token", ENVIRONMENT, NAME)
+
+    assert status.success?, stderr
+    assert_equal [ %w[environment secret list pipelines --reveal --format=json] ], op_calls.map { _1.fetch("argv") }
+  end
+
+  def test_prefix_refuses_a_value_without_it_and_keeps_every_value_out_of_the_output
+    stdout, stderr, status = run_script("--prefix", "github_pat_", ENVIRONMENT, NAME, secrets: SECRETS.merge(NAME => "ghp_classic_value"))
 
     assert_equal 1, status.exitstatus
     assert_empty stdout
-    refute_includes stderr, "ghp_classic_value"
+    assert_no_secret_values stderr, "ghp_classic_value"
   end
 
   def test_check_succeeds_silently_for_a_good_value
-    stdout, stderr, status = run_script("--check", "--prefix", "github_pat_", URI_GITHUB)
+    stdout, stderr, status = run_script("--check", "--prefix", "github_pat_", ENVIRONMENT, NAME)
 
     assert status.success?, stderr
     assert_empty stdout
+    assert_no_secret_values stderr
   end
 
   def test_check_fails_silently_for_a_refused_prefix
-    stdout, _, status = run_script("--check", "--prefix", "github_pat_", URI_GITHUB, items: { URI_GITHUB => "ghp_classic_value" })
+    stdout, stderr, status = run_script("--check", "--prefix", "github_pat_", ENVIRONMENT, NAME, secrets: SECRETS.merge(NAME => "ghp_classic_value"))
 
     assert_equal 1, status.exitstatus
     assert_empty stdout
+    assert_no_secret_values stderr, "ghp_classic_value"
   end
 
   def test_check_fails_silently_when_op_fails
-    stdout, _, status = run_script("--check", URI_GITHUB, environment: { "STUB_OP_FAILURE" => "true" })
+    stdout, _, status = run_script("--check", ENVIRONMENT, NAME, environment: { "STUB_OP_FAILURE" => "true" })
 
     assert_equal 1, status.exitstatus
     assert_empty stdout
   end
 
-  def test_fails_when_op_cannot_read_the_item
-    stdout, _, status = run_script("op://pipelines-sandbox-agent/missing/token")
+  def test_fails_when_op_fails_and_prints_no_secret
+    stdout, stderr, status = run_script(ENVIRONMENT, NAME, environment: { "STUB_OP_FAILURE" => "true" })
 
-    refute status.success?
+    assert_equal 1, status.exitstatus
     assert_empty stdout
+    assert_no_secret_values stderr
+  end
+
+  def test_fails_for_an_unknown_environment
+    stdout, stderr, status = run_script("no-such-environment", NAME)
+
+    assert_equal 1, status.exitstatus
+    assert_empty stdout
+    assert_no_secret_values stderr
+  end
+
+  def test_a_name_missing_from_the_environment_fails_naming_only_the_environment_and_name
+    stdout, stderr, status = run_script(ENVIRONMENT, "ABSENT_KEY")
+
+    assert_equal 1, status.exitstatus
+    assert_empty stdout
+    assert_includes stderr, ENVIRONMENT
+    assert_includes stderr, "ABSENT_KEY"
+    assert_no_secret_values stderr
+  end
+
+  def test_a_name_is_matched_exactly_not_as_a_prefix_or_pattern
+    ["GH_TOKE", "GH_TOKEN_EXTRA", "GH_.*", ".*"].each do |name|
+      stdout, stderr, status = run_script(ENVIRONMENT, name, secrets: SECRETS.merge("GH_TOKEN_2" => "sk-similar-name"))
+
+      refute status.success?, name
+      assert_empty stdout, name
+      assert_no_secret_values stderr, "sk-similar-name"
+    end
   end
 
   def test_fails_without_a_token_file
     FileUtils.rm_f(@token_file)
-    stdout, _, status = run_script(URI_GITHUB)
+    stdout, stderr, status = run_script(ENVIRONMENT, NAME)
 
     assert_equal 1, status.exitstatus
     assert_empty stdout
-  end
-
-  def test_passes_op_exactly_read_no_newline_and_the_reference
-    _, stderr, status = run_script("--prefix", "github_pat_", "--basic", "x-access-token", URI_GITHUB)
-
-    assert status.success?, stderr
-    assert_equal [ [ "read", "--no-newline", "--", URI_GITHUB ] ], op_calls.map { _1.fetch("argv") }
+    assert_no_secret_values stderr
   end
 
   def test_runs_op_with_the_token_a_private_config_dir_no_cache_and_no_proxy_password
-    _, stderr, status = run_script(URI_GITHUB, environment: { "NONO_PROXY_PASS" => "proxy-secret" })
+    _, stderr, status = run_script(ENVIRONMENT, NAME, environment: { "NONO_PROXY_PASS" => "proxy-secret" })
     call = op_calls.fetch(0)
     environment = call.fetch("env")
 
@@ -128,16 +176,30 @@ class GatewayOpReadTest < Minitest::Test
     assert_nil environment.fetch("NONO_PROXY_PASS")
   end
 
-  def test_never_prints_the_token
-    [ [ URI_GITHUB ], [ "--check", URI_GITHUB ], [ "op://pipelines-sandbox-agent/missing/token" ] ].each do |arguments|
+  def test_never_prints_the_token_or_another_secret
+    [ [ ENVIRONMENT, NAME ], [ "--check", ENVIRONMENT, NAME ], [ ENVIRONMENT, "ABSENT_KEY" ], [ "other-env", NAME ] ].each do |arguments|
       stdout, stderr, = run_script(*arguments)
 
       refute_includes stdout + stderr, TOKEN, arguments.inspect
+      OTHERS.each_value { refute_includes stdout + stderr, _1, arguments.inspect }
     end
   end
 
+  # Names that are not environment-variable shaped are refused before op runs, so
+  # nothing odd reaches jq.
+  def test_refuses_an_invalid_name_before_calling_op
+    [ "gh-token", "1X", "A;B", "a_b", "A B", "A$(id)", "" ].each do |name|
+      stdout, stderr, status = run_script(ENVIRONMENT, name)
+
+      assert_equal 1, status.exitstatus, name.inspect
+      assert_empty stdout, name.inspect
+      assert_no_secret_values stderr
+    end
+    refute_path_exists @log
+  end
+
   def test_refuses_an_option_without_its_value_and_never_calls_op
-    [ [ "--prefix" ], [ "--basic" ], [ URI_GITHUB, "--prefix" ], [ URI_GITHUB, "--basic" ] ].each do |arguments|
+    [ [ "--prefix" ], [ "--basic" ], [ ENVIRONMENT, NAME, "--prefix" ], [ ENVIRONMENT, NAME, "--basic" ] ].each do |arguments|
       stdout, stderr, status = run_script(*arguments)
 
       assert_equal 1, status.exitstatus, arguments.inspect
@@ -147,13 +209,14 @@ class GatewayOpReadTest < Minitest::Test
     refute_path_exists @log
   end
 
-  def test_refuses_two_references_an_unexpected_argument_and_a_missing_reference
-    other = "op://pipelines-sandbox-agent/openai/credential"
+  def test_refuses_a_wrong_argument_count_an_unknown_option_and_never_calls_op
     {
-      [ URI_GITHUB, other ] => "only one",
-      [ "--bogus", URI_GITHUB ] => "unexpected argument: --bogus",
-      [ "https://example.com", URI_GITHUB ] => "unexpected argument",
-      [ "--check" ] => "usage"
+      [ ENVIRONMENT ] => "usage",
+      [ ENVIRONMENT, NAME, "EXTRA" ] => "usage",
+      [ "--check" ] => "usage",
+      [ "--check", ENVIRONMENT ] => "usage",
+      [ "--bogus", ENVIRONMENT, NAME ] => "unexpected argument: --bogus",
+      [] => "usage"
     }.each do |arguments, message|
       stdout, stderr, status = run_script(*arguments)
 
@@ -166,7 +229,7 @@ class GatewayOpReadTest < Minitest::Test
 
   def test_refuses_an_empty_token_file_before_calling_op
     File.write(@token_file, "")
-    stdout, stderr, status = run_script(URI_GITHUB)
+    stdout, stderr, status = run_script(ENVIRONMENT, NAME)
 
     assert_equal 1, status.exitstatus
     assert_empty stdout
@@ -175,15 +238,17 @@ class GatewayOpReadTest < Minitest::Test
   end
 
   def test_refuses_an_empty_value_and_never_prints_it
-    stdout, stderr, status = run_script(URI_GITHUB, items: { URI_GITHUB => "" })
+    stdout, stderr, status = run_script(ENVIRONMENT, NAME, secrets: SECRETS.merge(NAME => ""))
 
     assert_equal 1, status.exitstatus
     assert_empty stdout
     assert_includes stderr, "is empty"
+    assert_no_secret_values stderr
   end
 
   def test_removes_its_temporary_op_config_dir_on_success_and_on_failure
-    [ [ URI_GITHUB, {} ], [ URI_GITHUB, { "STUB_OP_FAILURE" => "true" } ], [ "--prefix", "nope_", URI_GITHUB, {} ] ].each do |*arguments, environment|
+    [ [ [ ENVIRONMENT, NAME ], {} ], [ [ ENVIRONMENT, NAME ], { "STUB_OP_FAILURE" => "true" } ], [ [ "--prefix", "nope_", ENVIRONMENT, NAME ], {} ],
+      [ [ ENVIRONMENT, "ABSENT_KEY" ], {} ] ].each do |arguments, environment|
       FileUtils.rm_f(@log)
       run_script(*arguments, environment: environment)
       config_dir = op_calls.fetch(0).fetch("env").fetch("OP_CONFIG_DIR")
@@ -210,13 +275,18 @@ class GatewayOpReadTest < Minitest::Test
     SCRIPT
   end
 
-  # run_script("--check", "op://...", items: {...}, environment: {...}) -> [stdout, stderr, status]
-  def run_script(*arguments, items: { URI_GITHUB => PAT }, environment: {})
+  # No secret value, other than the allowed ones, appears in the text.
+  def assert_no_secret_values(text, *extra)
+    (OTHERS.values + [ PAT, TOKEN ] + extra).each { refute_includes text, _1 }
+  end
+
+  # run_script("--check", "pipelines", "GH_TOKEN", secrets: {...}, environment: {...}) -> [stdout, stderr, status]
+  def run_script(*arguments, secrets: SECRETS, environment: {})
     Open3.capture3(
       {
         "PATH" => "#{STUB_BIN}:#{ENV.fetch("PATH")}",
         "GATEWAY_OP_TOKEN_FILE" => @token_file,
-        "STUB_OP_ITEMS" => JSON.generate(items),
+        "STUB_OP_ENVIRONMENTS" => JSON.generate(ENVIRONMENT => secrets),
         "STUB_OP_LOG" => @log,
         "NONO_PROXY_PASS" => "caller-proxy-password"
       }.merge(environment),

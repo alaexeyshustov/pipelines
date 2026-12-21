@@ -22,8 +22,9 @@ Agents reach the network only through the shared egress gateway. One-time
 setup in ~/.config/pipelines-sandbox (see .sandbox/docs/sandbox-network.md):
   ca/ca-cert.pem, ca/ca-key.pem  dedicated CA (key mode 600)
   op-token                       1Password service-account token (ops_..., mode 600)
-The gateway injects the GitHub, OpenAI and Mistral credentials from 1Password;
-the agent holds only phantoms. Rotating a secret in 1Password takes effect
+The gateway injects the GitHub, OpenAI and Mistral credentials from the same
+1Password Environment (GH_TOKEN, OPENAI_API_KEY, MISTRAL_API_KEY; attach skips
+those three); the agent holds only phantoms. Rotating a secret in 1Password takes effect
 within 15 minutes with no recreate. A replaced op-token recreates only the
 gateway, on the next attach.
 USAGE
@@ -165,9 +166,10 @@ IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_help
 # so the CLI reads the Environment -- signed in with `op signin` or a service
 # account's OP_SERVICE_ACCOUNT_TOKEN. Each secret is exported only to `podman
 # run` (with_op_secrets) and passed by name, so no value appears on a command
-# line and no other host command sees it. The GitHub, OpenAI and Mistral keys
-# are not passed at all: the egress gateway injects them (the agent holds
-# phantoms), so the Environment must not carry them.
+# line and no other host command sees it. GH_TOKEN, OPENAI_API_KEY and
+# MISTRAL_API_KEY are skipped: they are the gateway's copies, which it reads from
+# this same Environment and injects (the agent holds phantoms). They stay out of
+# the fingerprint too, so rotating them replaces no agent.
 op_secret_names=()
 op_secret_values=()
 op_secret_env=()
@@ -193,9 +195,11 @@ if [[ -n "${SANDBOX_OP_ENVIRONMENT:-}" ]]; then
       if name.start_with?("OP_")
         abort "1Password secret #{name} would give the agent 1Password access; rename it"
       end
-      # run-agent owns these: the gateway proxy, the CA bundle and the phantom credentials.
-      if name.match?(/\A(?:GH_TOKEN|OPENAI_API_KEY|MISTRAL_API_KEY|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|OLLAMA_API_BASE|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|BUNDLE_SSL_CA_CERT|GIT_SSL_CAINFO|NODE_USE_ENV_PROXY)\z/)
-        abort "1Password secret #{name} would override the sandbox egress configuration; rename it"
+      # The gateway credentials are skipped, never passed to the agent.
+      next if name.match?(/\A(?:GH_TOKEN|OPENAI_API_KEY|MISTRAL_API_KEY)\z/)
+      # run-agent owns these: the gateway proxy and the CA bundle.
+      if name.match?(/\A(?:HTTPS?_PROXY|ALL_PROXY|NO_PROXY|OLLAMA_API_BASE|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|BUNDLE_SSL_CA_CERT|GIT_SSL_CAINFO|NODE_USE_ENV_PROXY)\z/)
+        abort "1Password secret #{name} would override the sandbox egress configuration (proxy, CA, Ollama); rename it"
       end
       puts "#{name} #{Base64.strict_encode64(secret.fetch("value").to_s)}"
     end' <<< "$op_secrets_json")" \
@@ -213,7 +217,8 @@ if [[ -n "${SANDBOX_OP_ENVIRONMENT:-}" ]]; then
     op_secret_env+=(--env "$name")
   done <<< "$op_secret_lines"
   # Part of the launch configuration, so a changed secret replaces the container.
-  op_secrets_fingerprint="$(printf '%s' "$op_secrets_json" | sha256sum | awk '{print $1}')"
+  # Hashes the filtered set, the one that is passed on.
+  op_secrets_fingerprint="$(printf '%s' "$op_secret_lines" | sha256sum | awk '{print $1}')"
 fi
 
 directory_fingerprint() {

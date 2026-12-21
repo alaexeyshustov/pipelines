@@ -11,7 +11,7 @@ ARG OP_SHA256_AMD64=261fe3844a43e7e83a3d85e8a9f36411729436a1d3add1dc7dd46cbbceeb
 # socat relays the host's Ollama to the agents (see entrypoint.sh).
 RUN set -eux; \
     apt-get update; \
-    apt-get install --no-install-recommends -y bash ca-certificates curl socat unzip; \
+    apt-get install --no-install-recommends -y bash ca-certificates curl jq socat unzip; \
     case "$(dpkg --print-architecture)" in \
       arm64) nono_target="aarch64-unknown-linux-gnu"; nono_sha256="${NONO_SHA256_ARM64}"; op_arch="arm64"; op_sha256="${OP_SHA256_ARM64}" ;; \
       amd64) nono_target="x86_64-unknown-linux-gnu"; nono_sha256="${NONO_SHA256_AMD64}"; op_arch="amd64"; op_sha256="${OP_SHA256_AMD64}" ;; \

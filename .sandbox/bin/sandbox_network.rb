@@ -209,7 +209,7 @@ module SandboxNetwork
   # is the only secret the gateway holds; agents never see it.
   def read_op_token!(path)
     unless File.file?(path)
-      raise Error, "1Password service-account token not found: #{path}. Create a read-only service account " \
+      raise Error, "1Password service-account token not found: #{path}. Create a read-only service account for the pipelines Environment " \
                    "(see .sandbox/docs/sandbox-network.md) and save its token there with mode 600; it must start with ops_"
     end
 
@@ -425,7 +425,7 @@ module SandboxNetwork
       next if podman?("exec", GATEWAY, "timeout", CHECK_TIMEOUT, "gateway-op-read", "--check", *entry.fetch("command").drop(1))
 
       warn "Warning: credential #{name} is unavailable; requests that need it will get 503. " \
-           "Check the op-token, the vault item #{entry.fetch("command").last} and, for GitHub, that the token is a fine-grained PAT " \
+           "Check the op-token, that the service account can read the Environment #{entry.fetch("command")[-2]}, that it holds exactly one secret #{entry.fetch("command").last} and, for GitHub, that the token is a fine-grained PAT " \
            "(see .sandbox/docs/sandbox-network.md)"
     end
   end

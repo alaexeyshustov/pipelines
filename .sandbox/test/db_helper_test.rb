@@ -747,11 +747,9 @@ class DbHelperAttachOnePasswordTest < Minitest::Test
     assert_nil(agent_run(calls))
   end
 
-  # These would override the gateway proxy, the CA bundle or a phantom credential
-  # that run-agent sets for the agent. The gateway injects the real OpenAI and
-  # Mistral keys, so they must not reach the agent through the Environment.
+  # These would override the gateway proxy or the CA bundle that run-agent sets for the agent.
   def test_attach_refuses_a_1password_secret_that_overrides_the_egress_configuration
-    %w[GH_TOKEN OPENAI_API_KEY MISTRAL_API_KEY HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY OLLAMA_API_BASE SSL_CERT_FILE NODE_EXTRA_CA_CERTS
+    %w[HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY OLLAMA_API_BASE SSL_CERT_FILE NODE_EXTRA_CA_CERTS
        CURL_CA_BUNDLE REQUESTS_CA_BUNDLE BUNDLE_SSL_CA_CERT GIT_SSL_CAINFO NODE_USE_ENV_PROXY].each_with_index do |name, index|
       attached, calls = attach_with_secrets("GH-#{200 + index}", name => "override")
 
@@ -760,6 +758,47 @@ class DbHelperAttachOnePasswordTest < Minitest::Test
       assert_includes attached.fetch(1), "egress configuration", name
       assert_nil agent_run(calls), name
     end
+  end
+
+  GATEWAY_SECRETS = {
+    "GH_TOKEN" => "github_pat_real_gateway_value", "OPENAI_API_KEY" => "sk-real-gateway-openai",
+    "MISTRAL_API_KEY" => "real-gateway-mistral"
+  }.freeze
+
+  # The gateway injects these from the same Environment; the agent keeps run-agent's phantoms.
+  def test_attach_skips_the_gateway_credentials_from_the_environment_and_passes_the_rest
+    attached, calls = attach_with_secrets("GH-250", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "yahoo-real-password"))
+    run = agent_run(calls)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert run, "the agent was not launched: #{calls}"
+    environment = podman_environment.to_h { _1.split("=", 2) }
+    assert_equal "yahoo-real-password", environment["YAHOO_APP_PASSWORD"]
+    assert_includes run, "--env YAHOO_APP_PASSWORD "
+    assert_equal(
+      { "GH_TOKEN" => "github_pat_sandbox_phantom", "OPENAI_API_KEY" => "sk-sandbox-phantom", "MISTRAL_API_KEY" => "sandbox-phantom" },
+      environment.slice(*GATEWAY_SECRETS.keys)
+    )
+    GATEWAY_SECRETS.each_value do |value|
+      refute_includes File.read(podman_environment_log), value
+      refute_includes calls.join("\n"), value
+      refute_includes attached.fetch(0) + attached.fetch(1), value
+    end
+  end
+
+  # Rotating the gateway's copies in the Environment must not replace running agents.
+  def test_changing_only_the_gateway_credentials_keeps_the_agent_launch_config
+    first = launch_config_for("GH-251", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "same"))
+    second = launch_config_for("GH-251", GATEWAY_SECRETS.transform_values { "rotated-#{_1}" }.merge("YAHOO_APP_PASSWORD" => "same"))
+
+    assert_equal first, second
+  end
+
+  def test_changing_another_secret_still_changes_the_agent_launch_config
+    first = launch_config_for("GH-252", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "old"))
+    second = launch_config_for("GH-253", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "new"))
+
+    refute_equal first, second
   end
 
   # Any OP_* secret would give the agent 1Password access.
@@ -793,6 +832,12 @@ class DbHelperAttachOnePasswordTest < Minitest::Test
   end
 
   private
+
+  def launch_config_for(identifier, secrets)
+    attached, calls = attach_with_secrets(identifier, secrets)
+    assert attached.fetch(2).success?, attached.fetch(1)
+    calls.reverse.find { _1.start_with?("run ") && _1.include?("--interactive") }[/io\.pipelines\.sandbox\.launch-config=\S+/]
+  end
 
   def attach_with_secrets(identifier, secrets, environment = {})
     attach_logging_podman(

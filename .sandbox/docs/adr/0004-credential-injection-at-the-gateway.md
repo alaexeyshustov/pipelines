@@ -32,11 +32,25 @@ the real values and swap them in.
   unchanged, so it would leak that token.
 - **`cmd://` capture, not `op://` keys.** Each credential is
   `credential_key: "cmd://<name>"` with a `credential_capture.<name>` command
-  `gateway-op-read … op://pipelines-sandbox-agent/<item>/<field>`, `timeout_secs`
-  15 and `cache_ttl_secs` 900. nono runs it lazily and caches per host for the
-  TTL, so a rotated secret takes effect within 15 minutes with no restart.
-  `op://` keys are read once at startup and need the service-account token in
-  nono's environment. The repository holds only `op://` references.
+  `gateway-op-read … pipelines <NAME>`, `timeout_secs` 15 and `cache_ttl_secs`
+  900. nono runs it lazily and caches per host for the TTL, so a rotated secret
+  takes effect within 15 minutes with no restart. `op://` keys are read once at
+  startup and need the service-account token in nono's environment. The
+  repository holds only the Environment name and the secret names.
+- **The source is the 1Password Environment `pipelines`**, the one
+  `SANDBOX_OP_ENVIRONMENT` already reads. The secrets are named after the agent
+  variables they replace (`GH_TOKEN`, `OPENAI_API_KEY`, `MISTRAL_API_KEY`), so
+  each capture's `NAME` equals its route's `env_var`. A first design used a
+  dedicated vault; it was dropped in favour of the Environment the user already
+  maintains.
+- **The wrapper lists the whole Environment and selects with `jq`.** `op` 2.42
+  has no per-secret read for Environments: the only call is
+  `op environment secret list <env> --reveal --format=json`, which returns every
+  secret. The wrapper pipes that to `jq --arg name`, requires exactly one match
+  (zero or several: exit 1, nothing printed, only the Environment and `NAME` in
+  the message) and checks `NAME` against `^[A-Z_][A-Z0-9_]*$` before `op` runs.
+  Other secrets never leave the pipe, and `jq`'s own errors, which can quote its
+  input, are discarded.
 - **The wrapper** (`.sandbox/gateway/op-read.sh`, installed as
   `/usr/local/bin/gateway-op-read`) reads the token from
   `/run/gateway/op-token`, puts it only in `op`'s environment, sets
@@ -65,14 +79,21 @@ the real values and swap them in.
   `OP_*` or a name containing `*`, in any spelling (`--env`, `-e`, pflag clusters
   such as `-ie NAME` or `-eNAME`), plus `--env-host`, `--env-file`, `--env-merge`
   and `--secret` with `type=env`, and unsets `OP_*` in the
-  environment it hands to `podman`. `attach-worktree` refuses Environment
-  secrets named `OPENAI_API_KEY`, `MISTRAL_API_KEY` or `OP_*`, before the image
-  build. The agent never gets 1Password access: no `OP_*`, no `op`, and no
+  environment it hands to `podman`. `attach-worktree` skips the Environment's
+  `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY` (the gateway's copies)
+  before computing the agent's secret fingerprint, so rotating them replaces no
+  agent. It still refuses `OP_*`, the other egress-configuration names and the
+  host-tool names, before the image build. The agent never gets 1Password access: no `OP_*`, no `op`, and no
   1Password host in the allowlist.
-- **Stay on `SANDBOX_OP_ENVIRONMENT`:** `YAHOO_APP_PASSWORD` (IMAP, not HTTP),
-  `ANTHROPIC_API_KEY` (api.anthropic.com also carries Claude Code's own OAuth
-  traffic, so a route would apply to it), `GEMINI_API_KEY` (host not allowed)
-  and the gists `GITHUB_TOKEN` (`/gists` is not allowed).
+- **Every other secret in the Environment stays on `SANDBOX_OP_ENVIRONMENT`**,
+  and attach passes it to agents as before. For example:
+  - `ANTHROPIC_API_KEY`: api.anthropic.com also carries Claude Code's own OAuth
+    traffic, so a route would apply to it.
+  - `YAHOO_API_KEY`: the Yahoo IMAP app password, and IMAP isn't HTTP.
+  - `GMAIL_API_CLIENT_ID`, `GMAIL_API_CLIENT_SECRET` and `GMAIL_API_PROJECT_ID`:
+    Google OAuth client credentials travel in the token-request body, not a header.
+  - Keys for hosts or paths the policy doesn't allow (e.g. `GEMINI_API_KEY`, or a
+    gists `GITHUB_TOKEN`) would gain nothing from a route.
 - **nono 0.84.0** replaces 0.82.0 (gateway pin and host). 0.83 normalizes
   endpoint paths and keeps command-only route hosts out of the session
   allowlist, which is why the `allow_domain` pairing is needed.
@@ -81,6 +102,8 @@ the real values and swap them in.
 
 - `op://` credential keys: read once at startup, and they put the token in
   nono's environment.
+- A dedicated vault of three items: a second place to maintain, where the
+  Environment already exists.
 - `phantom_format`: derived from the proxy token and unchecked in intercept mode.
 - Reverse-proxy base URLs: every client would need its base URL changed.
 - mitmproxy: nono already intercepts and enforces the endpoint rules.
@@ -89,10 +112,16 @@ the real values and swap them in.
 
 - A 1Password outage means 503 on GitHub and the model APIs (fails closed per
   request, `managed_credential_unavailable`).
-- One `op read` per credential host per TTL: about 4 per 15 minutes. Check
-  `op service-account ratelimit` once the account exists.
-- The agent can still *use* the credentials on mapped endpoints. The service
-  account is read-only and scoped to one vault of test keys.
+- One Environment listing per credential host per TTL: about 4 per 15 minutes.
+  Check `op service-account ratelimit` once the account exists.
+- The agent can still *use* the credentials on mapped endpoints.
+- **Trade-off: the service account reads the agent's whole Environment**, not
+  three secrets, including `ANTHROPIC_API_KEY`, `YAHOO_API_KEY` and the
+  `GMAIL_API_*` values. That is acceptable because agents already receive all of those through
+  `SANDBOX_OP_ENVIRONMENT`: the gateway, the more trusted side, learns nothing
+  an agent does not have. The principle is "can read only the agent's
+  Environment": read-only, one Environment, no vaults. The three credentials
+  still hold test-scoped values only.
 
 ## Limitations
 
@@ -112,28 +141,30 @@ names change the agent fingerprint, so each box is replaced on its next attach,
 but a box nobody re-attaches keeps the real values, and replaced boxes keep home
 volumes that may hold them in transcripts.
 
-0. Before any `ensure` or attach: create the vault `pipelines-sandbox-agent`
-   with its items and the read-only service account, and save the token to
-   `~/.config/pipelines-sandbox/op-token` (mode 600, `ops_` prefix). Without it
-   `ensure` fails with "token not found".
-1. Create **new** test-scoped keys in the vault.
-2. Revoke the old PAT and the old OpenAI and Mistral keys.
-3. Delete `~/.config/pipelines-sandbox/gh-token`.
-4. Remove `OPENAI_API_KEY` and `MISTRAL_API_KEY` from the Environment; attach
-   refuses them afterwards.
+1. Put a **new** fine-grained PAT and **new** test-scoped OpenAI and Mistral
+   keys into `pipelines` as `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY`.
+2. Create the read-only service account with access to `pipelines` only, and
+   save its token to `~/.config/pipelines-sandbox/op-token` (mode 600, `ops_`
+   prefix). Without it `ensure` fails with "token not found".
+3. Revoke the old PAT and the old OpenAI and Mistral keys.
+4. Delete `~/.config/pipelines-sandbox/gh-token`.
 5. Attach or `recreate-worktree` every box.
+
+The three names stay in the Environment; attach skips them.
 
 ## Rotation
 
-The service-account token is created with `--expires-in 90d`. The credential
+A secret rotated in `pipelines` reaches the gateway within the TTL and replaces
+no agent (attach skips those names, so the fingerprint does not move). The
+service-account token is created with `--expires-in 90d`. The credential
 check runs only when `ensure` creates or starts the gateway, so after expiry a
 running gateway just returns 503s with no warning. Rotate before expiry.
 Replacing `op-token` by rename changes the gateway fingerprint, so the next
 `ensure` recreates the gateway; agents are left alone.
 ## Verification
 
-**To do. Nothing below has been run.** It needs the real vault and service
-account, which do not exist yet. Record the date and versions when done.
+**To do. Nothing below has been run.** It needs the service account with access
+to the `pipelines` Environment, which does not exist yet. Record the date and versions when done.
 
 Integration, on the rootful machine, with nono 0.84.0 on the host:
 `ruby .sandbox/test/integration/sandbox_network_integration.rb <agent-image>`
@@ -142,7 +173,7 @@ outside the credential route gets 401, i.e. no credential).
 
 Gateway smoke run, read-only filesystem, `--cap-drop ALL`, token mounted:
 
-- `gateway-op-read op://…` works with the real service account (config under
+- `gateway-op-read pipelines GH_TOKEN` works with the real service account (config under
   `/tmp`, 1Password reachable from the default network, token starts with `ops_`);
 - one real credentialed request through nono returns 200, and
   `podman top pipelines-sandbox-gateway` shows no `op` process afterwards.
@@ -158,8 +189,8 @@ Manual, in a real `attach-worktree` session:
   after `podman restart`), and the agent's container `Id` is unchanged;
 - replace the service-account token file by rename: the next `ensure` recreates
   the gateway, the agents' `Id`s are unchanged and credentialed requests return 200;
-- the service account is read-only: a write such as `op item create` in the
-  vault is refused (or record that it holds only the `read_items` grant);
+- the service account sees no vault (`op vault list` is empty) and can list the
+  `pipelines` Environment (`op environment secret list pipelines`, names only);
 - GitHub accepts `Bearer` with a fine-grained PAT on REST and GraphQL, and Basic
   `x-access-token:<PAT>` on git smart HTTP (unverified until now);
 - carry out the Migration on this machine, then confirm that `ensure` no longer warns.

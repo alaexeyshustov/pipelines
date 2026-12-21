@@ -76,7 +76,7 @@ container had unrestricted outbound access and the host's full-scope
   path-scoped, so the token's own repository scope is the real limit.
   *Superseded by [ADR 0004](0004-credential-injection-at-the-gateway.md):* the
   PAT no longer lives in `gh-token` or reaches agents; the gateway reads it from
-  1Password and injects it, and agents hold a phantom.
+  the 1Password Environment `pipelines` and injects it, and agents hold a phantom.
 - **Split fingerprints.** The agent fingerprint (run-agent arguments including
   the gateway address, plus the CA certificate and the proxy token) is part of
   `launch_config_tag`. The gateway fingerprint (helper, `.sandbox/gateway/*`

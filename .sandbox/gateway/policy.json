@@ -248,7 +248,8 @@
         "/usr/local/bin/gateway-op-read",
         "--prefix",
         "github_pat_",
-        "op://pipelines-sandbox-agent/github/token"
+        "pipelines",
+        "GH_TOKEN"
       ],
       "timeout_secs": 15,
       "cache_ttl_secs": 900
@@ -260,7 +261,8 @@
         "github_pat_",
         "--basic",
         "x-access-token",
-        "op://pipelines-sandbox-agent/github/token"
+        "pipelines",
+        "GH_TOKEN"
       ],
       "timeout_secs": 15,
       "cache_ttl_secs": 900
@@ -268,7 +270,8 @@
     "openai": {
       "command": [
         "/usr/local/bin/gateway-op-read",
-        "op://pipelines-sandbox-agent/openai/credential"
+        "pipelines",
+        "OPENAI_API_KEY"
       ],
       "timeout_secs": 15,
       "cache_ttl_secs": 900
@@ -276,7 +279,8 @@
     "mistral": {
       "command": [
         "/usr/local/bin/gateway-op-read",
-        "op://pipelines-sandbox-agent/mistral/credential"
+        "pipelines",
+        "MISTRAL_API_KEY"
       ],
       "timeout_secs": 15,
       "cache_ttl_secs": 900
