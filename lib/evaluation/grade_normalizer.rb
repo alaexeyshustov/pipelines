@@ -1,12 +1,4 @@
 module Evaluation
-  # Maps one native RubyLLM answer to a single float in 0.0..1.0 (higher is better), or nil when
-  # the answer is unknown / unusable.
-  #
-  #   Probability -> probability                       Score  -> score / (levels - 1)
-  #   Choice      -> sum(probability_i * value_i)      true/false -> 1.0 / 0.0, nil -> nil
-  #
-  # Choice option values come from +metric.levels+: { "option" => { "description" => ..., "value" => 0.0..1.0 } }.
-  # An option without "value" counts 1.0 when it has "pass" => true, else 0.0 (a single pass option set).
   class GradeNormalizer
     def self.call(value:, metric:)
       new(value:, metric:).call

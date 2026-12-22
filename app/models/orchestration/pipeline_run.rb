@@ -6,17 +6,13 @@ module Orchestration
     ACTIVE_STATUSES = %w[pending running].freeze
     TERMINAL_STATUSES = %w[completed failed].freeze
     TRIGGERED_BY = %w[manual schedule].freeze
-    # An in-progress run that has not shown a sign of life (heartbeat_at, else started_at, else created_at) for this
-    # long is taken for dead (its job was lost, e.g. on a deploy) and stops blocking new runs.
     STALE_AFTER = 10.minutes
-    # An in-progress run idle for this long is abandoned for good: the sweep (+fail_abandoned+) fails it. Much longer
-    # than STALE_AFTER, so a run that is merely waiting to be taken over is not swept.
+    # Much longer than STALE_AFTER so a stale run waiting to be taken over is not swept as abandoned.
     ABANDONED_AFTER = 1.hour
     ABANDONED_ERROR = "Abandoned: no sign of life for over #{ABANDONED_AFTER.inspect}".freeze
-    # The moment of the latest sign of life; shared by +stale+, +blocking+ and +unblocked_sql+ so they never disagree.
+    # Shared by stale, blocking, and unblocked_sql so their liveness checks never disagree.
     LAST_SIGN_OF_LIFE_SQL = "COALESCE(heartbeat_at, started_at, created_at)".freeze
 
-    # The sources of a run (bound: the id of its direct source), the oldest first.
     SOURCE_CHAIN_SQL = <<~SQL.squish.freeze
       WITH RECURSIVE chain(id, source_id, depth) AS (
         SELECT id, source_pipeline_run_id, 0 FROM orchestration_pipeline_runs WHERE id = ?
@@ -29,7 +25,6 @@ module Orchestration
 
     belongs_to :pipeline, class_name: "Orchestration::Pipeline"
     has_many :action_runs, class_name: "Orchestration::ActionRun", dependent: :destroy
-    # A run that targets one step; its target step and the run whose outputs it continues from (nil: a chain root).
     belongs_to :target_step, class_name: "Orchestration::Step", optional: true, inverse_of: false
     belongs_to :source_run, class_name: "Orchestration::PipelineRun", foreign_key: :source_pipeline_run_id, optional: true,
                             inverse_of: false
@@ -47,7 +42,6 @@ module Orchestration
     scope :resumable, -> { where(status: "failed").or(stale) }
     scope :claimable, -> { where(status: "pending").or(where(status: "running").merge(stale)) }
 
-    # Matches when no other run of the same pipeline blocks this one (the row is the one being updated).
     def self.unblocked_sql
       <<~SQL.squish
         NOT EXISTS (SELECT 1 FROM #{table_name} other
@@ -56,8 +50,6 @@ module Orchestration
       SQL
     end
 
-    # Takes the run for one worker in a single conditional UPDATE and returns its token, or nil when the run is
-    # not claimable (finished, held by a live worker, or another run of the pipeline is in progress).
     def self.claim(id)
       token = SecureRandom.uuid
       now = Time.current
@@ -68,8 +60,6 @@ module Orchestration
       token if claimed == 1
     end
 
-    # Fails the abandoned runs and their active action runs, and returns how many runs it failed. A swept run finishes
-    # at its last sign of life, its action runs now. The caller wraps it in a transaction (PipelineRunRepository).
     def self.fail_abandoned(error: ABANDONED_ERROR, older_than: ABANDONED_AFTER, now: Time.current)
       ids = abandoned(older_than).ids
       where(id: ids).update_all([
@@ -79,7 +69,6 @@ module Orchestration
       ids.size
     end
 
-    # Writes +attributes+ only while +token+ still owns the run; false once another worker has taken it over.
     def owned_update(token, attributes)
       now = Time.current
       updated = self.class.where(id: id, claim_token: token).update_all(attributes.merge(updated_at: now))
@@ -90,7 +79,6 @@ module Orchestration
       true
     end
 
-    # The sources this run continues from, oldest first, ending with the run itself, read in one query.
     def source_chain
       return [ self ] unless source_pipeline_run_id
 
@@ -105,7 +93,6 @@ module Orchestration
       target_step&.name || "Full"
     end
 
-    # Finished or failed work that can be cleared: not in progress, and not a completed full run (the pipeline's record).
     def deletable?
       return false if ACTIVE_STATUSES.include?(status)
 
@@ -123,7 +110,6 @@ module Orchestration
       status == "failed" || stale?
     end
 
-    # Puts a failed or stale run back to pending so a PipelineRunJob can pick it up; the caller enqueues the job.
     def resume
       return true if reset_for_resume
 

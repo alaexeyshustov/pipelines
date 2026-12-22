@@ -1,6 +1,5 @@
 module Evaluation
-  # The payload of a RubyLLM response produced with a schema (Chat#with_schema / Agent schema DSL):
-  # providers return it either already parsed (Hash) or as the JSON text the schema guaranteed.
+  # Providers return schema-constrained output either already parsed as a Hash or as JSON text.
   class StructuredOutput
     def self.from(message)
       content = message.content

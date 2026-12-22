@@ -1,5 +1,3 @@
-# Steps 2 and 5 of the Email Ingestion pipeline: classify the records of the ids they receive, filtering by status
-# themselves. Parameters: the executor class, the factory, and the input key (:email_ids or :document_ids).
 RSpec.shared_examples "a classify executor" do |factory:, key:|
   let(:outcomes) { {} }
   let(:ids_key) { key }

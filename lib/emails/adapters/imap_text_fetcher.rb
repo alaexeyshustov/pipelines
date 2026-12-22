@@ -1,9 +1,6 @@
 module Emails
   module Adapters
-    # Reads a message over IMAP without downloading it whole (GH #304): BODYSTRUCTURE and the header first, then only
-    # the text/plain and text/html parts, each cut at MAX_TEXT_PART_BYTES. Attachments and RFC822 are never fetched.
-    # The result is a reduced Mail with the original headers and the (still encoded) text parts, so Mail decodes
-    # transfer encodings and charsets as for a whole message.
+    # Rebuilds a reduced Mail with original headers and still-encoded text parts so Mail handles transfer encodings and charsets.
     class ImapTextFetcher
       MAX_TEXT_PART_BYTES = 1_048_576
       MAX_TEXT_PARTS = 20
@@ -14,8 +11,6 @@ module Emails
         @session = session
       end
 
-      # The message of +uid+ in +mailbox+, or nil when the UID does not exist (also when it is expunged between the
-      # header and the body request). Takes the session lock once.
       def mail(uid, mailbox:)
         @session.with_lock do
           @session.ensure_mailbox(mailbox)
@@ -51,8 +46,6 @@ module Emails
         leaves.first(MAX_TEXT_PARTS)
       end
 
-      # The encoded bytes of each leaf, in order, from one request (a partial range cuts a part at the limit); nil when
-      # the message is gone.
       def fetch_bodies(uid, leaves)
         data = @session.fetch(uid, leaves.map { |leaf| "BODY.PEEK[#{leaf.path}]<0.#{MAX_TEXT_PART_BYTES}>" })
         return unless data
@@ -65,7 +58,6 @@ module Emails
         end
       end
 
-      # The original headers with a flat multipart/mixed of the text leaves as the body.
       def multipart(header, leaves, bodies)
         boundary = "imap-text-#{SecureRandom.hex(8)}"
         parts = leaves.zip(bodies).map { |leaf, body| text_part(boundary, leaf, body.to_s) }

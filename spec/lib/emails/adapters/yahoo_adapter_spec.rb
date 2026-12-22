@@ -294,7 +294,7 @@ RSpec.describe Emails::Adapters::YahooAdapter do
   describe '#on_exit' do
     before do
       allow(imap).to receive(:status).and_return({ "UNSEEN" => 0 })
-      adapter.unread_count # trigger lazy connection
+      adapter.unread_count
       allow(imap).to receive(:logout)
       allow(imap).to receive(:disconnect)
     end

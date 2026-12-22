@@ -1,0 +1,17 @@
+module Records
+  class FuzzyMatcher
+    MATCH_THRESHOLD: Float
+
+    @query_words: Array[String]
+
+    def initialize: (String value) -> void
+    def matches?: (String stored) -> bool
+
+    private
+
+    def normalize_words: (String str) -> Array[String]
+    def words_similar?: (String word_a, String word_b) -> bool
+    def levenshtein: (String str_a, String str_b) -> Integer
+    def levenshtein_row: (String char_a, Integer row, Array[Integer] prev, String str_b) -> Array[Integer]
+  end
+end

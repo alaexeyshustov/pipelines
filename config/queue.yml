@@ -14,9 +14,3 @@ development:
 
 production:
   <<: *default
-  # Tune for your workload:
-  #   workers:
-  #     - queues: "*"
-  #       fibers: 50
-  #       processes: <%= ENV.fetch("JOB_PROCESSES", 1) %>
-  #       polling_interval: 0.1

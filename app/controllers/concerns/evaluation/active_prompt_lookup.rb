@@ -1,5 +1,4 @@
 module Evaluation
-  # The version live for a prompt's agent, or the agent's own prompt when none is active, for diffing against.
   module ActivePromptLookup
     extend ActiveSupport::Concern
 

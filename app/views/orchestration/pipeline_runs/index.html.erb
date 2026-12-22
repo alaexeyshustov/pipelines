@@ -14,7 +14,8 @@
     { key: "triggered_by", label: "Triggered By", style: :compact, variant: :subtle, cell: ->(run) { run.triggered_by || "—" } },
     { key: "started_at",   label: "Started",      style: :compact, variant: :subtle, cell: ->(run) { run.started_at ? run.started_at.strftime("%Y-%m-%d %H:%M:%S") : "—" } },
     { key: "finished_at",  label: "Finished",     style: :compact, variant: :subtle, cell: ->(run) { run.finished_at ? run.finished_at.strftime("%Y-%m-%d %H:%M:%S") : "—" } },
-    { key: "duration",     label: "Duration",     style: :compact, variant: :subtle, cell: ->(run) { run.started_at && run.finished_at ? distance_of_time_in_words(run.started_at, run.finished_at) : "—" } }
+    { key: "duration",     label: "Duration",     style: :compact, variant: :subtle, cell: ->(run) { run.started_at && run.finished_at ? distance_of_time_in_words(run.started_at, run.finished_at) : "—" } },
+    { key: "cost",         label: "Cost",         style: :compact, variant: :subtle, cell: ->(run) { @usage_by_run[run.id].cost_label } }
   ]) %>
   <% table.with_action_column(
     style: :compact,

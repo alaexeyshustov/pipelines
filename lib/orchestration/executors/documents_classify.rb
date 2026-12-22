@@ -1,7 +1,5 @@
 module Orchestration
   module Executors
-    # Step 5 of the Email Ingestion pipeline (ADR 0018): Tags::Classify for each pending or failed document among the
-    # ids of step 4. Drive documents are classified by Document::TagJob instead.
     class DocumentsClassify
       include Orchestration::Executable
       include ClassifyRecords

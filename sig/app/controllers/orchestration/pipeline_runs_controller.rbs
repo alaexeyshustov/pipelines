@@ -4,6 +4,9 @@ module Orchestration
     @run: PipelineRun
     @runs: PipelineRun::relation
     @pagy: Pagy
+    @usage_by_run: Hash[Integer, PipelineRunUsageQuery::Usage]
+    @run_usage: PipelineRunUsageQuery::Usage
+    @usage_by_step: Hash[Integer, PipelineRunUsageQuery::Usage]
     @action_runs_by_step: Hash[Integer, Array[ActionRun]]
 
     def index: () -> void
@@ -13,6 +16,7 @@ module Orchestration
 
     private
 
+    def assign_usage: () -> void
     def set_pipeline: () -> void
     def set_run: () -> void
   end

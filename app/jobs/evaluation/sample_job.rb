@@ -1,19 +1,10 @@
 module Evaluation
-  # Runs one dataset sample of an experiment end to end: the agent under test (Sampler), then the
-  # judge (Grader) and persistence of the grades, all inside UsageScope so LLM usage is attributed
-  # to the experiment.
-  #
-  # Retries: RubyLLM already retries HTTP-level failures (and falls back across models), so a
-  # RubyLLM::Error reaching this job is final and the sample is counted as failed. Only transport
-  # errors (RubyLLM::ConnectionError, re-raised past that rescue) get one outer retry. Either way the job always
-  # releases its slot in the experiment's pending counter, so the run can finish.
-  #
-  # Idempotent: a retried job reuses its existing Sample and skips grading that already ran.
   class SampleJob < ApplicationJob
     queue_as :default
 
     TRANSPORT_ERRORS = ApplicationJob::TRANSPORT_ERRORS
 
+    # RubyLLM already retries HTTP failures; only connection errors bubble to retry_on.
     retry_on(*TRANSPORT_ERRORS, wait: 5.seconds, attempts: 2) do |job, error|
       Rails.logger.error("[SampleJob] transport error after retries: #{error.message}")
       job.release_slot(*job.arguments)
@@ -32,8 +23,7 @@ module Evaluation
       release_slot(experiment_id, dataset_sample_id)
     end
 
-    # Drops the half-finished sample (so only fully graded samples count towards the completion
-    # threshold) and releases the counter slot.
+    # Destroy half-finished samples so only fully graded ones count toward the completion threshold.
     def release_slot(experiment_id, dataset_sample_id)
       experiment = Evaluation::Experiment.find_by(id: experiment_id)
       return unless experiment
@@ -65,7 +55,6 @@ module Evaluation
                                             sample: sample)
     end
 
-    # The last slot closes the run: completed when the 80% threshold is met, failed otherwise.
     def finish_slot(experiment)
       experiment.with_lock do
         next if experiment.pending_samples_count <= 0

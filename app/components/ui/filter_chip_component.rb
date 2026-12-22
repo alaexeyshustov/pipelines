@@ -1,5 +1,4 @@
 module UI
-  # A pill-shaped link used for preset filters; +active+ marks the selected one.
   class FilterChipComponent < ViewComponent::Base
     BASE_CLASSES = "inline-block px-3 py-1 rounded-full text-sm border".freeze
     VARIANT_CLASSES = {

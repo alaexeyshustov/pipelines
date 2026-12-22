@@ -42,7 +42,6 @@ module Orchestration
       nil
     end
 
-    # Grouped by provider. Local provider models (Ollama) are offered as "provider/model" (see LlmModels::ModelRef).
     def self.available_models
       RubyLLM.models.all
         .select { |m| m.type.to_s == "chat" }

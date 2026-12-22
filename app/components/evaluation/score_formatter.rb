@@ -1,5 +1,4 @@
 module Evaluation
-  # Display helpers for normalized scores (0.0..1.0). Scores are shown as percentages, deltas in percentage points.
   module ScoreFormatter
     PLACEHOLDER = "—".freeze
     # Below this a cost gets six decimals, so a cheap sample does not read as "$0.0000".
@@ -27,7 +26,6 @@ module Evaluation
       "$#{format(value.positive? && value < SMALL_COST ? '%.6f' : '%.4f', value)}"
     end
 
-    # Milliseconds as "850 ms" below one second, otherwise seconds with one decimal ("1.2 s").
     def latency(milliseconds)
       return PLACEHOLDER if milliseconds.nil?
 

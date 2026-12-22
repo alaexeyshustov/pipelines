@@ -1,6 +1,4 @@
 module TagPages
-  # One subclass per fixed top-level tag (Tag::NAMES); a subclass only names its tag (and may opt into extra
-  # columns). The tag row is looked up by name, so a not-yet-seeded tag renders an empty page.
   class BaseController < ApplicationController
     class_attribute :tag_name, instance_writer: false
 

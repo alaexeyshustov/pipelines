@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Supervises the egress proxy and the host-Ollama relay. The root filesystem is
-# read-only, so everything nono writes (config, state, cache) lives under /tmp.
+# The root filesystem is read-only, so everything nono writes (config, state,
+# cache) lives under /tmp.
 
 set -euo pipefail
 

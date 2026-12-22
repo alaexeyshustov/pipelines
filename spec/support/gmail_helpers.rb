@@ -60,9 +60,6 @@ RSpec.shared_context 'with gmail configured' do
   after  { teardown_gmail }
 end
 
-# The Gmail OAuth client is server config (GMAIL_API_CLIENT_ID / GMAIL_API_CLIENT_SECRET), never request or row input.
-# Override the lets to point an example somewhere else (nil unsets the variable). Tokens are stored per example with
-# store_google_token and roll back with its transaction.
 RSpec.shared_context 'with gmail client from env' do
   include GmailHelpers
 

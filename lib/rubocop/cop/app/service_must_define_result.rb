@@ -1,7 +1,6 @@
 module RuboCop
   module Cop
     module App
-      # Services return a `Result = Data.define(...)` value object; a `*Result` name (e.g. `ComparisonResult`) also counts.
       class ServiceMustDefineResult < Base
         extend AutoCorrector
 

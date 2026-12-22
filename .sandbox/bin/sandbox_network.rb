@@ -1,19 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Owns the shared egress gateway of the agent sandbox (GH #267): the
-# `pipelines-sandbox-net` bridge, the `pipelines-sandbox-gateway` container
-# running nono, and the VM firewall that keeps agents on that bridge from
-# reaching anything else.
-#
-#   sandbox-network ensure                         reconcile network, gateway and firewall
-#   sandbox-network load-credentials               read 1Password on the host, push the gateway's credentials (GH #268)
-#   sandbox-network run-agent NAME PODMAN_ARGS... -- IMAGE [COMMAND...]
-#                                                  ensure, then `podman run` an agent through the gateway
-#   sandbox-network fingerprint [--gateway]        print the agent (default) or gateway fingerprint
-#
-# Pure functions live in SandboxNetwork; the CLI only runs when this file is
-# executed. Stdlib only: the helper must work before any bundle exists.
+# Stdlib only: this helper must work before any bundle exists.
 
 require "digest"
 require "fileutils"
@@ -51,7 +39,6 @@ module SandboxNetwork
   # needs. Any further capability needs a live failure that justifies it.
   AGENT_CAPABILITIES = %w[CHOWN DAC_OVERRIDE FOWNER FSETID].freeze
   AGENT_PIDS_LIMIT = 2048
-  # Flags agent_args owns; run-agent refuses them from callers.
   HARDENING_FLAGS = %w[--cap-add --cap-drop --privileged --security-opt --pids-limit --network --net --userns --device].freeze
   # What the agent holds in place of each secret the gateway injects (GH #268).
   # Fixed and worthless: nono swaps them for the real values on mapped
@@ -82,8 +69,6 @@ module SandboxNetwork
 
   def state_dir = File.join(Dir.home, ".config", "pipelines-sandbox")
 
-  # Firewall
-
   # Filters only the labelled bridge, in a table of our own: never flush the
   # VM's or Netavark's rules. Replies to connections made toward the agents
   # (the published app port) pass; anything new from an agent is dropped.
@@ -109,7 +94,6 @@ module SandboxNetwork
     NFT
   end
 
-  # CONTAINER_HOST wins over CONTAINER_CONNECTION, which wins over the default.
   def active_connection_uri(connections, env)
     return env["CONTAINER_HOST"] unless env["CONTAINER_HOST"].to_s.empty?
 
@@ -121,7 +105,7 @@ module SandboxNetwork
   end
 
   # The firewall is applied inside the one local rootful `podman machine`, so
-  # the engine we talk to must be exactly that VM. Returns the machine's name.
+  # the engine we talk to must be exactly that VM.
   def validate_firewall_target!(machines:, connection_uri:, host_os:)
     raise Error, "The VM firewall is only supported on macOS with a podman machine (host: #{host_os})" unless host_os.to_s.include?("darwin")
     raise Error, "Expected exactly one podman machine, found #{machines.size}" unless machines.size == 1
@@ -140,8 +124,6 @@ module SandboxNetwork
 
     machine.fetch("Name")
   end
-
-  # Network and gateway
 
   def gateway_address(network)
     subnet = Array(network["subnets"]).first or raise Error, "#{NETWORK} has no subnet"
@@ -176,15 +158,12 @@ module SandboxNetwork
     raise Error, "A container named #{GATEWAY} exists but is not managed by sandbox-network (label #{EGRESS_LABEL}=gateway is missing); refusing to replace it"
   end
 
-  # Agents are named pipelines-<profile>-<worktree> by attach-worktree. The
-  # profile `sandbox` is reserved so no agent can collide with the gateway.
+  # The profile `sandbox` is reserved so no agent can collide with the gateway.
   def validate_container_name!(name)
     return if name.match?(AGENT_NAME_PATTERN) && !name.match?(RESERVED_NAME_PATTERN)
 
     raise Error, "Invalid agent container name: #{name}"
   end
-
-  # CA and proxy token
 
   def validate_ca!(ca_dir)
     cert_path = File.join(ca_dir, "ca-cert.pem")
@@ -220,11 +199,8 @@ module SandboxNetwork
     raise Error, "#{description} #{path} must have mode 600 (chmod 600 #{path})"
   end
 
-  # Agents
-
-  # Everything `podman run` needs to put an agent behind the gateway. Secrets
-  # (the phantoms and the proxy URL) are passed by name; run-agent sets their
-  # values in the environment, never in argv.
+  # Secrets (the phantoms and proxy URL) are passed by name so run-agent supplies
+  # them in the environment, never in argv.
   # `--dns=127.0.0.1` overwrites the base image's /etc/resolv.conf (1.1.1.1 /
   # 1.0.0.1) so DNS lookups fail immediately with ECONNREFUSED instead of
   # hanging 20s against the VM firewall's drop rule (e.g. Ruby's URI#find_proxy
@@ -254,9 +230,7 @@ module SandboxNetwork
     )
   end
 
-  # Names the gateway's identity: the helper that builds it, its image sources
-  # (including the policy and the credential scripts), the CA it signs with and
-  # its proxy token. The credentials are not part of it: the host pushes them.
+  # Pushed credentials stay out of it, so a rotation never recreates the gateway.
   def gateway_fingerprint(sandbox_dir:, ca_cert:, proxy_token:)
     files = [File.join(sandbox_dir, "bin", "sandbox-network"), File.join(sandbox_dir, "bin", "sandbox_network.rb")]
     files += Dir.glob(File.join(sandbox_dir, "gateway", "**", "*")).select { File.file?(_1) }.sort
@@ -267,8 +241,6 @@ module SandboxNetwork
     digest << File.binread(ca_cert) << "\0" << proxy_token << "\0"
     digest.hexdigest
   end
-
-  # State directory
 
   def prepare_state_dir(dir)
     FileUtils.mkdir_p(dir, mode: 0o700)
@@ -298,8 +270,6 @@ module SandboxNetwork
   ensure
     FileUtils.rm_f(temporary) if temporary
   end
-
-  # Podman
 
   # Podman never sees the caller's 1Password session or any other OP_* variable.
   def podman_environment = ENV.keys.grep(OP_VARIABLE_PATTERN).to_h { [_1, nil] }
@@ -331,7 +301,6 @@ module SandboxNetwork
     raise Error, "Rootless Podman is not supported: the gateway needs a rootful machine (podman machine set --rootful)"
   end
 
-  # Returns the machine to apply the firewall in.
   def firewall_machine
     # `machine list` omits Rootful; `machine inspect` has it and the SSH port.
     machines = JSON.parse(podman("machine", "inspect")).map do |machine|
@@ -380,9 +349,6 @@ module SandboxNetwork
     raise Error, "podman build of the gateway image failed" unless status.success?
   end
 
-  # Replaces a gateway built from other sources, starts a stopped one and
-  # makes sure it sits on the shared network. Agents are not touched. Returns
-  # true when it created or started the gateway.
   def ensure_gateway(network, fingerprint, state)
     address = gateway_address(network)
     gateway = inspect_gateway
@@ -430,7 +396,7 @@ module SandboxNetwork
     return unless File.exist?(File.join(state, "gh-token"))
 
     warn "Warning: #{File.join(state, "gh-token")} is no longer used; the gateway's GitHub credential comes from 1Password through load-credentials. " \
-         "Revoke that PAT and delete the file (see Migrating from gh-token in .sandbox/docs/sandbox-network.md)"
+         "Revoke that PAT and delete the file (see the Migration in .sandbox/docs/adr/0004-credential-injection-at-the-gateway.md)"
   end
 
   def warn_gateway_holds_no_credentials
@@ -454,10 +420,8 @@ module SandboxNetwork
     podman("machine", "ssh", machine, "sudo", "nft", "-f", "-", input: ruleset(interface))
   end
 
-  # Reconciles everything an agent depends on and returns the network's
-  # inspect data and whether it created or started the gateway (which then
-  # holds no credentials). Must run before every launch or attach: the
-  # firewall does not survive a VM reboot.
+  # Must run before every launch or attach because the VM firewall does not
+  # survive a reboot.
   def ensure_all(state)
     ensure_rootful!
     machine = firewall_machine
@@ -547,8 +511,6 @@ module SandboxNetwork
       check_credentials(state)
     end
   end
-
-  # CLI
 
   # Policy, token and the helper itself come from the primary checkout, never
   # from a clone an agent can edit. The check is structural, before any git

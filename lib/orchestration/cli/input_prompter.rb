@@ -1,10 +1,6 @@
 module Orchestration
   module Cli
-    # Asks for one initial input field on a terminal: the prompt goes to +output+ (stderr, so stdout stays for results),
-    # the answer comes from +input+. It re-asks until the answer fits the field, and returns it as the raw String the
-    # InitialInputCoercer casts.
     class InputPrompter
-      # The input ended before the field was answered.
       class Aborted < StandardError; end
 
       def initialize(input:, output:)
@@ -41,10 +37,8 @@ module Orchestration
         end
       end
 
-      # A required array without minItems may be left empty.
       def blank_allowed?(field) = field.array? && field.min_items.nil?
 
-      # => [answer, nil] or [nil, error message]
       def check(field, answer)
         return [ nil, "#{field.name} needs an answer" ] if answer.empty?
 
@@ -53,7 +47,6 @@ module Orchestration
         error ? [ nil, error ] : [ text, nil ]
       end
 
-      # Turns each comma separated number into the choice it stands for.
       def resolve_choices(field, answer)
         choices = field.choices
         answer.split(",").map(&:strip).map do |token|

@@ -244,7 +244,6 @@ RSpec.describe Orchestration::Pipeline do
     end
   end
 
-  # GH #179: which steps can start on their own.
   describe "#startable_step_ids and #startable_step?" do
     let(:pipeline) { create(:orchestration_pipeline) }
     let!(:first_step) { create(:orchestration_step, pipeline:, position: 1) }

@@ -1,5 +1,4 @@
 module Evaluation
-  # Bodies of the evaluation:* rake tasks (lib/tasks/evaluation.rake). They report on +out+.
   module Tasks
     module_function
 
@@ -21,6 +20,30 @@ module Evaluation
       agent_name = required(agent_name, "seed_metrics[AgentName]")
       result = MetricSeeder.call(agent_name:)
       out.puts "Seeded metrics for #{agent_name}: #{result.created} created, #{result.updated} updated."
+    end
+
+    def sweep_gate_cassettes(remove: false, out: $stdout, dir: Rails.root.join("spec/cassettes/evals"),
+                             evaluations: gate_evaluations)
+      referenced = evaluations.flat_map(&:cassette_names)
+      orphans = CassetteSweep.orphans(dir:, referenced:)
+      remove &&= removable?(referenced, out)
+      orphans.each do |path|
+        out.puts path
+        FileUtils.rm_f(path) if remove
+      end
+      out.puts "#{orphans.size} orphaned cassette(s)#{' removed' if remove}."
+    end
+
+    def gate_evaluations
+      Rails.root.glob("spec/evals/**/*_evaluation.rb").each { |file| require file.to_s }
+      Regression::AgentEvaluation.descendants.select(&:dataset?)
+    end
+
+    def removable?(referenced, out)
+      return true if referenced.any?
+
+      out.puts "Refusing to remove: no case is referenced, so every cassette would count as an orphan."
+      false
     end
 
     def required(value, usage)

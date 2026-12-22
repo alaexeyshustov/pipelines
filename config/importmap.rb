@@ -1,3 +1,1 @@
-# importmap-rails has been replaced by jsbundling-rails with esbuild.
-# JavaScript is now bundled from app/javascript/application.ts via:
-#   npm run build
+# Kept empty because app JS uses pnpm/esbuild; importmap-rails is loaded only by mounted engines.

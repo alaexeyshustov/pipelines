@@ -1,6 +1,5 @@
 require "rails_helper"
 
-# Real Google collaborators over the real token repository; only the token endpoint is stubbed (WebMock).
 RSpec.describe Emails::GmailAuth do
   include_context "with gmail client from env"
 

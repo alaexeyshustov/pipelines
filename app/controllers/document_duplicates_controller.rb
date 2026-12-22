@@ -1,4 +1,3 @@
-# Review of the near-duplicate candidates of a Document (GH #227): confirm or dismiss a pair.
 class DocumentDuplicatesController < ApplicationController
   before_action :set_duplicate
 

@@ -1,12 +1,5 @@
 module Orchestration
   module Cli
-    # `bin/pipeline run`: starts a pipeline run from the terminal and returns the process exit code.
-    #
-    #   0 started (completed, with --inline)   1 the inline run failed   2 usage or invalid input
-    #   3 pipeline or step not found or ambiguous   4 refused (disabled, run in progress, step not startable, busy)
-    #   130 aborted at a prompt
-    #
-    # Results go to +output+; prompts and errors go to +error+.
     class RunCommand
       EXIT_FAILED = 1
       EXIT_USAGE = 2
@@ -14,7 +7,6 @@ module Orchestration
       EXIT_REFUSED = 4
       EXIT_ABORTED = 130
 
-      # A problem that ends the command with +code+.
       Stop = Data.define(:code, :message)
 
       def initialize(input:, output:, error:, interactive:)
@@ -34,7 +26,6 @@ module Orchestration
 
       private
 
-      # => the exit code, or the Stop that explains why there is none yet.
       def start(pipeline_ref, step_ref, inputs, inline)
         ref = pipeline_ref.to_s.strip
         return Stop.new(EXIT_USAGE, "--pipeline is required") if ref.empty?
@@ -69,8 +60,7 @@ module Orchestration
         Stop.new(EXIT_NOT_FOUND, "'#{ref}' matches several steps (ids #{found.map(&:id).join(', ')}); pass an id")
       end
 
-      # The raw input of the run: the given key=value pairs plus the answers of the prompts. Everything that can refuse
-      # the run is checked before the first prompt.
+      # Check refusals before prompting so the user is not asked for input on a run that cannot start.
       def prepare_input(pipeline, step, inputs)
         pairs, problem = KeyValueArgs.parse(inputs)
         return Stop.new(EXIT_USAGE, problem.to_s) unless pairs

@@ -1,0 +1,42 @@
+module Orchestration
+  class PipelineRunUsageQuery
+    class Usage < Data
+      attr_reader input_tokens: Integer
+      attr_reader output_tokens: Integer
+      attr_reader total_tokens: Integer
+      attr_reader cost: BigDecimal
+      attr_reader calls: Integer
+
+      def cost_label: () -> String
+      def tokens_label: () -> String
+
+      def self.new: (input_tokens: Integer, output_tokens: Integer, total_tokens: Integer, cost: BigDecimal, calls: Integer) -> instance
+    end
+
+    class Result < Data
+      attr_reader by_run: Hash[Integer, Usage]
+      attr_reader by_step: Hash[[ Integer, String ], Usage]
+
+      def self.new: (by_run: Hash[Integer, Usage], by_step: Hash[[ Integer, String ], Usage]) -> instance
+    end
+
+    PLACEHOLDER: String
+    EMPTY: Usage
+    TOTALS: Array[String]
+
+    def self.call: (run_ids: Array[Integer]) -> Result
+
+    @run_ids: Array[Integer]
+    @run_id_by_workflow: Hash[String, Integer]
+
+    def initialize: (run_ids: Array[Integer]) -> void
+    def call: () -> Result
+
+    private
+
+    def scope: () -> _Relation[ApplicationRecord, Integer]
+    def totals_by_run: () -> Hash[Integer, Usage]
+    def totals_by_step: () -> Hash[[ Integer, String ], Usage]
+    def build_usage: (Array[Numeric] row) -> Usage
+  end
+end

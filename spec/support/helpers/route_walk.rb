@@ -1,7 +1,4 @@
-# Flattens every route the app serves, including mounted engines, into
-# { verb:, path:, action: } entries with dummy values in dynamic segments.
 module RouteWalk
-  # Reachable without a login: the health check and the login form itself.
   OPEN_PATHS = [ "/up" ].freeze
   OPEN_ACTIONS = %w[sessions#new sessions#create].freeze
   # ViewComponent's previews and system-test entrypoint are drawn only outside production.
@@ -14,7 +11,6 @@ module RouteWalk
     @entries ||= Rails.application.routes.routes.flat_map { |route| route.dispatcher? ? [ entry(route, "") ] : mounted_entries(route) }
   end
 
-  # Entries the login must protect.
   def walked
     entries.reject { |entry| open?(entry) || excluded?(entry) || entry[:verb].blank? }
   end
@@ -23,7 +19,6 @@ module RouteWalk
     entries.select { |entry| open?(entry) }
   end
 
-  # Prefixes of mounted apps the walk cannot enter (not a Rails engine) and that nobody excluded.
   def uncovered_mounts
     mounts.reject { |route| engine_of(route) || EXCLUDED_PREFIXES.any? { |prefix| route.path.spec.to_s.start_with?(prefix) } }
           .map { |route| route.path.spec.to_s }

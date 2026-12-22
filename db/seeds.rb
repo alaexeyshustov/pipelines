@@ -1,7 +1,3 @@
-# This file should ensure the existence of records required to run the application in every environment (production,
-# development, test). The code here should be idempotent so that it can be executed at any point in every environment.
-# The data can then be loaded with the bin/rails db:seed command (or created alongside the database with db:setup).
-
 CLASSIFY_EMAILS_OUTPUT_SCHEMA = {
   "type"                 => "object",
   "additionalProperties" => false,
@@ -22,14 +18,9 @@ CLASSIFY_EMAILS_OUTPUT_SCHEMA = {
   }
 }.freeze
 
-# Agent runtime configs — model, tools, and prompt.
-# output_schema is set on agents that need reliable structured output (via with_schema).
-# When agent.output_schema is present the runner skips wrapping; downstream steps must use
-# paths that match the LLM's actual return shape (e.g. "result.ids" for StoreAgent).
-#
-# IMPORTANT: Keep these configs in sync with AGENT_CONFIGS in
-# db/migrate/20260504140000_backfill_agent_configs_from_legacy_classes.rb.
-# Seeds cover fresh installs; the migration covers existing installations.
+# Keep these configs in sync with AGENT_CONFIGS in
+# db/migrate/20260504140000_backfill_agent_configs_from_legacy_classes.rb:
+# seeds cover fresh installs, the migration covers existing installations.
 AGENT_DEFINITIONS = {
   "Orchestration::Agents::EmailsClassifier" => {
     model:         LlmModels.emails_agent,
@@ -91,7 +82,6 @@ Orchestration::Pipeline.find_by(name: "Applications Workflow")&.tap do |legacy|
   legacy.destroy!
 end
 
-# Nightly full scan of the whitelisted Drive folders (Setting "drive_folder_ids") into tagged Documents.
 drive_action = Orchestration::Action.find_or_initialize_by(name: "Sync Drive Documents").tap do |a|
   a.kind        = :service
   a.agent_class = "Orchestration::Executors::DriveDocumentsSync"
@@ -111,12 +101,9 @@ if drive_pipeline.steps.empty?
   )
 end
 
-# Email Ingestion (GH #248, ADR 0018): an on-demand pipeline of six steps, loaded from config/pipelines/email_ingestion.json
-# (written with Orchestration::PipelineExporter). Fresh databases get it enabled; an existing one is left as the user
-# has it, so a later edit or disable survives the next seed run.
-#
-# The version it replaces had one EmailsSync step on a */30 cron. That pipeline, its runs and its action are removed
-# once; another pipeline that still has an EmailsSync step is kept, and logged, because the class no longer exists.
+# Replaced the legacy single-step EmailsSync pipeline (ADR 0023): remove the built-in legacy pipeline once,
+# warn on any user pipeline still referencing EmailsSync, and leave an existing Email Ingestion pipeline untouched
+# so user edits or disables survive re-seeding.
 emails_sync_class = "Orchestration::Executors::EmailsSync"
 email_ingestion_name = "Email Ingestion"
 
@@ -143,7 +130,6 @@ unless Orchestration::Pipeline.exists?(name: email_ingestion_name)
   imported.pipelines.each { |pipeline| pipeline.update!(enabled: true) }
 end
 
-# Agents are seeded independently of any pipeline.
 AGENT_DEFINITIONS.each do |name, config|
   Orchestration::Agent.find_or_initialize_by(name: name).tap do |a|
     a.model         = config[:model]         if config[:model].present?
@@ -154,8 +140,6 @@ AGENT_DEFINITIONS.each do |name, config|
   end
 end
 
-# == Evaluation Datasets per Agent ==
-
 Rails.logger.debug "Seeding Evaluation::Dataset from ActionRun history per agent..."
 
 AGENT_DEFINITIONS.each_key do |agent_name|
@@ -163,13 +147,8 @@ AGENT_DEFINITIONS.each_key do |agent_name|
   Rails.logger.debug { "Dataset '#{result.agent_name}': #{result.created} created, #{result.skipped} skipped." }
 end
 
-# == Tags and Subtags ==
-
 Tag.seed_defaults!
 
-# == Login user ==
-
-# The app sits behind a login; the single user comes from the environment (see lib/tasks/users.rake).
 if ENV["ADMIN_EMAIL"].present?
   Rails.application.load_tasks unless Rake::Task.task_defined?("users:upsert")
   Rake::Task["users:upsert"].invoke

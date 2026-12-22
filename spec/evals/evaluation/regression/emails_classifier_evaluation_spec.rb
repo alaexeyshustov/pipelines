@@ -15,21 +15,33 @@ RSpec.describe Evaluation::Regression::EmailsClassifierEvaluation do
     end
   end
 
-  # Live regression gate: needs real credentials, so it is skipped unless EVALS=1 (see docs/evals.md).
-  describe "regression gate", :eval, vcr: { cassette_name: "evals/emails_classifier" } do
-    # One example per case (what RubyLLM::Evaluation::RSpec.evaluates defines), plus a log line with the agent's
-    # cost, tokens and time. Those numbers are reported, never asserted.
+  describe "gate cassettes" do
+    it "names one unique cassette per case under evals/emails_classifier/" do
+      names = described_class.cases.map { |test_case| described_class.cassette_name(test_case) }
+
+      expect(names.uniq.size).to eq(3)
+      expect(names).to all(start_with("evals/emails_classifier/"))
+    end
+  end
+
+  describe "regression gate", :eval do
+    def report_cost(test_case, report)
+      agent = report.trials.first&.result
+      return unless agent
+
+      line = described_class.report_line(name: test_case.name, agent: agent,
+                                         seconds: described_class.agent_durations[test_case.inputs])
+      RSpec.configuration.reporter.message(line)
+    end
+
     described_class.cases.each do |test_case|
       it("#{described_class.name}: #{test_case.name}") do
-        report = described_class.run(dataset: [ test_case ])
-        agent = report.trials.first&.result
-        if agent
-          line = described_class.report_line(name: test_case.name, agent: agent,
-                                             seconds: described_class.agent_durations[test_case.inputs])
-          RSpec.configuration.reporter.message(line)
+        VCR.use_cassette(described_class.cassette_name(test_case), **described_class::CASSETTE_OPTIONS) do
+          report = described_class.run(dataset: [ test_case ])
+          report_cost(test_case, report)
+          described_class.discard_failed_cassette! unless report.passed?
+          expect(report).to be_passed, report.to_s
         end
-
-        expect(report).to be_passed, report.to_s
       end
     end
   end

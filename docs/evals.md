@@ -1,95 +1,33 @@
-# Evaluations — AI Agent Quick Reference
+# Evaluations
 
-The Evaluations subsystem measures the quality of AI agent outputs. Grading and the regression gate use RubyLLM's native evaluation primitives (`RubyLLM::Judge`, `RubyLLM::Evaluation`); experiments, datasets, prompt versions, the dashboard and the job fan-out are in-app. See [ADR 0012](adr/0012-native-rubyllm-evaluation.md).
+Measures AI agent quality using native `RubyLLM::Judge` and `RubyLLM::Evaluation` ([ADR 0012](adr/0012-native-rubyllm-evaluation.md)). Code lives in `app/{models,services,jobs}/evaluation/` and `lib/evaluation/`.
 
-Inside `module Evaluation` always write `RubyLLM::Evaluation` fully qualified (the bare name resolves to our namespace).
+**Namespace rule:** Inside `module Evaluation`, always qualify `RubyLLM::Evaluation` (bare `Evaluation` resolves to the app namespace).
 
-## Infrastructure
+## Execution Flow & Jobs ([ADR 0009](adr/0009-experiment-phases-and-partial-sampling-threshold.md))
+- `Evaluation::ExperimentJob` transitions `Experiment` (`pending -> running`, AASM), sets `pending_samples_count`, and enqueues one `Evaluation::SampleJob` per `DatasetSample` (re-running on `running` only re-enqueues un-sampled rows when no `SampleJob` is queued/claimed).
+- `Evaluation::SampleJob` runs inside `Evaluation::UsageScope.call(experiment)` (idempotent: reuses existing `Sample`, skips already-graded): `Sampler` -> `Grader` -> `Grader::ResultWriter` (one transaction) -> atomic counter decrement under `with_lock`. At zero, completes if `samples.count >= 80%` (`COMPLETION_THRESHOLD`), else fails.
+- **Retries:** No job retry on `RubyLLM::Error` (RubyLLM retries/falls back itself; deletes half-finished `Sample` and releases slot). One outer retry (`attempts: 2`) on transport errors (`RubyLLM::ConnectionError`, `Net::OpenTimeout`, `Net::ReadTimeout`).
 
-Domain logic lives in `app/models/evaluation/`, `app/services/evaluation/`, `app/jobs/evaluation/`, and `lib/evaluation/`.
+## Datasets & Bounds
+- `Dataset#name` max 255 chars; `DatasetSample` holds `input` JSON + nullable `expected_tool_calls` (no reference-answer column).
+- Sample count bounds (`Evaluation::Dataset::SAMPLE_COUNT = 1..50`, `DEFAULT_SAMPLE_COUNT = 20`, parsed base-10 to prevent octal) enforced across `generate`, `resync` (`DatasetSeeder`), `rake evaluation:seed_dataset`, and clamped in `SyntheticDatasetJob#perform`. `SyntheticDatasetJob` truncates `hints` to 1,000 chars and validates `agent_name` against `Evaluation::Prompt`.
 
-### Key Models
+## Sampler & Measurements ([ADR 0008](adr/0008-sampler-real-tool-calls-with-write-blocking.md), [ADR 0018](adr/0018-email-tools-scoped-to-chat.md))
+- `Evaluation::Sampler` runs the agent via `Orchestration::SamplingGateway.build` inside `RubyLLM::Evaluation` (`evaluator false`), blocking `readonly? == false` tools (`"[write tool blocked during sampling]"`) and scoping `Emails::GetTool` to ids listed in the same chat.
+- Per-sample agent-only measurements (plain numbers, no pass/fail, excludes judge and failed attempts): `duration_ms` (whole trial: setup + `agent.ask` + teardown), non-cached `input_tokens`/`output_tokens`, `cost` (agent + tool LLM calls; nil when unpriced e.g. Ollama). `ExperimentMeasurementsQuery` computes p50/p95 via `Evaluation::Percentile` and summed cost (`"(partial)"` if any measured sample has nil cost). Comparison page shows both latencies + p50 delta across any models, and cost side-by-side.
+- **Total experiment cost (`ExperimentUsageQuery`):** sums all `ruby_llm_usages` owned by the experiment via `UsageScope` (sampling + judge + prompt improvement); differs from agent-only cost by design.
 
-- **Evaluation::Dataset**: A collection of input/expected-output pairs used for testing agents.
-- **Evaluation::DatasetSample**: A single test case within a dataset. Holds `input` (JSON fed to the agent) and `expected_tool_calls` (nullable JSON — present when seeded from a production run, absent for synthetic inputs). There is no reference-answer column.
-- **Evaluation::Prompt**: Versioned system instructions for an agent. Each version is an immutable snapshot of `system_prompt`, `user_prompt`, and `output_schema` captured at the moment the version was created; only `active` and `activated_at` change afterwards. At most one version per agent is `active`; it supplies the system prompt to agents at runtime (see Prompt Versioning).
-- **Evaluation::Experiment**: A single run of the sampler and judge against a dataset. Carries `sample_model` (the agent model) and `evaluation_model` (the judge model). AASM state machine: `pending → running → completed` (or `failed`). One counter, `pending_samples_count`, tracks unfinished samples.
-- **Evaluation::Sample**: The sampler's output for one dataset sample. Holds `tool_calls` (tool name, arguments, result per call) and `output` (the agent's final response). Belongs to `Experiment`, `DatasetSample`, and `Prompt`. A sample exists only while its grading is pending or done: a failed sample is deleted.
-- **Evaluation::EvaluationResult**: One metric grade for one sample. `score` is **normalized 0.0..1.0** (higher is better); `raw` holds the native answer (`to_h`), `confidence` the judge's confidence (nil for probabilities), `passed` the verdict against `Metric#minimum` (nil when no minimum).
-- **Evaluation::Metric**: A rubric scoped to an agent. `kind` is `probability` (yes/no, default), `score` (ordered `levels`, an array of descriptions) or `choice` (`levels` is `{option => {description, value}}`). `minimum` (0.0..1.0, nullable) is the per-metric pass threshold; `weight` weights the metric in the sample grade.
-- **Evaluation::Justification**: Text reason for a result. Derived, not model-written (see Grading).
+## Grading & Prompts ([ADR 0015](adr/0015-explicit-prompt-activation.md))
+- `Evaluation::Grader` runs one `RubyLLM::Judge#judge` call per sample across active agent `Metric`s (`kind`: `probability | score | choice`, `minimum`, `weight`). Judge model resolved by `Judge::ModelChoice` (`experiment.evaluation_model` -> `LlmModels.judge` `gpt-6-luna` -> `jev-latest`).
+- `GradeNormalizer` maps all answers to `0.0..1.0` (`nil` excluded). `Evaluation::WeightedGrade` computes weighted mean across all agent metrics (including inactive, skipping nil averages, deleted metrics, weights `<= 0`). *Note (#416):* `Comparison` and `AgentSummaryQuery#fetch_evaluation_stats` still use unweighted `EvaluationResult.overall_average`.
+- Justifications are derived deterministically from judge distributions for `PromptImprover` (no second LLM pass). `LoadSamplesTool` wraps samples in `<untrusted_sample>` tags (escaped, 4,000 chars, max 20).
+- `Evaluation::Prompt` rows are immutable snapshots except `active` (partial unique index on `name WHERE active`) and `activated_at`. Created via `Evaluation::PromptCreator` with required `origin:` (`snapshot | fork | improver` stored in plain JSON `metadata.origin`), which enqueues `Evaluation::PromptAutoEvalJob` (runs an experiment only if the agent already has a completed experiment).
+- `ActivePromptResolver` returns the active prompt or `nil` (falling back to `Orchestration::Agent#prompt`). Prompts page Diff compares against the agent's newest other version; Activate renders on all rows (avoiding per-row `activatable?` N+1) and rejects non-activatable rows on submit.
+- Metrics are scoped per agent (e.g. `Orchestration::Agents::EmailsClassifier`, `RecordsNormalizer`). `EVALUATION_LLM_MODEL` configures helper chats (`MetricSuggester`, `MetricExtractor`, `SyntheticDatasetJob`, `PromptImprover`).
 
-## Evaluation Process
-
-1. **Dataset creation**: Historical action runs or curated/synthetic examples become `DatasetSample` rows.
-2. **Fan-out**: `Evaluation::ExperimentJob` starts the experiment (`pending → running`), sets `pending_samples_count` to the dataset size and enqueues one `Evaluation::SampleJob` per dataset sample.
-3. **Per sample** (`SampleJob`, inside `Evaluation::UsageScope`): `Evaluation::Sampler` runs the agent, then `Evaluation::Grader` judges the sample and `Grader::ResultWriter` stores the results and justifications in one transaction. Then the job decrements the counter.
-4. **Completion**: the job that brings the counter to zero completes the experiment if at least 80% of dataset samples are fully graded (`Experiment::COMPLETION_THRESHOLD`); otherwise it fails it.
-
-## Jobs
-
-- **Evaluation::ExperimentJob**: starts the run and enqueues the `SampleJob`s. Re-run on a `running` experiment it re-enqueues only samples that have no `Sample` yet, and only when no `SampleJob` of that experiment is still queued or claimed.
-- **Evaluation::SampleJob**: sample, grade, persist, release the slot. Idempotent: an existing `Sample` is reused and grading that already ran is skipped.
-- **Retry policy**: RubyLLM already retries HTTP failures and falls back across models, so a `RubyLLM::Error` that reaches the job is final: the half-finished sample is deleted, the slot is released, no job retry. Only transport errors (`RubyLLM::ConnectionError`, which the job re-raises past its `RubyLLM::Error` rescue, `Net::OpenTimeout`, `Net::ReadTimeout`) get one outer retry (`attempts: 2`); when it is exhausted the slot is released the same way. A run therefore always finishes.
-
-## Sampler
-
-`Evaluation::Sampler` (`app/services/evaluation/sampler.rb`) runs the agent as the body of a native `RubyLLM::Evaluation` (`evaluator false`: sampling only) built from `DatasetCases.for_sample`, and persists the captured `Evidence` (messages, tool calls, results) as an `Evaluation::Sample`. Write tools (`readonly?` false) are replaced by a no-op returning `"[write tool blocked during sampling]"`. `Emails::GetTool` reads are limited to ids the agent listed in the same chat, so a dataset input that only carries ids gets a refusal ([ADR 0018](adr/0018-email-tools-scoped-to-chat.md)).
-
-Each sample also stores what the agent alone cost, copied from the trial: `duration_ms` (the whole trial, rounded: preparation, building the agent, `agent.ask` and teardown; no judge), `input_tokens` / `output_tokens` (non-cached only; cache reads are not counted) and `cost` (the sum of the trial's succeeded usage entries: the agent's chat plus LLM calls made by its tools, such as a nested classifier call; failed attempts, such as a retried dropped connection, are skipped like in `ExperimentUsageQuery`; nil when a succeeded call had no price, e.g. Ollama, or there were no succeeded calls). These are plain numbers with no metric kind, weight or pass/fail. The judge is not included. Samples stored before this have nil measurements and are skipped. `Evaluation::ExperimentMeasurementsQuery` reports them per experiment: nearest-rank p50 / p95 latency (`Evaluation::Percentile`) and the summed agent cost, flagged "(partial)" when at least one measured sample has a nil cost. The regression gate times only `agent.ask`, so its seconds are not directly comparable with `duration_ms`. The comparison page always shows both experiments' latency and the p50 delta, even across models, and the agent cost side by side without a delta.
-
-## Grading
-
-- **`Evaluation::Grader`** (`lib/evaluation/grader.rb`) builds one native `RubyLLM::Judge#judge` call per sample with one question per active metric of the agent (`Evaluation::Judge::Questions`), the sample payload as input (`Judge::Input`: instructions, input, expected and actual tool calls, output, output schema; tool calls are omitted when `expected_tool_calls` is nil), and returns `Array[Grade]`. The judge model is `experiment.evaluation_model`, resolved by `Judge::ModelChoice` (must have the `judgment` capability, falling back to `LlmModels.judge` and then RubyLLM's `default_judgment_model`).
-- **Normalization** (`Evaluation::GradeNormalizer`): `Probability` → its probability; `Score` → `score / (levels - 1)`; `Choice` → `sum(probability_i * value_i)` using per-option `value` (an option with `"pass" => true` and no value counts 1.0); `nil` (unknown) is excluded.
-- **Sample grade** (`Evaluation::SampleGrade`): weighted mean of the metric scores by `Metric#weight`; nil when nothing is gradeable. Experiment grade (`Evaluation::WeightedGrade`, the "Overall" on the experiment page and the Score on the Prompts page) is the weighted mean of the per-metric averages over all of the agent's metrics, inactive ones included, not the mean over samples; the dashboard shows percentages next to the pass rate (`PassRateQuery`, `MetricPassRateQuery`).
-- **Justifications**: `Judge#probability/#score/#choice` return distributions with no free text. The justification is built from the native answer (metric, percentage, closest level or chosen option description, confidence, distribution). There is no second reviewer pass. `Evaluation::PromptImprover` reads these.
-- **Usage**: every LLM call of an experiment runs inside `Evaluation::UsageScope.call(experiment)` so `ruby_llm_usages.owner` points at it; `Evaluation::ExperimentUsageQuery` sums tokens and cost for the dashboard. That is the experiment's **total LLM cost (incl. judge)**: sampling, judging (also reported alone as **judge cost**, the usage rows with operation `judgment`) and prompt improvement. It is not the per-sample **agent cost** above, which counts the agent only; the two numbers differ by design, and the experiment page shows both.
-
-## Regression gate
-
-`spec/evals/**` holds native `RubyLLM::Evaluation` classes (`Evaluation::Regression::*Evaluation`, base in `spec/evals/support/agent_evaluation.rb`). Each pins one code-defined agent (`Orchestration::Agents::*`) to a few golden cases built with `Evaluation::DatasetCases.for_sample`, runs it tool-free, and grades it with declared criteria (`evaluation :name, "...", minimum:`) on a `RubyLLM::Judge` using `LlmModels.judge`. The spec files define one example per case (what `RubyLLM::Evaluation::RSpec.evaluates` does) and print a log line per case with `AgentEvaluation.report_line`: the agent's cost, non-cached tokens and time (`agent.ask`, recorded in `agent_durations` by `#perform`). The gate reports these numbers and never asserts on them; only the judged criteria pass or fail it.
-
-- Default `bundle exec rspec`: only the offline examples run (cases load, agent builds tool-free). The live examples are tagged `:eval` and excluded in `spec/rails_helper.rb`; nothing hits the API.
-- Run the gate: `EVALS=1 OPENAI_API_KEY=... MISTRAL_API_KEY=... bundle exec rspec spec/evals`. Needs real provider keys. Interactions are recorded to `spec/cassettes/evals/*.yml` (VCR `new_episodes`) and replayed afterwards; delete a cassette to re-record. Check that cassettes hold no secrets before committing (VCR filters the known key env vars).
-- Add a case: append to the agent's `golden [...]`. Add an agent: subclass `AgentEvaluation` (`agent`, `golden`, `evaluation`) and add a matching `*_evaluation_spec.rb`.
-
-## Step cases
-
-The model-backed document steps (OCR, tags, embedding and duplicates) have their own cases in `evals/`, apart from the agent gate above: `evals/documents/<case>/`, cassettes in `evals/cassettes` (the gate's are in `spec/cassettes/evals`). They are run locally only; see [evals/README.md](../evals/README.md) for running, re-recording and the run artifacts.
-
-They use `evaluates_step` instead of RubyLLM's `evaluates`: `evaluates` fails `:measured` trials, which criteria without a minimum produce, and these cases start without minimums.
-
-## Prompt Versioning
-
-`Evaluation::Prompt` rows are immutable snapshots, apart from `active` and `activated_at`. New versions come from `Evaluation::PromptImprover` (improved prompts), agent snapshots and the wizard's fork; all three create the row through `Evaluation::PromptCreator`. At creation time, `output_schema` is copied from the associated `Orchestration::Agent`, making the version a complete point-in-time snapshot of the agent's evaluation configuration.
-
-**Activation is explicit.** A new version never goes live by itself. `Prompt#activate!` makes one version `active` and deactivates the others for that agent (a partial unique index on `name WHERE active` enforces one). A version can be activated once it has a completed experiment or was activated before (`Prompt#activatable?`): from the experiment page, the comparison page, or the action column on the Prompts page (the Active column only shows the badge); the Prompts page also deactivates.
-
-**Fallback.** `Evaluation::ActivePromptResolver` serves the active version's `system_prompt` per run. With no active version it returns nil and the agent's own `Orchestration::Agent#prompt` applies; `Prompt.effective_system_prompt_for` (metric suggestion and extraction) follows the same rule. Experiment and comparison pages diff against the active version, or "Agent default" (`Evaluation::AgentDefaultPrompt`) when none is active.
-
-**Deploy.** The migration marks the newest version per agent active, so today's behaviour is unchanged on deploy. Review and deactivate any draft that should not be live.
-
-**Origin.** `PromptCreator` takes a required `origin:` (`Prompt::Origin`) and stores it in `metadata` as `{"origin": {"kind": ..., "source_prompt_id": ..., "source_experiment_id": ...}}` (nil ids omitted). Kinds: `snapshot` (agent snapshot), `fork` (with `source_prompt_id`), `improver` (with `source_experiment_id`). Rows created before this have no origin (`Prompt#origin` is nil, also for unparseable metadata).
-
-**Prompts page.** Columns: Agent, Version, Active badge, Origin, Score, Created, plus Diff and Activate/Deactivate. Score is the weighted overall grade of the version's latest completed experiment (`Evaluation::PromptScoreQuery`, a fixed number of queries), linked to that experiment.
-
-`Evaluation::PromptCreator` queues `Evaluation::PromptAutoEvalJob` after each new version is created. The job triggers a regression experiment only when the agent already has a completed experiment; otherwise it skips.
-
-## Automated Evaluations
-
-`Evaluation::PromptAutoEvalJob` triggers an experiment when a new `Evaluation::Prompt` version is created and the agent already has a completed experiment (it skips otherwise), so a regression in agent performance does not go undetected.
-
-## Model Configuration
-
-| Field | Where | Replaces |
-|---|---|---|
-| `experiment.sample_model` | `evaluation_experiments` | `DEFAULT_MODEL` env var |
-| `experiment.evaluation_model` | `evaluation_experiments` | `JUDGE_LLM_MODEL` env var (`LlmModels.judge`, default `gpt-6-luna`, is the fallback when it is blank or not a judgment model) |
-| `EVALUATION_LLM_MODEL` env var | stays as env var | used by `MetricSuggester`, `MetricExtractor`, `SyntheticDatasetJob`, `PromptImprover` — not scoped to a single experiment |
-
-Any of these may be a local model (`ollama/<model>`); see [local_models.md](local_models.md) for the judge, fallback and cost caveats.
-
-## Metrics and Rubrics
-
-Metrics are scoped to agents. You can define rubrics for `Emails::ClassifyAgent` that differ from `Emails::MappingAgent`. Metrics can be activated/deactivated as needed. `MetricSuggester` and `MetricExtractor` use structured output (`with_schema`) and the suggester proposes `kind` and its `levels` or `options`.
+## Regression Gate (`spec/evals/**`) & Step Cases (`evals/`)
+- **Agent gate (`spec/evals/**`):** `Evaluation::Regression::*Evaluation` (`AgentEvaluation` base) runs tool-free golden cases via `RubyLLM::Evaluation::RSpec` (`EVALS=1 bundle exec rspec spec/evals`; default `rspec` runs offline checks only). Prints `AgentEvaluation.report_line` (times `agent.ask` only; never asserts on cost/time).
+  - Cassettes: `spec/cassettes/evals/<agent>/<sha256 content key>-<sanitized model>.yml` (`record: :once`, matched on method/URI/body, `record_on_error: false` + `discard_failed_cassette!`). Prompt/judge changes require deleting and re-recording `spec/cassettes/evals/<agent>/`.
+  - Orphan sweep: `bundle exec rake evaluation:sweep_gate_cassettes` (pass `[remove]` to delete).
+- **Document step cases (`evals/documents/<case>/`):** Local-only cases for OCR, tagging, embedding, dedup using `evaluates_step` (accepts `:measured` trials without minimums). See [evals/README.md](../evals/README.md).

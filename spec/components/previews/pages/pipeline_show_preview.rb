@@ -1,5 +1,4 @@
 module Pages
-  # Fake-data page built from ViewPrimitives, rendered inside the real application layout.
   class PipelineShowPreview < ViewComponent::Preview
     layout "application"
 

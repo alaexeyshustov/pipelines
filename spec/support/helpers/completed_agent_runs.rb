@@ -1,4 +1,3 @@
-# Completed, chat-backed action runs of one agent: the rows Evaluation::DatasetSeeder turns into samples.
 module CompletedAgentRuns
   def create_completed_agent_runs(agent_name, count)
     agent = create(:orchestration_agent, name: agent_name)

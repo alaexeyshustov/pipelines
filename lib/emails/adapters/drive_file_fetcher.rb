@@ -3,9 +3,7 @@ require "json"
 
 module Emails
   module Adapters
-    # Minimal Drive v3 client (files.get metadata + alt=media) over Net::HTTP. The google-apis Drive gem is
-    # not bundled; the OAuth token comes from the shared googleauth flow (Emails::GmailAuth) with the
-    # drive.readonly scope, stored in the google_oauth_tokens table under the "drive" key.
+    # Uses Net::HTTP directly because the google-apis Drive gem is not bundled.
     class DriveFileFetcher
       class Error < StandardError; end
       class NotConfigured < Error; end
@@ -26,9 +24,7 @@ module Emails
       # The key of the Drive grant in the token table, apart from the Gmail one: both use the same OAuth client.
       TOKEN_KEY = "drive".freeze
 
-      # CLI setup (bin/pipeline setup --providers=drive): forgets any stored Drive token, then runs the interactive
-      # drive.readonly authorization, which stores the token from_env expects. Forgetting first lets a dead token
-      # (a rotated client, an expired refresh token) be replaced.
+      # Forgetting first lets a dead token (a rotated client, an expired refresh token) be replaced.
       def self.setup
         auth = GmailAuth.from_env(token_key: TOKEN_KEY, scope: SCOPE)
         GmailAuth.forget(TOKEN_KEY)
@@ -59,7 +55,6 @@ module Emails
         @access_token = access_token
       end
 
-      # +name+ and +mime_type+ are known from #scan; given both, the metadata request is skipped.
       def fetch(file_id, name: nil, mime_type: nil)
         unless name && mime_type
           meta = JSON.parse(get(file_id, fields: "name,mimeType"))
@@ -71,12 +66,11 @@ module Emails
         File.new(data: export(file_id), filename: name.downcase.end_with?(".docx") ? name : "#{name}.docx", mime_type: DOCX_MIME)
       end
 
-      # A Google Doc exported as docx (native Docs have no bytes of their own).
+      # Native Google Docs have no bytes of their own and must be exported.
       def export(file_id)
         get(file_id, "export", mimeType: DOCX_MIME)
       end
 
-      # Every non-folder file under the given folders, recursively; a file reachable twice is returned once.
       def scan(folder_ids)
         seen = Set.new # : Set[String]
         entries = {} # : Hash[String, Entry]
@@ -84,8 +78,7 @@ module Emails
         entries.values
       end
 
-      # The given folders whose own listing is empty. Drive answers a revoked, deleted or mistyped folder id with an
-      # empty listing rather than an error, so only this tells such an id from a folder that has content.
+      # Drive answers a revoked, deleted or mistyped folder id with an empty listing rather than an error.
       def empty_folders(folder_ids)
         folder_ids.select { |folder_id| list_children(folder_id).empty? }
       end

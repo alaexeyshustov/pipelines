@@ -124,7 +124,6 @@ container_name="pipelines-${profile}-${worktree_name}"
 # Must match attach-worktree.
 sandbox_arch="amd64"
 sandbox_platform="linux/$sandbox_arch"
-# The per-box volumes, named by db_helper like attach-worktree's mounts.
 IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_helper" get_worktree "$identifier" --volumes="$profile")"
 [[ -n "$bundle_volume" && -n "$node_modules_volume" && -n "$home_volume" ]] \
   || fail "Sandbox registry returned invalid volume names for $container_name"
@@ -178,11 +177,9 @@ remove_volume() {
   run podman volume rm "$volume"
 }
 
-# Tags of this profile's image that no container depends on. A tag still used
-# by another worktree's container is left alone: removing it would strand that
-# sandbox, and the rebuild below only needs the target tag gone. This worktree's
-# own container is discounted -- it is already gone by this point, except under
-# --dry-run, where counting it would misreport the tag as in use.
+# Leave tags still used by another worktree's container so we don't strand that
+# sandbox. Discount this worktree's own container so --dry-run does not
+# misreport the tag as in use.
 remove_unused_profile_images() {
   local tags tag users
 

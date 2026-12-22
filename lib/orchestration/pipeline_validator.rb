@@ -5,7 +5,6 @@ module Orchestration
     Issue = Data.define(:code, :message, :mapping_key, :from, :path)
     StepResult = Data.define(:step_action_id, :output_key, :errors, :warnings)
 
-    # The output schema later steps can map from: an agent's own, or the executor's for a service action.
     def self.output_schema_for(action)
       action.agent? ? action.agent&.output_schema : ServiceRegistry.lookup(action.agent_class)&.output_schema
     end

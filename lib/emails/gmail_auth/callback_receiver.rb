@@ -1,7 +1,5 @@
 module Emails
   class GmailAuth
-    # Receives the OAuth redirect on the CLI's loopback socket and returns the authorization code. Closes the
-    # browser connection (not the server) and rejects a callback whose state is not the one this run sent.
     class CallbackReceiver
       MAX_REQUEST_LINE = 8192
 

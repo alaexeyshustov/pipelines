@@ -1,13 +1,10 @@
 module Emails
   module Adapters
-    # Read-only INBOX queries behind the incremental sync (ADR 0013): UIDVALIDITY, UID listings and messages.
     class ImapInboxReader
       MAILBOX = "INBOX".freeze
 
-      # One STATUS reading: UIDVALIDITY and the highest UID currently in the mailbox (UIDNEXT - 1; 0 when empty).
       Status = Data.define(:uid_validity, :last_uid)
 
-      # ["<uid_validity>" as Integer, or nil for a legacy bare UID, uid]
       def self.split_message_id(message_id)
         validity, uid = message_id.to_s.split(":", 2)
         uid ? [ validity.to_i, uid.to_i ] : [ nil, validity.to_i ]
@@ -33,12 +30,11 @@ module Emails
         search([ "UID", "#{last_uid + 1}:*" ]).select { |uid| uid > last_uid }
       end
 
-      # UIDs received from +from+ (a day, IMAP has no finer search) up to the day of +before+, exclusive.
+      # IMAP search has day granularity only.
       def uids_since(from, before: nil)
         search(ImapSearchCriteria.new(after_date: from.to_date, before_date: before&.to_date).build)
       end
 
-      # The message rebuilt from its header and text parts only (ImapTextFetcher), or nil when the UID does not exist.
       def mail(uid)
         @text_fetcher.mail(uid, mailbox: MAILBOX)
       end

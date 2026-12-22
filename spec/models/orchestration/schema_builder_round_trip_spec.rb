@@ -1,9 +1,5 @@
 require "rails_helper"
 
-# Golden-master characterization of the from_schema <-> to_schema bijection and
-# the from_params -> to_schema projection. This is the safety net for the
-# Serializer/Parser extraction: it must stay byte/structurally identical before
-# and after the split.
 RSpec.describe Orchestration::SchemaBuilder do
   describe "from_schema -> to_schema round-trip" do
     corpus = {

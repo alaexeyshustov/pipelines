@@ -10,8 +10,6 @@ require "tmpdir"
 require "uri"
 require_relative "sandbox_fixtures"
 
-# The helper does not exist until it is implemented. Record the load failure
-# and fail each helper-dependent test with it, instead of aborting the file.
 begin
   require_relative "../bin/sandbox_network"
 rescue LoadError => error
@@ -22,32 +20,6 @@ SANDBOX_DIR = File.expand_path("..", __dir__)
 GATEWAY_DIR = File.join(SANDBOX_DIR, "gateway")
 STUB_BIN = File.expand_path("support", __dir__)
 
-# Contract the helper (.sandbox/bin/sandbox_network.rb) must satisfy. Pure
-# functions live in `module SandboxNetwork`; inputs are the parsed JSON that
-# podman prints (string keys) so no podman is needed for them:
-#
-#   SandboxNetwork::Error                          raised by every refusal
-#   ruleset(interface)                             nft ruleset String
-#   gateway_address(network)                       "10.89.7.2" for subnets[0].gateway 10.89.7.1
-#   validate_network!(network)                     `network inspect` Hash: not internal, no DNS,
-#                                                  options.metric == "200", sandbox label, and no
-#                                                  other container on the gateway address
-#   validate_gateway_owner!(container)             `container inspect` Hash: needs the egress label
-#   validate_container_name!(name)                 agent container names for run-agent
-#   active_connection_uri(connections, env)        CONTAINER_HOST > CONTAINER_CONNECTION > default
-#   validate_firewall_target!(machines:, connection_uri:, host_os:)
-#   validate_ca!(ca_dir)                           ca-cert.pem + ca-key.pem
-#   PHANTOMS                                       {env name => fixed phantom value} the agent holds in place of secrets
-#   agent_args(gateway_ip:, ca_cert:)              Array of `podman run` arguments
-#   agent_fingerprint(gateway_ip:, ca_cert:, proxy_token:)  sha256 hex
-#   gateway_fingerprint(sandbox_dir:, ca_cert:, proxy_token:)
-#                                                  sha256 hex over helper + gateway/ + CA cert + proxy token
-#   gateway_run_args(address, fingerprint, state)  `podman run` arguments of the gateway (credential tmpfs at /run/creds)
-#   select_credentials(secrets, names)             [batch, warnings] from the parsed `op environment secret list` output
-#   store_input(batch)                             the stdin `gateway-cred-store` reads: "NAME BASE64" lines and "END <count>"
-#   prepare_state_dir(dir)                         creates it 0700, refuses a wider one
-#   proxy_token(dir)                               hex password in dir/proxy-token (0600), stable
-#   snapshot_policy(dir, source)                   atomic copy to dir/policy.json, returns its path
 module HelperRequired
   def setup
     flunk "sandbox_network.rb is not implemented yet: #{HELPER_LOAD_ERROR.message}" if defined?(HELPER_LOAD_ERROR)
@@ -624,8 +596,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     FileUtils.remove_entry(@workspace) if @workspace
   end
 
-  # ruleset
-
   def test_ruleset_has_the_prelude_and_both_chains_at_priority_minus_20
     rules = SandboxNetwork.ruleset("podman7")
 
@@ -652,8 +622,6 @@ class SandboxNetworkUnitTest < Minitest::Test
   def test_ruleset_rejects_an_interface_name_that_could_inject_rules
     assert_raises(SandboxNetwork::Error) { SandboxNetwork.ruleset('podman0"; flush ruleset') }
   end
-
-  # network
 
   def test_gateway_address_is_the_bridge_gateway_plus_one
     assert_equal "10.89.7.2", SandboxNetwork.gateway_address(network)
@@ -695,8 +663,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     SandboxNetwork.validate_network!(network("containers" => holder))
   end
 
-  # gateway ownership and names
-
   def test_validate_gateway_owner_refuses_an_unlabelled_container
     error = assert_raises(SandboxNetwork::Error) { SandboxNetwork.validate_gateway_owner!("Config" => { "Labels" => {} }) }
 
@@ -715,8 +681,6 @@ class SandboxNetworkUnitTest < Minitest::Test
       assert_raises(SandboxNetwork::Error, name) { SandboxNetwork.validate_container_name!(name) }
     end
   end
-
-  # firewall target
 
   def test_firewall_target_accepts_root_on_loopback_with_the_machine_port
     %w[127.0.0.1 localhost].each do |host|
@@ -848,8 +812,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_equal "fixed", SandboxNetwork.proxy_token(dir)
   end
 
-  # CA
-
   def test_validate_ca_accepts_the_fixture
     SandboxNetwork.validate_ca!(write_ca)
   end
@@ -896,8 +858,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_raises(SandboxNetwork::Error) { SandboxNetwork.validate_ca!(ca_dir) }
   end
 
-  # phantoms
-
   def test_check_credentials_with_no_credential_capture_checks_nothing_and_stays_quiet
     File.write(File.join(@workspace, "policy.json"), JSON.generate("network" => {}))
     stub = File.join(@workspace, "bin")
@@ -936,8 +896,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_equal EXPECTED_PHANTOMS.keys.sort, names
     assert_equal SandboxNetwork::PHANTOMS.keys.sort, names
   end
-
-  # agent arguments and fingerprints
 
   def test_agent_args_carry_the_network_hardening_and_proxy_environment
     joined = agent_args.join(" ")
@@ -1208,8 +1166,6 @@ class SandboxNetworkUnitTest < Minitest::Test
       assert_equal "op returned unreadable output for pipelines", error.message, raw
     end
   end
-
-  # state directory
 
   def test_prepare_state_dir_creates_a_private_directory
     dir = File.join(@workspace, "state")
@@ -2618,8 +2574,6 @@ class SandboxNetworkCliTest < Minitest::Test
     ).first.strip
   end
 
-  # run_cli("ensure", "STUB_X" => "y") -- string keys add environment variables;
-  # helper: points at another copy of the wrapper.
   def run_cli(*arguments, **extra)
     helper = extra.delete(:helper) || HELPER
     Open3.capture3(cli_environment(extra), helper, *arguments)

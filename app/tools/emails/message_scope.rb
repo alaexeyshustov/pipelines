@@ -1,6 +1,4 @@
 module Emails
-  # Remembers which messages the list and search tools returned in one chat, so
-  # the get and add-labels tools can refuse ids the model never listed.
   class MessageScope
     INBOX = "INBOX".freeze
 

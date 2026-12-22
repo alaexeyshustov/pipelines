@@ -1,5 +1,4 @@
 module Evaluation
-  # Pass rate (0.0..1.0) per metric name within one experiment; see PassRateQuery.
   class MetricPassRateQuery
     Result = Data.define(:by_metric)
 

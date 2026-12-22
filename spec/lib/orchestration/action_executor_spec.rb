@@ -341,7 +341,7 @@ RSpec.describe Orchestration::ActionExecutor do
       let(:input)   { { "limit" => 3 } }
 
       before do
-        service.input_schema # warm the cache before stubbing
+        service.input_schema
         allow(service).to receive_messages(input_schema: nil, call: { "emails" => [] })
       end
 

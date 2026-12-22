@@ -19,7 +19,6 @@ RSpec.describe Evaluation::ScoreFormatter do
   end
 
   describe ".cost precision" do
-    # Rule: at or above $0.01, 4 decimals ("$0.0400"); below $0.01 and above zero, 6 decimals ("$0.000030"); zero "$0.0000".
     it "shows 6 decimals below one cent so small costs are not rounded to zero" do
       expect(described_class.cost(BigDecimal("0.00003"))).to eq("$0.000030")
       expect(described_class.cost(BigDecimal("0.0099"))).to eq("$0.009900")

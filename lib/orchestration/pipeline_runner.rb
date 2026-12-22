@@ -33,7 +33,7 @@ module Orchestration
     # An error that escapes the claimed run would leave it looking alive until the sweep; fail it now and re-raise.
     def run_claimed
       PipelineRunRepository.reload(@pipeline_run)
-      process_steps(build_initial_outputs)
+      UsageWorkflow.run(@pipeline_run) { process_steps(build_initial_outputs) }
     rescue Superseded
       raise
     rescue StandardError => e
@@ -41,8 +41,7 @@ module Orchestration
       raise
     end
 
-    # Fails the run and its active action runs together, but only while this worker still owns the run. A failure of
-    # this write is logged: the original error matters more, and the sweep catches the run later.
+    # Log write failures instead of masking the original error; the sweep catches the run later.
     def fail_owned_run(error)
       message = error.message.presence ? "#{error.class}: #{error.message}" : error.class.name.to_s
       ApplicationRepository.transaction do
@@ -68,7 +67,6 @@ module Orchestration
       UpstreamOutputs.for(@pipeline_run.source_run).merge(initial)
     end
 
-    # The target step alone for a single-step run, else every enabled step.
     def steps_to_run
       target = @pipeline_run.target_step
       target ? [ PipelineRepository.step_with_actions(target) ] : PipelineRepository.enabled_steps(@pipeline_run.pipeline)
@@ -80,9 +78,11 @@ module Orchestration
       ensure_owned!(PipelineRunRepository.mark_completed(@pipeline_run, @claim_token)) if finished
     end
 
-    # False when the step failed. A step finished by an earlier attempt is not executed again; its outputs still
-    # feed the later steps.
     def process_step(step, previous_outputs)
+      UsageWorkflow.step(step) { run_step_once(step, previous_outputs) }
+    end
+
+    def run_step_once(step, previous_outputs)
       action_runs = @step_action_runs.prepare(step)
       unless action_runs.all? { |ar| ar.status == "completed" }
         beat
@@ -94,7 +94,6 @@ module Orchestration
       true
     end
 
-    # Tells the run it is alive; an in-progress run without a recent beat is stale (PipelineRun.blocking).
     def beat
       ensure_owned!(PipelineRunRepository.beat(@pipeline_run, @claim_token))
     end

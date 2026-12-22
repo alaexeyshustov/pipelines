@@ -17,7 +17,6 @@ RSpec.describe Evaluation::DatasetSeeder do
            input: { "emails" => [ { "id" => "1", "subject" => "Job offer" } ] })
   end
 
-  # A completed run of +action+ in a pipeline of its own.
   def run_action(action)
     other_step_action = create(:orchestration_step_action, action:)
     create(:orchestration_action_run, step_action: other_step_action, status: "completed", chat:,

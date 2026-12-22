@@ -1,6 +1,4 @@
 module Evaluation
-  # Prompt versions table with origin and score columns, hints above it and an empty state.
-  # prompts: loaded Evaluation::Prompt records; scores: Evaluation::PromptScoreQuery's by_prompt.
   # Renders from loaded data only (no per-row queries, so never Prompt#activatable?).
   class PromptListComponent < ViewComponent::Base
     def initialize(prompts:, scores:)

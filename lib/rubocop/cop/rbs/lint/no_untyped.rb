@@ -2,25 +2,6 @@ module RuboCop
   module Cop
     module RBS
       module Lint
-        # Disallows `untyped` in RBS signatures. Every use of `untyped` opts
-        # out of type checking for that position — prefer a concrete type, a
-        # union, or a generic parameter instead. A bare `Array` or `Hash` is
-        # `untyped` in disguise, so their element types must be given.
-        #
-        # @example
-        #   # bad
-        #   def fetch: () -> untyped
-        #   def store: (untyped value) -> void
-        #   def ids: () -> Array[untyped]
-        #   def names: () -> Array
-        #   MAPPING: Hash[String, untyped]
-        #
-        #   # good
-        #   def fetch: () -> String
-        #   def store: (String value) -> void
-        #   def ids: () -> Array[Integer]
-        #   MAPPING: Hash[String, Integer]
-        #
         class NoUntyped < RuboCop::RBS::CopBase
           MSG = "Avoid `untyped`. Use a more specific type.".freeze
           BARE_COLLECTION_MSG = "Give the element types, e.g. `Array[String]` or `Hash[Symbol, Integer]`.".freeze

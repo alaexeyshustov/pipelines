@@ -24,13 +24,6 @@ module ActiveSupport
 end
 
 module ActiveRecord
-  # module QueryMethods
-  #   class WhereChain[Relation]
-  #     def not: (**top) -> Relation
-  #     def group: (*(Symbol | String | Arel::Attributes::Attribute)) -> Relation
-  #   end
-  # end
-
   class Relation
     def offset: (Integer) -> self
     def limit: (Integer | Arel::Nodes::SqlLiteral | nil) -> self
@@ -45,7 +38,6 @@ module ActiveRecord
   end
 
   class Result
-    # SQLite column values.
     def map: [T] () { (Hash[String, String | Integer | Float | nil]) -> T } -> Array[T]
   end
 end
@@ -289,7 +281,9 @@ module Fugit
     end
 
     def self.parse: (String? source) -> Cron?
+                  | ...
     def next_time: (?Time from) -> _ToTime
+                 | ...
   end
 end
 

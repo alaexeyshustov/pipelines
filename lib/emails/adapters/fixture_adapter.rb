@@ -1,15 +1,5 @@
 module Emails
   module Adapters
-    # One mailbox read from a JSON file instead of Gmail or IMAP, for e2e runs and offline development
-    # (EMAIL_FIXTURES=<path>, see Emails.use_fixtures). Implements only the readers Email::InboxSync and
-    # Document::IngestEmailAttachments call; it never changes and never reports new history, so an incremental
-    # sync finds nothing. Message ids are the fixture's "id" for Gmail and "<uid_validity>:<uid>" for Yahoo.
-    #
-    #   { "gmail": { "account": "me@gmail.test", "history_id": "100", "messages": [
-    #       { "id": "g1", "from": "...", "to": "...", "subject": "...", "date": "2026-11-02T09:00:00Z",
-    #         "body": "...", "html_body": null,
-    #         "attachments": [{ "id": "a1", "filename": "cv.txt", "mime_type": "text/plain", "data": "..." }] }] },
-    #     "yahoo": { "account": "me@yahoo.test", "uid_validity": 1, "messages": [{ "uid": 1, ... }] } }
     class FixtureAdapter < BaseAdapter
       Message = Data.define(:id, :uid, :from, :to, :subject, :date, :body, :html_body, :attachments)
       Attachment = Data.define(:id, :filename, :mime_type, :data)

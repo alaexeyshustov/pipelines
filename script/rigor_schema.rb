@@ -1,6 +1,5 @@
-# Writes tmp/rigor/schema.rb for rigor-activerecord, which parses only PostgreSQL
-# structure.sql. Rails' Ruby dumper crashes on our multi-line FTS5 virtual tables,
-# so load the SQL into memory and skip them. Run: bundle exec ruby script/rigor_schema.rb
+# rigor-activerecord parses only PostgreSQL structure.sql, and Rails' Ruby dumper crashes on our
+# multi-line FTS5 virtual tables, so load structure.sql into memory and dump without FTS tables.
 require "active_record"
 require "fileutils"
 

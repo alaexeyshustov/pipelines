@@ -1,5 +1,4 @@
 module Orchestration
-  # The body of the "Run this step" dialog: the step to run and the initial input fields of the pipeline.
   class StepRunInputComponent < ViewComponent::Base
     def initialize(form:, schema:, step_id:, name_prefix: nil)
       @form        = form

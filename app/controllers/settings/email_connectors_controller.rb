@@ -46,8 +46,7 @@ module Settings
       end
     end
 
-    # A missing OAuth client (GMAIL_API_CLIENT_ID / GMAIL_API_CLIENT_SECRET) gets a generic alert; the NotConfigured
-    # message names only the missing variables, so it is safe to log.
+    # NotConfigured names only the missing GMAIL_API_* variables, so its message is safe to log.
     def setup
       state = SecureRandom.urlsafe_base64(32)
       url   = Emails::Adapters::GmailSession.auth_from_env
@@ -80,7 +79,6 @@ module Settings
       expected.present? && ActiveSupport::SecurityUtils.secure_compare(params[:state].to_s, expected.to_s)
     end
 
-    # Why the callback request must not proceed, as [alert, log reason], or nil.
     def oauth_rejection(oauth)
       return [ "OAuth session expired. Please try again.", oauth_state_problem(oauth[:state]) ] unless oauth_state_valid?(oauth[:state])
 

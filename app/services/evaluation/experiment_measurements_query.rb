@@ -1,14 +1,4 @@
 module Evaluation
-  # Latency and agent cost per experiment, from the per-sample measurements stored by the Sampler (duration_ms, cost).
-  # Plain numbers: no thresholds and no pass/fail. One query per call, any number of experiments.
-  #
-  #   Evaluation::ExperimentMeasurementsQuery.call(experiment_ids: [1, 2]).by_experiment[1].p50_ms  # => 850
-  #
-  # Samples stored before measurements existed (no duration) are skipped. Latency is the nearest-rank p50 / p95 of
-  # the measured durations. Cost sums the known sample costs; +cost_partial+ is true when some measured sample has no
-  # price (a model without registry pricing), and +mean_cost+ averages over the priced samples only. This is the
-  # agent's cost; the experiment's total LLM cost (incl. the judge) is ExperimentUsageQuery. Experiments without
-  # measured samples map to EMPTY.
   class ExperimentMeasurementsQuery
     Measurements = Data.define(:p50_ms, :p95_ms, :total_cost, :mean_cost, :measured_count, :cost_partial)
     Result = Data.define(:by_experiment)

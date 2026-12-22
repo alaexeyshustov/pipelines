@@ -61,35 +61,27 @@ module Emails
         format_message(message, GmailMessageParser.new(message).to_h)
       end
 
-      # Raw bytes of a message attachment.
       def attachment(message_id, attachment_id)
         @attachment_reader.data(message_id, attachment_id)
       end
 
-      # Attachment metadata of a message: [{ id:, filename:, mime_type:, size: }], nested parts included.
       def attachments(message_id)
         @attachment_reader.list(message_id)
       end
 
-      # The mailbox owner and the current sync position: { email_address:, history_id: }.
       def profile
         profile = @service.get_user_profile("me") || raise("Gmail profile not available")
         { email_address: profile.email_address.to_s, history_id: profile.history_id.to_s }
       end
 
-      # Ids of messages added to INBOX after +history_id+. Raises Emails::HistoryExpiredError when Gmail has
-      # dropped that history (404).
       def inbox_message_ids_since(history_id)
         @inbox_lister.since(history_id)
       end
 
-      # Ids of INBOX messages received at or after +from+ and, when given, before +before+ (both Time, sent as
-      # epoch seconds so the time zone is not Gmail's).
       def inbox_message_ids_after(from, before: nil)
         @inbox_lister.after(from, before:)
       end
 
-      # A message with +body+, +html_body+, +source_url+ and a parsed +date+ (Time).
       def fetch_message(message_id)
         message = @service.get_user_message("me", message_id.to_s, format: "full") || raise("Message not found: #{message_id}")
         GmailFullMessage.new(message).to_h

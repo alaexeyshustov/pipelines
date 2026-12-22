@@ -4,13 +4,6 @@ RSpec.describe "Seeds: agent config backfill" do # rubocop:disable RSpec/Describ
   # Seeding is per-record by design; the examples check what it left behind.
   before { Prosopite.pause { load Rails.root.join("db/seeds.rb") } }
 
-  agents_without_output_schema = %w[
-    Emails::MappingAgent
-    Records::NormalizeAgent
-    Records::ReconcileAgent
-    Records::FillAgent
-  ]
-
   {
     "Orchestration::Agents::EmailsClassifier"   => { model: "mistral-large-latest", tools: [] },
     "Orchestration::Agents::RecordsNormalizer" => { model: "gpt-5.1",              tools: [ "Records::ListRowsTool", "Records::ReadRowsTool", "Records::UpdateRowsTool",
@@ -29,12 +22,6 @@ RSpec.describe "Seeds: agent config backfill" do # rubocop:disable RSpec/Describ
 
       it "has prompt set" do
         expect(agent.prompt).to be_present
-      end
-
-      if agents_without_output_schema.include?(agent_name)
-        it "does not set output_schema (no structured output needed)" do
-          expect(agent.output_schema).to be_nil
-        end
       end
     end
   end

@@ -1,17 +1,5 @@
 #!/usr/bin/env ruby
 
-# Stub for the 1Password CLI.
-#
-#   op environment secret list <environment> --reveal --format=json
-#       STUB_OP_ENVIRONMENTS describes Environments as JSON: {"<id>": {"<name>": "<value>"}}.
-#       Only the --reveal form is supported.
-#       An unknown Environment fails like the real CLI. There is no per-secret read for Environments.
-#
-# STUB_OP_FAILURE=true makes every command fail.
-# STUB_OP_RAW_OUTPUT=<text> makes `environment secret list` print that text verbatim (malformed output, duplicates).
-# STUB_OP_LOG=<file> appends one JSON line per call: {"argv": [...], "op_env": ["OP_SESSION_x", ...]}.
-# "op_env" holds the NAMES, never the values, of the OP_* variables present in the call's environment.
-
 require "json"
 
 if (log = ENV["STUB_OP_LOG"])

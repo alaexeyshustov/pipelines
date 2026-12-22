@@ -1,7 +1,5 @@
 module Evaluation
   module Judge
-    # Active Metric rows -> the dynamic +questions:+ hash of RubyLLM::Judge#judge, one question per metric,
-    # keyed by metric name. Metric#kind picks the native type; Metric#levels supplies its criteria.
     class Questions
       TYPES = { "probability" => :probability, "score" => :score, "choice" => :choice }.freeze
       CRITERIA_KEYS = { probability: :criteria, score: :levels, choice: :options }.freeze

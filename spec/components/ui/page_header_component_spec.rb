@@ -5,7 +5,6 @@ RSpec.describe UI::PageHeaderComponent, type: :component do
 
   let(:component) { described_class.new(title: "Interviews") }
 
-  # Tracer bullet: renders h1 with title
   it "renders the h1 heading with the given title" do
     expect(rendered.css("h1").text.strip).to eq("Interviews")
   end

@@ -1,25 +1,17 @@
-# ADR 0019: Resumable pipeline runs
+# ADR 0019: Resumable pipeline runs and abandoned-run sweep
 
 ## Status
-Accepted (GH #185)
+Accepted (GH #185; amended by GH #184).
 
 ## Context
-A run whose worker died stayed `running` until it went stale, and could only be restarted from scratch: `PipelineRunner` always began at step 1 and inserted new `ActionRun`s. Nothing stopped a re-enqueued job from re-running a completed run, or two workers from processing one run.
+A dead worker left its `PipelineRun` stuck `running` until stale, and restarting re-ran from step 1 with new `ActionRun`s. Re-enqueued jobs could also collide with active or completed runs.
 
 ## Decision
-- **Claim and token instead of `limits_concurrency`.** `PipelineRun.claim` is one conditional `UPDATE` (pending, or stale and running; no other blocking run of the pipeline) that stores a random `claim_token`. Later writes are conditioned on the token (`#owned_update`), so a worker that was taken over cannot overwrite the new owner. Solid Queue's `limits_concurrency` was rejected: its semaphore expires after a fixed duration that is shorter than a pipeline's runtime, so it would let a second job in while the first is still running, and it knows nothing about stale heartbeats or the UI resume.
-- **Match by `step_action_id` on a changed definition.** A resume never refuses because the pipeline changed. It runs the current enabled steps; completed `ActionRun`s are reused, new step actions run, disabled steps are skipped, and a mapping to a missing output fails through `InputMappingResolver::UnknownOutputKey`.
-- **Reset in place.** Non-completed `ActionRun`s keep their row and are reset, which the unique `(pipeline_run_id, step_action_id)` index enforces. Uniqueness is not a model validation (it would be an N+1 per row).
+- **Conditional claim + `claim_token` (over `limits_concurrency`):** `PipelineRun.claim` atomically claims a `pending` or stale `running` run (when no other blocking run exists) with a random `claim_token`; subsequent writes check the token (`#owned_update`). Solid Queue `limits_concurrency` was rejected because its fixed expiry is shorter than pipeline runtimes and unaware of heartbeats or UI resume.
+- **Match by `step_action_id` & reset in place:** Resumes run the current enabled steps, reusing completed `ActionRun`s and resetting incomplete ones in place (enforced by unique `(pipeline_run_id, step_action_id)` index rather than an N+1 model validation). Missing mapped outputs fail via `InputMappingResolver::UnknownOutputKey`.
+- **Two-stage failure (GH #184):** Idle runs stop blocking after `STALE_AFTER` (10m) and are failed after `ABANDONED_AFTER` (1h — exceeds `2 * (STALE_AFTER + 1.minute) * 1.15` so jittered `Busy` retries finish before sweeping) by `Orchestration::FailAbandonedRunsJob` (every 15m in prod) via `PipelineRunRepository.fail_abandoned`. Never-started `pending` runs are intentionally included to catch pre-claim crashes (a late job sees a terminal run and exits). `fail_abandoned` collects `ids = abandoned.ids` and runs two `update_all`s inside `ApplicationRepository.transaction` (SQLite `BEGIN IMMEDIATE` prevents concurrent resume races and clears AR's query cache without raw SQL or repo-to-repo calls). Swept runs set `finished_at = COALESCE(heartbeat_at, started_at, created_at)` and remain resumable.
+- **Runner rescue:** Unhandled errors escaping a claimed run fail the run and its active `ActionRun`s (`"Class: message"`) while still holding the claim, then re-raise (`Busy`/`Superseded` excluded). `Async::Helpers.with_semaphore` stops sibling tasks in `ensure`.
 
 ## Consequences
-- A superseded worker may finish its in-flight action and overwrite the reset row; it needs one item longer than `STALE_AFTER` (10 minutes).
-- A graceful shutdown re-queues the job and the run resumes after the retry wait; a hard crash needs the UI "Resume".
-- The migration deletes duplicate `ActionRun`s per pair (keeping the newest completed, else the newest); `down` does not restore them.
-
-## Amendment (GH #184): failing runs whose job dies
-- **Two stages.** A run idle for `STALE_AFTER` (10 minutes) stops blocking and can be claimed or resumed. A run idle for `ABANDONED_AFTER` (1 hour, well above twice `STALE_AFTER`) is failed by `Orchestration::FailAbandonedRunsJob` (production, every 15 minutes) through `PipelineRunRepository.fail_abandoned`. The sweep is one transaction: it reads the ids and writes the runs and their pending/running `ActionRun`s, so a concurrent resume cannot slip in between.
-- **Runner rescue.** An error that escapes a claimed run fails the run and its active `ActionRun`s at once (`"Class: message"`) and is re-raised, but only while the worker still owns the claim. `Superseded` and errors before the claim (`Busy`, a failing claim) are not rescued. `Async::Helpers.with_semaphore` stops the remaining sibling tasks once the raising task is waited on (tasks are awaited in order, so an earlier slow task delays this), so no `running` `ActionRun` is left behind.
-- **Late jobs.** A swept run that never started (`pending`) is terminal; a late job finds it finished and does nothing. `Superseded` still applies only to a worker that had already claimed the run. A swept run stays resumable.
-- **Sweep vs. late claim.** A claim that wins just before the sweep reads the ids writes a fresh heartbeat, so the run is no longer abandoned; one that comes after finds a failed run and is a no-op.
-- **`finished_at`.** A swept run finishes at its last sign of life (`COALESCE(heartbeat_at, started_at, created_at)`), its `ActionRun`s at the sweep time.
-- **Accepted gap.** `ActionExecutor` does not check the claim token, so a live worker stuck on one item for over 1 hour without a heartbeat can write `completed` over an `ActionRun` the sweep already failed. This is the gap above, now with a 1 hour threshold.
+- Graceful shutdowns re-queue and resume automatically; hard crashes resume via UI or wait for sweep.
+- Accepted gap: `ActionExecutor` does not re-check `claim_token`, so a single item stuck >1h without a heartbeat can overwrite a swept/reset `ActionRun`.

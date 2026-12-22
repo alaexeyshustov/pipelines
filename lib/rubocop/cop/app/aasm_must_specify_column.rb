@@ -1,7 +1,6 @@
 module RuboCop
   module Cop
     module App
-      # aasm blocks must include the `column:` keyword argument.
       class AasmMustSpecifyColumn < Base
         MSG = "Specify the `column:` keyword in `aasm` blocks (e.g., `aasm column: :status do`).".freeze
 

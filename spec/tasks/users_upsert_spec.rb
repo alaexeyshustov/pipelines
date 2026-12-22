@@ -18,7 +18,6 @@ RSpec.describe "users:upsert" do # rubocop:disable RSpec/DescribeClass
 
   before { load_rake_task("users:upsert") }
 
-  # Runs the task and returns what it printed to stdout and stderr, plus whatever it raised.
   def run_task
     saved = [ $stdout, $stderr ]
     $stdout, $stderr = StringIO.new, StringIO.new

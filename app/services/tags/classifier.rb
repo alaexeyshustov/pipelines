@@ -1,12 +1,3 @@
-# Tags an Email or Document with the fixed tags using the native RubyLLM::Judge (decisions API, see ADR 0012).
-#
-# - One multi-label call: a probability question per tag; every tag at or above Tag.threshold is kept.
-# - One choice call for all kept tags at once: a question per tag over its existing subtags plus a "none" option
-#   (skipped when no kept tag has subtags). A tag whose answer is "none" gets no subtag. Nothing is ever created.
-# - Writes +source: llm+ taggings (confidence = tag probability). Re-tagging replaces the item's previous llm
-#   taggings; +source: manual+ taggings are never changed, and a tag that has one is not judged at all.
-# - Provider and transport errors (RubyLLM::Error, ApplicationJob::TRANSPORT_ERRORS) are returned as the Result's
-#   error, with nil taggings; they happen before anything is written, so earlier taggings survive.
 class Tags::Classifier
   Result = Data.define(:taggings, :error) { include ServiceResult }
   ERRORS = [ RubyLLM::Error, *ApplicationJob::TRANSPORT_ERRORS ].freeze
@@ -55,7 +46,6 @@ class Tags::Classifier
     { type: :probability, instructions: "Does this item belong to the category '#{tag.name.to_s.humanize}'?" }
   end
 
-  # The chosen subtag per tag, from one call; tags without subtags are not asked and map to nothing.
   def subtags_for(tags)
     asked = tags.reject { |tag| tag.subtags.empty? }
     return {} if asked.empty?

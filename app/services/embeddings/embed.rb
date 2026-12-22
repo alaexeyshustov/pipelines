@@ -1,9 +1,3 @@
-# Embeds Emails and Documents (ADR 0014): one batched model call for the records whose text digest differs from
-# the stored embedding of +model+ (a LlmModels::ModelRef; vectors are stored under its name). Unchanged records cost
-# nothing; records without text are skipped. With +force: true+ the digest comparison is skipped and every record
-# with text is embedded again.
-#
-#   Embeddings::Embed.call([ email ])  # => Result[embedded: 1, unchanged: 0, skipped: 0]
 class Embeddings::Embed
   Result = Data.define(:embedded, :unchanged, :skipped)
   Pending = Data.define(:record, :text, :digest)
@@ -41,7 +35,6 @@ class Embeddings::Embed
     pending.reject { |candidate| digests[[ candidate.record.class.polymorphic_name, candidate.record.id ]] == candidate.digest }
   end
 
-  # Digest of the stored embedding of +model+ by [type, id], in one query for the whole batch.
   def stored_digests(records)
     return {} if records.empty?
 

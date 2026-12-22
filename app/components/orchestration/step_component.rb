@@ -70,7 +70,6 @@ module Orchestration
       @step.enabled?
     end
 
-    # The first enabled step with an initial input schema asks for the input first, as "Run now" does.
     def run_dialog?
       @startable && @first_enabled && @pipeline.asks_initial_input?
     end

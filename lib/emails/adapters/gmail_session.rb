@@ -43,8 +43,6 @@ module Emails
         adapter
       end
 
-      # The OAuth flow over the configured client and SCOPE; the web setup uses it for the authorization URL and
-      # code exchange.
       def self.auth_from_env
         GmailAuth.from_env(token_key: TOKEN_KEY, scope: SCOPE)
       end

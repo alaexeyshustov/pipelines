@@ -14,83 +14,83 @@ sources:
 - "**/app/models/**/*.rb"
 snapshot:
   ".ruby-version": 5e6d0de69c342ec48070e2bdd9c68fe4c7ae9d59a01d1e3d5ddbff022da32828
-  Gemfile: f2cd61ceb40867dcda1b6b4bd81999c3d3226f00046a5e6815e2ec40a17d37ea
-  Gemfile.lock: 3cfe8515e0b7065b0763a99b9f86b8ec5954fb6ed581cd58ee38e125b0bc3fbf
+  Gemfile: 276f4e56bae3afec78d2f1563d293ffd60e21f303a731938daaff9d76c2faa3d
+  Gemfile.lock: d5adddb2fe0cb837fc91538a974edaba966775c1b085b78bed1c1ff077884b26
   app/models/application_record.rb: 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1
   app/models/chat.rb: 4ebd698bb3b02213e2cf22af062db0ebbf8fe774cc13b038d5ce21c7ee975485
   app/models/concerns/batchable.rb: 1f2d8efb2eb497ece07f3cb43363c396e3a42dd4ad76ff2be01b2cf8604fec01
-  app/models/concerns/embeddable.rb: 0d69586f2c3e901a8b9c7be4ab3994356d93f4c754e87f637a205fe3217340c9
-  app/models/concerns/fts_searchable.rb: 50bd137e2fea7d720ee1f82671b80ca5a2ea159d14e1da21c0acd3ae1b66e7c8
+  app/models/concerns/embeddable.rb: 0e3029ae73953a335544440de69bc80298e09c2fcf33936028bad603692d0e60
+  app/models/concerns/fts_searchable.rb: df72abc82a5e1a90b5e4846d19632e0103bd1bc107899b14104dc6c57f2c6f80
   app/models/concerns/searchable.rb: 40c1dff7275c6cf950410fced79d3ab9ae8fd66ea699e24e4dae67b8c6acf775
-  app/models/concerns/taggable.rb: e27b923907d2c18cee940ad426491dc7ea16e037b847adc329f2c644f541e789
+  app/models/concerns/taggable.rb: 8dc1ef7a200c3b0c78c4bde33aeab0f0c0de78d59841c44ad77444a083098235
   app/models/current.rb: 156f6bce9d586dc9f6b86d21168289c034eb30421794a2cafe10ec46031414f5
-  app/models/document.rb: b1bee29a7af0f3e247176c4adf034a23051fa8663ed7adc1084d6d7dc0ec3cb9
-  app/models/document/drive_entry.rb: 8531c7a62d8668386de46288a953cb1ddbed895feec5155776a2272a01aea4ef
-  app/models/document/extraction_failure.rb: 70706d5a3cafea8726c4db60bfe7255dcc09bf2673e90a8f20bb8ec06425f021
-  app/models/document/failed_files.rb: cf46e2d9b09e77ae9cd0bae8db1522f96fb5a8742cd6ed63d225ca70894d182d
-  app/models/document/file_type.rb: f7480073960eba01a8dc26e8468c5580d251b75765127572b7cdd56b1f5071a0
-  app/models/document_duplicate.rb: a2e03ef7a0b74b1b7e93bde2c23d3a40dea3d8620cb090b4d3f84e21a563cdc8
-  app/models/email.rb: 61797b92c1e6dc2617a93bfaba4a643da644e4645e49ca6db2b28e4734f2e420
-  app/models/email/sync_cursor.rb: 31c23cd4fe16241278efd72b6e3cbfe9210e874dba08674c4b971eb7b8f54503
-  app/models/email_connector.rb: 6964e763141bb74c1c4abdd4a2f43d0073ea8c7703710b852dc12e27c7fa9dcd
-  app/models/embedding.rb: 429243be249b9633d2cec19c35cfdafed50efb9cc47f8ad931c875874f3cdbf3
+  app/models/document.rb: d7ee8b78166d67eafaacc0f01ace91e50e18589115d3e947b7924433a791a254
+  app/models/document/drive_entry.rb: a9fa99e4f4a3a166679ee56b44120687204da0b9ce1988abbba7edd71c5a3b2e
+  app/models/document/extraction_failure.rb: 2c9281915e88e64cdd32ba2dcc5b3fb8d570ca39f35b2858df214077faf16d89
+  app/models/document/failed_files.rb: 0217dde492af76a5614dfbbf9540a6b2a5e6a02043485f8251e05617592e7d9b
+  app/models/document/file_type.rb: f69e664229af1a85b5c2b14a7ebd2360f119f9c314e1119f4380373ba5fe6bfd
+  app/models/document_duplicate.rb: fdab0e2f10c8e1cd35b1c8b6ae22771a036be2f7b75d65e49a8d651ecb22d8d9
+  app/models/email.rb: b184e38d00f714cfe009c46aec0249db37463cddbfd19d9a63bbe8cc75c61ad0
+  app/models/email/sync_cursor.rb: fc22de46a9a59b173d719cbb00fe115c676a4e0b66958275a2a45d02f8325156
+  app/models/email_connector.rb: 7c41c8156e68e6d5510a37e2e459e126e909913edfa407d5d0717aadd80682f4
+  app/models/embedding.rb: 9351b402d21253f5db96057d80a8cc1ba17f1ca0d14eae90fabc4891f472aaed
   app/models/evaluation/dataset.rb: fca6b3d670efa46f296840ed9ccb8d7adad8d271324f29a31c47b5e979afb854
   app/models/evaluation/dataset_sample.rb: 17b2872be49b1767cd00836ddc3b65ace387b5c417959992eb0c3a4cf2920fe5
-  app/models/evaluation/evaluation_result.rb: 58ac621b8cb082c1b2802b5a175139f4209f5643bf1e6dae2371c4aee727163d
-  app/models/evaluation/experiment.rb: b60d79d6e615bd6e05f38d174874f7269189c026386787b6f2f2aaced8fd76c3
+  app/models/evaluation/evaluation_result.rb: d7c84636412381cfada947e0c07fbbad9369fbd4615a9a86bad999a431378c63
+  app/models/evaluation/experiment.rb: 8679caba673590afbe170c3f2f3d3072ab0ce9c8d5f23d3f8d5ce375d753be5c
   app/models/evaluation/justification.rb: 26b5deb006d0b35231ce2163eba042c5c66497d75ab2ebb08c58cf316e4cc715
-  app/models/evaluation/metric.rb: ef57b9a5fc62d6d3fa3ab73b3a330a1934a0dc8c460edf2f9f8690e46564e40c
-  app/models/evaluation/prompt.rb: b75ec5c86fa1f4b796e098b88400675538b7ab3a380a9a0806e1582932ce4e3f
+  app/models/evaluation/metric.rb: a66a6027b8b6736b9859df2c49da08fa87e1b2d9ab4cbe6ba5ce59be2c09cf9c
+  app/models/evaluation/prompt.rb: d738475c8a16aa55dbdd1844c6216aac6646657b9d97158ab3e049c8bfdf1d30
   app/models/evaluation/sample.rb: '018ae134112114053ba1df150840095a2a17076651b233774dca842b4e6026d8'
-  app/models/evaluation/wizard_draft.rb: c9cb872f2c58a8c36dba9383b7ba5428e54609fc8959724561b544c4a3341423
+  app/models/evaluation/wizard_draft.rb: 8de19a2c1c98216047bbc439a4655c641252507741f2b0f50b4cc2bcc8fabcc8
   app/models/google_oauth_token.rb: d59702f9cebfcd94d44c0b72ef8ccd1645ee02d16f4d5b2a45858b02349ce340
-  app/models/interview.rb: b105726ac757c68a32253ba3063dc68d579bb7650c68306f0d38c06a72d13ffa
+  app/models/interview.rb: ccd6d40fe8dfeb51a32188d2d5f61a3777b4bb037a7d555a972a556f88ad64bb
   app/models/message.rb: 125371683836c173f6653a7470e5fb184324ecfa57c757e8c427b96ea952914c
   app/models/orchestration/action.rb: 18b6b1434a382d16cab9cdb5d1fb22825338a2266404dbc80d6279215842997d
-  app/models/orchestration/action_run.rb: f1b0d6d67f93c6255bb20401b35c05dde7d18e6d6961382b071ebac50ca9b81d
-  app/models/orchestration/agent.rb: a88ff5e8b71bb4645cd9bfc5b710c5c38f7a5a8cbff00468c7ec3bcc002599ce
-  app/models/orchestration/pipeline.rb: d1d8463e8b06f4e71c05abbbd6819707c222c7bf476309c9d11a0a135ad41237
-  app/models/orchestration/pipeline_run.rb: a70fb763b48cf49fe3e79574f936d16999f76a80efd535a8b94447f5c103986d
+  app/models/orchestration/action_run.rb: b7050f22cfd55c98c6db319e7ff32a5bb34c163a6396de6cfa3d1ba06bc03d47
+  app/models/orchestration/agent.rb: 7cd22a9d4034bf49c4cb2b0d274f5467a26d97cd0cd7a042b9cba39d63bfc11a
+  app/models/orchestration/pipeline.rb: a0ff7d8db93a9a8d2c3812ac9b2be4de8ab91983c6358339f2227bd94bdfd013
+  app/models/orchestration/pipeline_run.rb: '05982a85540e6d596eced3202996744e976cbe6e529c5076fda596203f48874d'
   app/models/orchestration/schema_builder.rb: 4577ef501d99e12993d3ac426d6bd6fb413e19b50a7a57de5278b23e4b496574
-  app/models/orchestration/schema_builder/parser.rb: fde26417e42f06684948173ae91cc0594a269251369e2744c27ebc55506cc975
-  app/models/orchestration/schema_builder/serializer.rb: 88b74dc98846936866127c95c73fcbe17382f1314f685cf9f6e86ce03230f329
+  app/models/orchestration/schema_builder/parser.rb: f505c15455a3ba6370ea6330c636e2fd1d429b5d499933634de8f7d701f9c945
+  app/models/orchestration/schema_builder/serializer.rb: 1f508441b3e069de63436fe08de81a62d88f852b374e5bb4a832b8ee7b44ac3e
   app/models/orchestration/step.rb: c46d5aa7bfe2ff14dc0d10f734b95213e1547f2de9ae7093f1713823a7fa0255
   app/models/orchestration/step_action.rb: d12179ac81a5392e71f5dcc30e85ca4234c3c91a82439c8da5ba2ca6325f3041
   app/models/session.rb: 35cfbd4a46c96c5258df4ab38ebdc5f197d5f14de0d9482ffba84ee939e090ac
-  app/models/setting.rb: '05867ac14faeef87d1c4af0a1407c5f278b4f2eff1462d3f89baa53476404261'
+  app/models/setting.rb: 6687782e9a6710b810e2bc64065ed0be7f5bc487c534fcd8b9bcf9bfb1602527
   app/models/subtag.rb: b5d218740c6109c688db06710074627f77384a679036d6df715cbb786dd66299
-  app/models/tag.rb: 265e7832b401cbf14525162971802670e52321e6b1c68bcd544de832469fa72a
+  app/models/tag.rb: 7b4ca5eb52fc9b8bdcccf595374cdc916b75e04cdbf034ee3c8cc051be21df4d
   app/models/tagging.rb: 77803506ec48ac9f088282367435abe6dd938ad3305418801053f0c15fd79963
-  app/models/user.rb: 5bb1744c0b810300b7a0500536e93afb35d0ba4c0533eea10ec50c9c69cdc3bc
-  config/application.rb: 01260a18ed2d8ccb89a45cd20d6b60508467a19682160a09ce81ec584693b2de
-  config/boot.rb: 129a59e499e2d551f78505c6d65bf1e568f09058353f61e167eba5af0e4ca242
-  config/ci.rb: 721ea251ae3714fa98331e07c335d469b9e9b902cfc475f9e9ac50fe10c6fd72
-  config/database.yml: ddba8855b1c19ca5df84a910731b5d0835cd5f90e806cc7c5a01e8104b8a96d3
-  config/environment.rb: 73b2e731e02cedb9dc0335e1a35c3a2b7738032e3aa7e62ac32cbb8432b43c69
-  config/environments/development.rb: 1044be7925d9d0001a5f5ef9544b5cafad428486a9e525f25748bc338528c448
-  config/environments/production.rb: 7b8f163f8dd1d3adaae2719d1998492fc2ff51edab7e753b58b81ab64e80426d
-  config/environments/test.rb: 420a83b5ff441d7fa00a5e01e4ebdb13257f565348c0d00ad443ceb59b85b90d
-  config/importmap.rb: e063c356463c79934ce80c5d458e2334214b5d4bedd454dcfc7c25e5831a377b
+  app/models/user.rb: 445ebd0b5db2dd42e39beeaa4d51bff73febd7fb86ac9278f48ff971c6ea1520
+  config/application.rb: 668bee79ddc69166197fd2876d29e8c684fd9d6a15e593721ae01dd393801a3d
+  config/boot.rb: 9dfc6e76e78374945645ae6d18ecfd84d445931e3f55424793d146d3fcf31f5f
+  config/database.yml: 68ac1744b90f67afea1a653d2b1c95e59c42d108512d3bb7cd5cad289b7c81d3
+  config/environment.rb: 0ec96b5fcce886083e3eb1cc5c73d4a7392de463f4aa21645e1a94a173813501
+  config/environments/development.rb: fec3aa42596c2362b05f1c77359b87675572e1a3c3cd37cbe06006f18b970ff9
+  config/environments/production.rb: 88a31456d3b7ad96d30f352e70d9b634efc547ad2a3a7a7e990f0383d9c203f9
+  config/environments/test.rb: 2fc94b12b7c97429c5b3f402a0c0551f852a53dc7299bae9ff5f29b78d527fa6
+  config/importmap.rb: 80fc241bc1837e583956c9481e8d54f982e9ae84f44e0930823494ea9eeeb0a5
   config/initializers/active_job_logger.rb: 6158081cf3169400f2c81f3f1a54b0bae8589aaf9e919603cf9d223aafe9b144
-  config/initializers/content_security_policy.rb: d9b4e4b943c3b00c59aeb215efde698089988dee7742fd64b147761f265c05b0
-  config/initializers/email_fixtures.rb: 3b47926948c8b9078719c02459694bcb0a97ad515a4fb0a96afdee2a29babca6
-  config/initializers/emails.rb: 1628a27027cf2ee48eb626fe6903798584854604f958873cf488346b1417dcf5
+  config/initializers/content_security_policy.rb: dded65f2c2d909d09fc97785fbffe765dd734d16149d9f287d0cd9983af31aa9
+  config/initializers/email_fixtures.rb: 9aa879ab1136997cfb2e22b446a0d42170832be9230883fb820e3f593b6c2f8a
+  config/initializers/emails.rb: 8c82723a8bfb5ca4e17ea31e7abc64a91e2f939b672b84c0b554cf9b69bc6d78
   config/initializers/falcon.rb: e1197b1710b85ef369f8f4ffd610dc50cdcb551a3d2f7b019edb8493acdaacd6
-  config/initializers/filter_parameter_logging.rb: 4034b982447ad279f322984ce71a6ed3c4071a0b094120c6f2c35b5c96bb4029
-  config/initializers/inflections.rb: 2eba6606afd45f7a45e0112fca908f5f717fa3e3e3707df10fd5f562fe8d74d1
-  config/initializers/llm_models.rb: eb6da2613ac5d86eff800a3395f9a909ca730fd670caa9503dc55682b7c868b9
+  config/initializers/filter_parameter_logging.rb: bfaddfccd6a6cb21ae7820efafa6e1c0f77cd4b271e9466a56cc310cb3bfb46a
+  config/initializers/inflections.rb: 2ec961ea1c14f24f3898e3e4d795d66862e272e9aea170d78be4b8448b5b8694
+  config/initializers/llm_models.rb: 0b5c73f823aea2073614f65360970ef3691f25845200921d175ae9b23b500ebb
   config/initializers/mission_control.rb: 78eb0af3699733f31686f38ff8d3da24749bbbdc038f644991e516cc41836055
-  config/initializers/neighbor.rb: e77ae41d00ee61a9c0ef90965e67163954cc11e31186d14f425d936acbd5b650
+  config/initializers/neighbor.rb: c9fd407963058c07959ceb8d2ea1d9129effa87e66162e5b2452fe6c64e0e292
+  config/initializers/opentelemetry.rb: 232f8c154be8b96cd4bfaaa678bfe7d0c5352869d743062cf5cb1d1b2d325f8b
   config/initializers/orchestration.rb: 2280ac6ccc1c5b35f15b7cbcda0a4bc46765f6300a3ebb619ef22e91a9979996
-  config/initializers/pagy.rb: 2b3d4a0077429dffa539888a583c2a9878307c0ded59e50d93acb7ed195f9e53
-  config/initializers/ruby_llm.rb: 7b1c5bec489ad354fec5e0728f2866bcb3020e376f1a7c827be143b9270fea92
-  config/initializers/ruby_llm_monitoring.rb: 2d9fbc825fc665767500600c051a85ad2b4d568f50516c79737ebf573dddb33d
+  config/initializers/pagy.rb: c4f091480b7726cc97fed867ac3e2b75fd408b1f8be1e1d2d84e7b41448887ed
+  config/initializers/ruby_llm.rb: 7e5ab2121c01b3cf4e3a1d8aa94ddd9c492cc1fffb6108f5be84c0143ce0a7b1
+  config/initializers/ruby_llm_monitoring.rb: b31e3f3c7d467eca5b3c3227d2c34b5d7d967e39ad11cd40c35b3761f211b162
   config/initializers/view_component.rb: 5be366bfbc2294b04ac0489093fd02bc91f8348b622ed3a1aad91996d6768335
-  config/locales/en.yml: ad72af216ad0a67a1155c685535698fdd2a7138810c7e6dcb5eab7f0cc1c5922
-  config/puma.rb: d1f67568aa22ac7404904351aa738829623d45312a32dc560a4640bcf9eceb3d
-  config/queue.yml: b850e3ac994276a0211a032c1d2865b97ea05fb948f326df58ea18ea7c60cb21
+  config/locales/en.yml: e42aca9413857f423cc8c568b01d5f5dd440a686fe981fbc31fa77516b72a6fe
+  config/puma.rb: 613a592640b1ff704bbc5f7437d2139203a3c588caadcae0cbdc9142600b064e
+  config/queue.yml: af9c6e415f1dafa11c9c0522079da048cf26df9ffd949a5fbd5603e2d63a0c0b
   config/recurring.yml: 253571ede90231973caffe168e0bf6d6bea178335607b6469b277903deb992a7
-  config/routes.rb: faf38381246d155a537f84bfa3cd40b6f0e05605f957cd22b4ecf8d7ad30fc64
+  config/routes.rb: 8ecaece28f45d08550b57f37fac2bd39d7ca68db2017dd6c964ed650a954b1a4
 references:
 - path: app/models/chat.rb
   line: 6
@@ -101,97 +101,97 @@ references:
   source: Chat
   target: Orchestration::ActionRun
 - path: app/models/document.rb
-  line: 16
+  line: 12
   column: 3
-  end_line: 16
+  end_line: 12
   end_column: 53
   source_path: app/models/document.rb
   source: Document
   target: DocumentDuplicate
 - path: app/models/document.rb
-  line: 15
+  line: 11
   column: 3
-  end_line: 15
+  end_line: 11
   end_column: 36
   source_path: app/models/document.rb
   source: Document
   target: Email
 - path: app/models/concerns/embeddable.rb
-  line: 10
+  line: 8
   column: 5
-  end_line: 10
+  end_line: 8
   end_column: 63
   source_path: app/models/document.rb
   source: Document
   target: Embedding
 - path: app/models/document.rb
-  line: 17
+  line: 13
   column: 3
-  end_line: 18
+  end_line: 14
   end_column: 85
   source_path: app/models/document.rb
   source: Document
   target: DocumentDuplicate
 - path: app/models/concerns/taggable.rb
-  line: 9
+  line: 5
   column: 5
-  end_line: 9
+  end_line: 5
   end_column: 59
   source_path: app/models/document.rb
   source: Document
   target: Tagging
 - path: app/models/concerns/taggable.rb
-  line: 10
+  line: 6
   column: 5
-  end_line: 10
+  end_line: 6
   end_column: 39
   source_path: app/models/document.rb
   source: Document
   target: Tag
 - path: app/models/document_duplicate.rb
-  line: 7
+  line: 4
   column: 3
-  end_line: 7
+  end_line: 4
   end_column: 23
   source_path: app/models/document_duplicate.rb
   source: DocumentDuplicate
   target: Document
 - path: app/models/document_duplicate.rb
-  line: 8
+  line: 5
   column: 3
-  end_line: 8
+  end_line: 5
   end_column: 48
   source_path: app/models/document_duplicate.rb
   source: DocumentDuplicate
   target: Document
 - path: app/models/concerns/embeddable.rb
-  line: 10
+  line: 8
   column: 5
-  end_line: 10
+  end_line: 8
   end_column: 63
   source_path: app/models/email.rb
   source: Email
   target: Embedding
 - path: app/models/email.rb
-  line: 11
+  line: 9
   column: 3
-  end_line: 11
+  end_line: 9
   end_column: 40
   source_path: app/models/email.rb
   source: Email
   target: Interview
 - path: app/models/concerns/taggable.rb
-  line: 9
+  line: 5
   column: 5
-  end_line: 9
+  end_line: 5
   end_column: 59
   source_path: app/models/email.rb
   source: Email
   target: Tagging
 - path: app/models/concerns/taggable.rb
-  line: 10
+  line: 6
   column: 5
-  end_line: 10
+  end_line: 6
   end_column: 39
   source_path: app/models/email.rb
   source: Email
@@ -301,17 +301,17 @@ references:
   source: Evaluation::Justification
   target: Evaluation::EvaluationResult
 - path: app/models/evaluation/prompt.rb
-  line: 29
+  line: 28
   column: 5
-  end_line: 29
+  end_line: 28
   end_column: 85
   source_path: app/models/evaluation/prompt.rb
   source: Evaluation::Prompt
   target: Evaluation::Experiment
 - path: app/models/evaluation/prompt.rb
-  line: 30
+  line: 29
   column: 5
-  end_line: 30
+  end_line: 29
   end_column: 77
   source_path: app/models/evaluation/prompt.rb
   source: Evaluation::Prompt
@@ -421,33 +421,33 @@ references:
   source: Orchestration::Pipeline
   target: Orchestration::Step
 - path: app/models/orchestration/pipeline_run.rb
-  line: 31
+  line: 27
   column: 5
-  end_line: 31
+  end_line: 27
   end_column: 87
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::ActionRun
 - path: app/models/orchestration/pipeline_run.rb
-  line: 30
+  line: 26
   column: 5
-  end_line: 30
+  end_line: 26
   end_column: 64
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::Pipeline
 - path: app/models/orchestration/pipeline_run.rb
-  line: 34
+  line: 29
   column: 5
-  end_line: 35
+  end_line: 30
   end_column: 46
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
   target: Orchestration::PipelineRun
 - path: app/models/orchestration/pipeline_run.rb
-  line: 33
+  line: 28
   column: 5
-  end_line: 33
+  end_line: 28
   end_column: 98
   source_path: app/models/orchestration/pipeline_run.rb
   source: Orchestration::PipelineRun
@@ -588,9 +588,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/document.rb
-  line: 16
+  line: 12
   column: 3
-  end_line: 16
+  end_line: 12
   end_column: 53
   source_path: app/models/document.rb
   owner: Document
@@ -602,9 +602,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/document.rb
-  line: 15
+  line: 11
   column: 3
-  end_line: 15
+  end_line: 11
   end_column: 36
   source_path: app/models/document.rb
   owner: Document
@@ -616,9 +616,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/concerns/embeddable.rb
-  line: 10
+  line: 8
   column: 5
-  end_line: 10
+  end_line: 8
   end_column: 63
   source_path: app/models/document.rb
   owner: Document
@@ -630,9 +630,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/document.rb
-  line: 17
+  line: 13
   column: 3
-  end_line: 18
+  end_line: 14
   end_column: 85
   source_path: app/models/document.rb
   owner: Document
@@ -644,9 +644,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/concerns/taggable.rb
-  line: 9
+  line: 5
   column: 5
-  end_line: 9
+  end_line: 5
   end_column: 59
   source_path: app/models/document.rb
   owner: Document
@@ -658,9 +658,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/concerns/taggable.rb
-  line: 10
+  line: 6
   column: 5
-  end_line: 10
+  end_line: 6
   end_column: 39
   source_path: app/models/document.rb
   owner: Document
@@ -672,9 +672,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/document_duplicate.rb
-  line: 7
+  line: 4
   column: 3
-  end_line: 7
+  end_line: 4
   end_column: 23
   source_path: app/models/document_duplicate.rb
   owner: DocumentDuplicate
@@ -686,9 +686,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/document_duplicate.rb
-  line: 8
+  line: 5
   column: 3
-  end_line: 8
+  end_line: 5
   end_column: 48
   source_path: app/models/document_duplicate.rb
   owner: DocumentDuplicate
@@ -700,9 +700,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/concerns/embeddable.rb
-  line: 10
+  line: 8
   column: 5
-  end_line: 10
+  end_line: 8
   end_column: 63
   source_path: app/models/email.rb
   owner: Email
@@ -714,9 +714,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/email.rb
-  line: 11
+  line: 9
   column: 3
-  end_line: 11
+  end_line: 9
   end_column: 40
   source_path: app/models/email.rb
   owner: Email
@@ -728,9 +728,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/concerns/taggable.rb
-  line: 9
+  line: 5
   column: 5
-  end_line: 9
+  end_line: 5
   end_column: 59
   source_path: app/models/email.rb
   owner: Email
@@ -742,9 +742,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/concerns/taggable.rb
-  line: 10
+  line: 6
   column: 5
-  end_line: 10
+  end_line: 6
   end_column: 39
   source_path: app/models/email.rb
   owner: Email
@@ -756,9 +756,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/embedding.rb
-  line: 5
+  line: 2
   column: 3
-  end_line: 5
+  end_line: 2
   end_column: 44
   source_path: app/models/embedding.rb
   owner: Embedding
@@ -952,9 +952,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/evaluation/prompt.rb
-  line: 29
+  line: 28
   column: 5
-  end_line: 29
+  end_line: 28
   end_column: 85
   source_path: app/models/evaluation/prompt.rb
   owner: Evaluation::Prompt
@@ -966,9 +966,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/evaluation/prompt.rb
-  line: 30
+  line: 29
   column: 5
-  end_line: 30
+  end_line: 29
   end_column: 77
   source_path: app/models/evaluation/prompt.rb
   owner: Evaluation::Prompt
@@ -1162,9 +1162,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 31
+  line: 27
   column: 5
-  end_line: 31
+  end_line: 27
   end_column: 87
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1176,9 +1176,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 30
+  line: 26
   column: 5
-  end_line: 30
+  end_line: 26
   end_column: 64
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1190,9 +1190,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 34
+  line: 29
   column: 5
-  end_line: 35
+  end_line: 30
   end_column: 46
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1204,9 +1204,9 @@ methods:
   mode: if_missing
   signatures: []
 - path: app/models/orchestration/pipeline_run.rb
-  line: 33
+  line: 28
   column: 5
-  end_line: 33
+  end_line: 28
   end_column: 98
   source_path: app/models/orchestration/pipeline_run.rb
   owner: Orchestration::PipelineRun
@@ -1485,9 +1485,9 @@ gaps:
   source: Chat
   message: 'association Chat.ruby_llm_usages: no unique literal declaration'
 - path: app/models/embedding.rb
-  line: 5
+  line: 2
   column: 3
-  end_line: 5
+  end_line: 2
   end_column: 44
   source_path: app/models/embedding.rb
   source: Embedding

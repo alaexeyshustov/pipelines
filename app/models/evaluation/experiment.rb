@@ -14,7 +14,6 @@ module Evaluation
 
     serialize :metadata, coder: JSON
 
-    # Share of dataset samples that must be sampled and graded for a run to count as completed.
     COMPLETION_THRESHOLD = 0.8
 
     aasm column: :status do

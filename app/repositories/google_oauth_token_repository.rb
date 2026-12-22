@@ -1,5 +1,5 @@
 # The token store googleauth's UserAuthorizer expects (load, store, delete), injected into Emails::GmailAuth from
-# config/initializers/emails.rb (ADR 0022). It serves that infra port, not orchestration, so it returns the token JSON
+# config/initializers/emails.rb (ADR 0025). It serves that infra port, not orchestration, so it returns the token JSON
 # string rather than a record. Writes are an atomic upsert: concurrent refreshes leave one row, and the last write wins.
 module GoogleOauthTokenRepository
   # The token JSON stored under +key+, or nil. A token that cannot be decrypted (missing or rotated encryption key)

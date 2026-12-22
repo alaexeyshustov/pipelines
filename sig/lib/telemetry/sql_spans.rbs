@@ -1,0 +1,10 @@
+module Telemetry
+  module SqlSpans
+    EVENT: String
+
+    def self.subscribe: (OpenTelemetry::Trace::Tracer tracer) -> void
+    def self.record: (OpenTelemetry::Trace::Tracer tracer, ActiveSupport::Notifications::Event event) -> void
+    def self.record_span: (OpenTelemetry::Trace::Tracer tracer, Hash[Symbol, String | Exception | nil] payload, Time start, Time finish) -> void
+    def self.attributes: (Hash[Symbol, String | Exception | nil] payload) -> Hash[String, String]
+  end
+end

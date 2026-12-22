@@ -8,12 +8,10 @@ gem "neighbor"
 gem "aasm", "~> 6.0"
 gem "view_component", "~> 4.6"
 
-# LLM
 gem "ruby_llm", "~> 2.2.3"
 gem "schematist"
 gem "ruby_llm-monitoring"
 
-# Email providers
 gem "google-apis-gmail_v1"
 gem "googleauth"
 # representable (via google-apis-core) requires multi_json without declaring it; googleauth >= 1.17 no longer pulls it in
@@ -23,22 +21,19 @@ gem "net-imap", "~> 0.4"
 gem "mail", "~> 2.8"
 gem "nokogiri"
 
-# Web server (require: false prevents the railtie from loading — Ruby 4.0 constant lookup incompatibility)
+# require: false prevents the railtie from loading — Ruby 4.0 constant lookup incompatibility
 gem "falcon", require: false
 
-# Pagination
 gem "pagy"
 gem "diffy"
 gem "csv"
 
-# Assets
 gem "propshaft"
 gem "jsbundling-rails"
 gem "tailwindcss-rails"
 gem "turbo-rails"
 gem "stimulus-rails"
 
-# Pipeline
 gem "async"
 gem "fugit"
 gem "solid_queue"
@@ -46,7 +41,13 @@ gem "mission_control-jobs"
 gem "dotenv-rails"
 gem "dry-cli"
 
-# Authentication
+gem "opentelemetry-sdk"
+gem "opentelemetry-exporter-otlp"
+gem "opentelemetry-instrumentation-rack"
+gem "opentelemetry-instrumentation-action_pack"
+gem "opentelemetry-instrumentation-active_job"
+gem "opentelemetry-instrumentation-faraday"
+
 gem "bcrypt", "~> 3.1"
 
 group :development, :test do
@@ -72,7 +73,7 @@ group :development do
   gem "rubocop-rspec", require: false
   gem "rubocop-rspec_rails", require: false
   gem "rubocop-on-rbs", "~> 2.2", require: false
-  gem "steep", "~> 2.1", require: false
+  gem "steep", "~> 2.2", require: false
   gem "rbs_rails", "~> 0.13.1"
   # 0.x is an evaluation trial upstream; pin exactly and regenerate .rigor-baseline.yml on bump (GH #171).
   gem "rigortype", "0.4.9", require: false

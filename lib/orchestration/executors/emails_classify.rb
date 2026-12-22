@@ -1,7 +1,5 @@
 module Orchestration
   module Executors
-    # Step 2 of the Email Ingestion pipeline (ADR 0018): Tags::Classify for each pending or failed email among the
-    # ids of step 1. Per-email failures are reported in the output, they do not fail the step.
     class EmailsClassify
       include Orchestration::Executable
       include ClassifyRecords

@@ -1,7 +1,4 @@
 module TagPages
-  # The preset filters of a tag page (query string params): subtag chip, type, date range, FTS query.
-  # Unparseable dates fall back to the defaults instead of failing the page. A missing from is DEFAULT_DAYS before
-  # to (or before today without a to), so an old to date never gives an inverted range.
   class FilterForm < ::BaseForm
     DEFAULT_DAYS = 90
     TYPES = %w[email document].freeze
@@ -20,6 +17,7 @@ module TagPages
       subtag.presence
     end
 
+    # Anchor on +to+ when present so an old +to+ date never produces an inverted range.
     def from_date
       from || ((to || Time.zone.today) - DEFAULT_DAYS)
     end
@@ -36,7 +34,6 @@ module TagPages
       type != "email"
     end
 
-    # The explicitly chosen filters, for building chip links.
     def to_params
       { q: query, subtag: subtag_name, type: TYPES.include?(type) ? type : nil, from: from, to: to }.compact_blank
     end

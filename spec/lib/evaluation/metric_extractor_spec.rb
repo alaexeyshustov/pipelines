@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# `:llm` examples run against a local model with LLM_TEST_BACKEND=ollama; the rest pin the hosted request body or
-# stub invalid output.
 RSpec.describe Evaluation::MetricExtractor do
   let(:agent_name) { "Emails::ClassifyAgent" }
   let(:instructions) { "You are an email classifier. Classify emails by subject." }

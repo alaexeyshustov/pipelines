@@ -1,7 +1,6 @@
 module RuboCop
   module Cop
     module App
-      # Forbids .all.each in job classes; use find_each for memory-safe batch iteration.
       class NoAllEachInJob < Base
         MSG = "Do not use `.all.each` in jobs; use `find_each` for memory-safe batch iteration.".freeze
 

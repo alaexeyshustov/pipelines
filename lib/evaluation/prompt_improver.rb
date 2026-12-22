@@ -62,8 +62,6 @@ module Evaluation
       }
     end
 
-    # Score is the normalized 0.0..1.0 grade; the justification is the Grader's derived text (level description +
-    # percentages), the only "reason" the native judge provides.
     def score_entry(justification)
       result = justification.evaluation_result
       {

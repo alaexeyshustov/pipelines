@@ -1,4 +1,3 @@
-// Preview routes served by ViewComponent (spec/components/previews). All data is fake and inline.
 export const primitives = [
   'button',
   'badge',

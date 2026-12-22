@@ -17,13 +17,10 @@ class Tag < ApplicationRecord
 
   validates :name, presence: true, uniqueness: true
 
-  # Minimum probability for Tags::Classifier to keep a tag: Setting "tagging_threshold", then ENV TAGGING_THRESHOLD,
-  # then 0.35.
   def self.threshold
     Float(Setting.fetch("tagging_threshold") || ENV.fetch("TAGGING_THRESHOLD", DEFAULT_THRESHOLD))
   end
 
-  # Idempotent: creates the fixed tags and starter subtags if missing.
   def self.seed_defaults!
     transaction do
       tags = where(name: STARTER_SUBTAGS.keys).index_by(&:name)

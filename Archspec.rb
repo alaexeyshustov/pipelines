@@ -13,7 +13,7 @@ architecture :layered, layers: {
   tools:       "app/tools/**/*.rb",
   persistence: "app/repositories/**/*.rb",
   domain:      "app/models/**/*.rb",
-  infra:       %w[lib/emails/**/*.rb lib/embeddings/**/*.rb]
+  infra:       %w[lib/emails/**/*.rb lib/embeddings/**/*.rb lib/async/**/*.rb lib/telemetry/**/*.rb]
 }
 architecture :ruby_conventions
 

@@ -6,7 +6,6 @@ class GistUploader
   API_VERSION = "2022-11-28".freeze
   GIST_ID_FORMAT = /\A[a-f0-9]{1,64}\z/i
 
-  # Network failures and malformed HTTP responses, rescued at the +call+ boundary and returned as the Result's error.
   # Net::HTTPBadResponse and Net::HTTPHeaderSyntaxError are not Net::ProtocolErrors, so each is listed.
   NETWORK_ERRORS = [
     IOError, SystemCallError, SocketError, Timeout::Error, OpenSSL::SSL::SSLError,
@@ -30,8 +29,6 @@ class GistUploader
     new(token: ENV.fetch("GITHUB_TOKEN"), gist_id: ENV["GIST_ID"], filename: filename)
   end
 
-  # Result with the gist's html_url, or with an ApiError (InvalidGistId, a GitHub error, a public gist) or a network
-  # error and no url.
   def call(content)
     error = invalid_id_error || public_gist_error
     return failure(error) if error
@@ -51,7 +48,6 @@ class GistUploader
     InvalidGistId.new("Invalid gist ID") unless id.nil? || GIST_ID_FORMAT.match?(id)
   end
 
-  # Never overwrite a public gist: an ApiError when the gist is public or cannot be read, nil otherwise.
   def public_gist_error
     return unless @gist_id
 
@@ -68,7 +64,6 @@ class GistUploader
     request(:post, "/gists", body.merge(description: "Job interviews tracker", public: false))
   end
 
-  # The response object, or an ApiError for a failed or unreadable response.
   def request(method, path, body = nil)
     uri = URI("#{GITHUB_API}#{path}")
     res = build_http_client(uri).request(build_http_request(method, uri, body))

@@ -163,9 +163,7 @@ lib_dir="$profiles_root/lib"
 # gems/node_modules from another architecture are never reused.
 sandbox_arch="amd64"
 sandbox_platform="linux/$sandbox_arch"
-# The per-box volumes (bundle, node_modules with pnpm's store inside it, and
-# the Claude home) are named by db_helper (get_worktree --volumes), so recreate and cleanup remove
-# exactly these. Nothing is shared between boxes.
+# Volume names come from db_helper so recreate and cleanup remove the exact same set; nothing is shared between boxes.
 IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_helper" get_worktree "$identifier" --volumes="$profile")"
 [[ -n "$bundle_volume" && -n "$node_modules_volume" && -n "$home_volume" ]] \
   || fail "Sandbox registry returned invalid volume names for $container_name"
@@ -228,8 +226,6 @@ restore_terminal() {
 
   stty "$saved_terminal_state" 2>/dev/null || stty sane 2>/dev/null || true
   if [[ -t 1 ]]; then
-    # Leave the alternate screen, restore normal cursor keys and keypad, show
-    # the cursor, stop mouse reporting, and reset the scroll region/attributes.
     printf '\033[?1049l\033[?1l\033>\033[?25h\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[r\033[0m'
   fi
   saved_terminal_state=""

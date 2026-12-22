@@ -1,44 +1,5 @@
 #!/usr/bin/env ruby
 
-# Stub for podman. Happy-path defaults: rootful engine, one machine whose SSH
-# port matches the default root connection, the shared network present and
-# labelled (podman7, 10.89.7.0/24, gateway 10.89.7.1), the egress gateway
-# running with STUB_GATEWAY_FINGERPRINT and attached at 10.89.7.2, exec ready.
-#
-# Knobs:
-#   STUB_PODMAN_LOG=<file>             append each invocation's arguments, one line per call
-#   STUB_PODMAN_IMAGE_MISSING=true     `image exists` fails, forcing a build
-#   STUB_PODMAN_ENV_LOG=<file>         record NAME=value, NUL-terminated, for each `--env NAME` of `run`
-#   STUB_PODMAN_STATE_DIR=<dir>        stateful: network create/connect, run, start, stop and rm are
-#                                      recorded under containers/ and network.json. Tests may write
-#                                      containers/<name>.json directly:
-#                                      {"Name":..,"Id":..,"State":{"Status":..},"Config":{"Labels":{..}},
-#                                       "NetworkIPs":{"<network>":"<ip>"}}
-#   STUB_PODMAN_ROOTLESS=true          `info` reports a rootless engine
-#   STUB_PODMAN_CONNECTION_URI=<uri>   URI of the default system connection
-#   STUB_PODMAN_NETWORK=absent         the shared network does not exist until `network create`
-#   STUB_PODMAN_NETWORK_JSON=<json>    verbatim `network inspect` output (overrides everything else)
-#   STUB_PODMAN_GATEWAY=absent|running|exited|unmanaged   initial gateway container (default running);
-#                                      unmanaged = running without the sandbox labels
-#   STUB_GATEWAY_FINGERPRINT=<fp>      value of the gateway-config label on a managed gateway
-#   STUB_PODMAN_GATEWAY_UNREADY=true|exited   `exec` fails; exited also flips the gateway to exited
-#   STUB_PODMAN_BUILD_FAILURE=true     `build` fails
-#   STUB_FIREWALL_FAILURE=true         `machine ssh ... nft -f -` fails
-#   STUB_PODMAN_NFT_LOG=<file>         append stdin of `machine ssh ... nft -f -`
-#   STUB_PODMAN_DOWN=true              every call fails as if the machine were stopped
-#   STUB_PODMAN_VOLUMES=<a,b,..>       names printed by `volume ls`
-#   STUB_PODMAN_IMAGES=<repo:tag,..>   tags printed by `image list`
-#   STUB_PODMAN_IMAGE_USERS=<repo:tag=name,..>   containers printed by `container list --filter ancestor=<repo:tag>`
-#   STUB_PODMAN_STDIN_LOG=<file>       append the stdin of each `exec -i` (the credential batch), verbatim
-#   STUB_PODMAN_OP_ENV_LOG=<file>      append "<first two arguments>\t<NAME>" for each OP_* variable a call saw
-#   STUB_PODMAN_STORE_FAILURE=true     `exec -i ... gateway-cred-store` fails with a names-only message
-#
-# The gateway's credential store (stateful, like the tmpfs it stands for; needs STUB_PODMAN_STATE_DIR):
-#   `exec -i <gateway> gateway-cred-store NAME...` reads "NAME BASE64" lines and a closing "END <count>",
-#       refuses a batch whose trailer is missing or wrong, and records the NAMES (never the values) it got.
-#   `exec <gateway> gateway-cred-read --check ... NAME` succeeds only for a recorded NAME.
-#   Creating (`run`), removing (`rm`) or starting the gateway empties the store, as it empties the tmpfs.
-
 require "json"
 require "fileutils"
 require "digest"

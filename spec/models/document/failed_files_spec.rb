@@ -9,7 +9,6 @@ RSpec.describe Document::FailedFiles do
 
   def failure(source: "drive", key: "f1") = Document::ExtractionFailure.find_by!(source:, source_key: key)
 
-  # The SELECTs the block runs.
   def selects(&)
     statements = []
     callback = ->(*, payload) { statements << payload[:sql] if payload[:sql].match?(/\A\s*SELECT/i) }
@@ -188,7 +187,7 @@ RSpec.describe Document::FailedFiles do
       queries = selects { files = described_class.new("email_attachment", keys) }
 
       expect(queries.size).to eq(1)
-      expect(keys.map { |key| files.settled?(key, nil) }).to all(be(false)) # attempts 1, transient
+      expect(keys.map { |key| files.settled?(key, nil) }).to all(be(false))
     end
 
     it "loads only the given keys" do
