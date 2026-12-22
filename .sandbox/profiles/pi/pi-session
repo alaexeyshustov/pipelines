@@ -17,7 +17,6 @@ ln -sfn /opt/pi-agent/git "$PI_CODING_AGENT_DIR/git"
 [[ -f "$PI_CODING_AGENT_DIR/settings.json" ]] || cp /opt/pi-agent/settings.json "$PI_CODING_AGENT_DIR/settings.json"
 [[ -f "$PI_CODING_AGENT_DIR/pi-router.json" ]] || cp /opt/pi-agent/pi-router.json "$PI_CODING_AGENT_DIR/pi-router.json"
 
-# Seed local Ollama provider via the egress gateway's socat relay when absent.
 if [[ -n "${OLLAMA_API_BASE:-}" && ! -f "$PI_CODING_AGENT_DIR/models.json" ]]; then
   cat > "$PI_CODING_AGENT_DIR/models.json" <<JSON
 {
@@ -40,7 +39,6 @@ if [[ -n "${OLLAMA_API_BASE:-}" && ! -f "$PI_CODING_AGENT_DIR/models.json" ]]; t
 JSON
 fi
 
-# Claude Code bridge auth (long-lived OAuth token mounted read-only from host).
 seed_claude_home
 load_claude_auth
 

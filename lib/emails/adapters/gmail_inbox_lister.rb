@@ -1,6 +1,5 @@
 module Emails
   module Adapters
-    # Lists the ids of INBOX messages for incremental sync: added since a +historyId+, or received since a date.
     class GmailInboxLister
       PAGE_SIZE = 500
 
@@ -8,14 +7,11 @@ module Emails
         @service = service
       end
 
-      # Ids added to INBOX after +history_id+, without repeats.
-      # Raises Emails::HistoryExpiredError when Gmail has dropped that history (404).
       def since(history_id)
         paged_ids { |page_token| added_message_ids(list_history(history_id, page_token)) }
       end
 
-      # Ids of INBOX messages received at or after +from+ and, when given, before +before+. Epoch seconds, because a
-      # YYYY/MM/DD date is read as Pacific time.
+      # Epoch seconds, because a YYYY/MM/DD date is read as Pacific time.
       def after(from, before: nil)
         query = [ "after:#{from.to_i}", ("before:#{before.to_i}" if before) ].compact.join(" ")
         paged_ids do |page_token|
@@ -47,7 +43,6 @@ module Emails
         raise
       end
 
-      # Messages added to INBOX, or given the INBOX label (moved in from elsewhere).
       def added_message_ids(response)
         ids = Array(response&.history).flat_map { |history| messages_added(history) + messages_labelled_inbox(history) }
         [ ids, response&.next_page_token ]

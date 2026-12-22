@@ -1,16 +1,7 @@
 module Evaluation
-  # Grades one sample with the native RubyLLM::Judge: one question per active Metric of the experiment's agent,
-  # a single judgment call, one Grade per metric (scores normalized to 0.0..1.0, see GradeNormalizer).
-  #
-  # Decisions:
-  # - Justification: Judge#score / #probability / #choice return distributions, no free-text reason (OpenAI
-  #   Decisions payload has none). We do NOT run a second reviewer pass; the justification is derived
-  #   deterministically from the native answer (see #justification) and includes the description of the closest
-  #   level / chosen option, which is what the PromptImprover needs to see.
-  # - passed: Metric#minimum (0.0..1.0) is compared with the normalized score for every kind
-  #   (native Result#decision compares raw Score#score; ours is the unified scale).
-  # - tokens/cost belong to the one judgment call; they are attached to the first grade only.
-  # - Errors from the provider (RubyLLM::Error) propagate so the job can retry; a blank sample yields [].
+  # Judge responses return distributions with no free-text reason, so justifications are derived deterministically
+  # rather than running a second LLM pass. `passed` compares against the normalized 0..1 score (native
+  # Result#decision compares raw Score#score), and tokens/cost attach to the first grade only to avoid double-counting.
   class Grader
     def self.call(experiment:, dataset_sample:, sample:)
       new(experiment:, dataset_sample:, sample:).call

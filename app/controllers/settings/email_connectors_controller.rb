@@ -49,8 +49,7 @@ module Settings
       end
     end
 
-    # A missing, malformed (googleauth >= 1.17 wraps the parser error in InitializationError) or unreadable credentials
-    # file gets a generic alert.
+    # googleauth >= 1.17 wraps malformed credentials parser errors in InitializationError.
     def setup
       state = SecureRandom.urlsafe_base64(32)
       url   = Emails::Adapters::GmailSession.auth_from_env
@@ -89,7 +88,6 @@ module Settings
       expected.present? && ActiveSupport::SecurityUtils.secure_compare(params[:state].to_s, expected.to_s)
     end
 
-    # Why the callback request must not proceed, as [alert, log reason], or nil.
     def oauth_rejection(oauth)
       return [ "OAuth session expired. Please try again.", oauth_state_problem(oauth[:state]) ] unless oauth_state_valid?(oauth[:state])
 

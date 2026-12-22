@@ -1,7 +1,6 @@
 require "rails_helper"
 
 RSpec.describe Evaluation::Percentile do
-  # Nearest rank: sorted[(p * n).ceil - 1]. Signature assumed: Percentile.call(values, p) with p in 0..1.
   describe ".call" do
     it "returns nil for empty input" do
       expect(described_class.call([], 0.5)).to be_nil

@@ -1,9 +1,5 @@
 module Evaluation
-  # Adapts dataset samples to native RubyLLM::Evaluation cases.
-  #
-  # Case names are "sample-<id>": stable across runs and unique per dataset sample.
-  # DatasetSample has no reference-answer column, so expected_output is never set;
-  # the reference tool trace travels in metadata[:expected_tool_calls].
+  # DatasetSample has no reference-answer column, so expected_output is unset and expected_tool_calls rides in metadata.
   module DatasetCases
     def self.call(dataset:)
       dataset.dataset_samples.order(:id).map { |sample| for_sample(sample) }

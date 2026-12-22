@@ -1,7 +1,5 @@
 module Orchestration
-  # What the run dialog tells the user next to a field, from the first step's executor: an executor that defines
-  # +run_hints+ (a Hash of input field => text) is asked, once. Only the first action of the first enabled step is
-  # consulted, because only its input comes from the run form. Anything else gives no hints.
+  # Only the first action of the first enabled step is consulted because only its input comes from the run form.
   class RunHints
     def self.call(pipeline)
       new(pipeline).call

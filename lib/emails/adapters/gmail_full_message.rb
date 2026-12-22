@@ -1,7 +1,5 @@
 module Emails
   module Adapters
-    # A Gmail message with everything an +Email+ row needs: plain-text and html bodies, a link to open it in the
-    # web client and a parsed +Date+ (the Date header, else Gmail's +internalDate+).
     class GmailFullMessage
       WEB_URL = "https://mail.google.com/mail/u/0/#inbox/".freeze
 

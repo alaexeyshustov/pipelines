@@ -13,7 +13,6 @@ module Orchestration
 
     scope :active, -> { where(status: ACTIVE_STATUSES) }
 
-    # Fails the pending and running action runs of the pipeline runs with +pipeline_run_ids+; returns how many.
     def self.fail_active(pipeline_run_ids, error, finished_at)
       active.where(pipeline_run_id: pipeline_run_ids).update_all(status: "failed", error:, finished_at:, updated_at: finished_at)
     end

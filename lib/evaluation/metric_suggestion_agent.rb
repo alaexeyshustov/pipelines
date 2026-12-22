@@ -1,7 +1,4 @@
 module Evaluation
-  # Suggests metrics shaped like Evaluation::Metric rows: kind (probability | score | choice), levels / options
-  # and a pass threshold. Options are an array here (strict schemas have no free-form maps); the suggester turns
-  # them into the {option => {description, value}} hash stored in Metric#levels.
   class MetricSuggestionAgent < AuxiliaryAgent
     temperature 0
 

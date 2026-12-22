@@ -3,8 +3,6 @@ require "json"
 require "open3"
 require "benchmark"
 
-# Hardening pins for guard-bash: fail closed, gh allowlist, looser git/command
-# matching, heredocs as data. Outcomes: :allow, :ask, :block (see guard_bash_test.rb).
 class GuardBashHardeningTest < Minitest::Test
   GUARD = File.expand_path("../profiles/lib/claude/hooks/guard-bash", __dir__)
 
@@ -12,7 +10,6 @@ class GuardBashHardeningTest < Minitest::Test
     depth.times.reduce(leaf) { |inner, _| %(bash -c "$(#{inner})") }
   end
 
-  # 1. Fail closed ---------------------------------------------------------
   FAIL_CLOSED_COMMANDS = {
     "eval_2000_deep_push" => ("eval " * 2000) + "git push",
     "bash_c_25_deep_push" => nest_subshell("git push", 25),
@@ -61,7 +58,6 @@ class GuardBashHardeningTest < Minitest::Test
     assert_operator elapsed, :<, 2.0, "20000-deep eval chain took #{elapsed.round(2)}s"
   end
 
-  # 2. gh allowlist --------------------------------------------------------
   GH_ALLOWED = [
     "gh issue view 1", "gh issue list", "gh issue status", "gh pr view 1", "gh pr list",
     "gh pr diff 1", "gh pr status", "gh pr checks 1", "gh search issues foo", "gh search prs foo",
@@ -81,7 +77,6 @@ class GuardBashHardeningTest < Minitest::Test
     "bash -c 'gh gist create f'"
   ].freeze
 
-  # 3. Looser git / command matching --------------------------------------
   CMD_BLOCKED = [
     "/usr/bin/git push --force", "/usr/bin/git reset --hard", "/usr/local/bin/git clean -fd",
     "git --literal-pathspecs push --force", "git --exec-path=/x push -f", "git --no-lazy-fetch reset --hard",
@@ -105,7 +100,6 @@ class GuardBashHardeningTest < Minitest::Test
     "/usr/bin/git status"
   ].freeze
 
-  # 4. Heredocs are data ---------------------------------------------------
   HD_BLOCKED = [
     "git reset --hard && cat <<'EOF'\nit's\nEOF",
     "git push --force && cat <<'EOF'\nit's\nEOF",
@@ -141,7 +135,6 @@ class GuardBashHardeningTest < Minitest::Test
     "not json: git reset --hard"
   ].freeze
 
-  # Minor fixes ------------------------------------------------------------
   MINOR_ALLOWED = ["git restore --staged .", "git clean -n -f", "git clean -fn", "git clean --dry-run -f"].freeze
   MINOR_ASKED = ["git push -- -f"].freeze
   MINOR_BLOCKED = [

@@ -12,8 +12,7 @@ module Emails
         fields.merge(snippet: decoded.to_s[0, 200]) # : message
       end
 
-      # The message with its decoded text +body+. A multipart snippet is the start of that body, not of the raw MIME;
-      # a single part keeps its snippet (the first 200 characters of its decoded body).
+      # Multipart @mail.body is raw MIME, so take the snippet from the decoded text body instead.
       def to_message
         body = ImapBodyParser.new(@mail).body
         snippet = @mail.multipart? ? body[0, 200] : @mail.body&.decoded.to_s[0, 200] # : String?

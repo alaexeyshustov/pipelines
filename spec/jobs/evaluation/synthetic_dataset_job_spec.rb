@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# `:llm` examples run against a local model with LLM_TEST_BACKEND=ollama, which may not answer with a bare JSON
-# array; the rest pin the hosted request body or stub specific outputs.
 RSpec.describe Evaluation::SyntheticDatasetJob do
   let(:draft_token)   { "tok_xyz789" }
   let(:agent_name)    { "Emails::ClassifyAgent" }

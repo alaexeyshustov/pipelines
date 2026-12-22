@@ -32,8 +32,6 @@ module Orchestration
       steps.includes(step_actions: { action: :agent }) # : Step::relation
     end
 
-    # Ids of the enabled steps that can start on their own: the first one always, any other once the previous enabled
-    # step completed in the latest run's source chain.
     def startable_step_ids
       enabled = enabled_steps.includes(:step_actions).to_a
       latest = latest_run
@@ -50,7 +48,6 @@ module Orchestration
       steps.detect(&:enabled?)&.id == step.id
     end
 
-    # Whether a run started on +step+ (a full run without one) takes the initial input: only the first enabled step does.
     def asks_initial_input?(step = nil)
       initial_input_schema.present? && (step.nil? || first_enabled_step?(step))
     end

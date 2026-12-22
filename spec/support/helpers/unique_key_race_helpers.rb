@@ -1,6 +1,4 @@
-# Simulates a concurrent insert of the same unique key: the uniqueness validation passes, then the INSERT fails.
 module UniqueKeyRaceHelpers
-  # The first #save of a +model+ record built from now on raises ActiveRecord::RecordNotUnique; later saves run.
   def raise_not_unique_on_first_save(model)
     raised = false
     allow(model).to receive(:new).and_wrap_original do |new, *args, &block|

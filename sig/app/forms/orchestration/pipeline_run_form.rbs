@@ -1,6 +1,5 @@
 module Orchestration
   class PipelineRunForm < BaseForm
-    # What the run dialog posts or the CLI parses: field name => raw value (a String, or an Array of Strings).
     type raw_input = Hash[String, String | Array[String]]
 
     include SteepHacks

@@ -1,6 +1,5 @@
 module Evaluation
   class Grader
-    # Persists Grades: one EvaluationResult (+ Justification) per grade, in one transaction via insert_all!.
     class ResultWriter
       EVALUATOR_CLASS = "Evaluation::Grader".freeze
 

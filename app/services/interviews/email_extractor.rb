@@ -1,19 +1,3 @@
-# Upserts the Interview a job_application-tagged Email belongs to (ADR 0013, GH #228); nothing per email is stored
-# except +emails.interview_id+.
-#
-# - One structured-output LLM call (company, job title, action) with the email subject, sender, date and body.
-# - Company and job title are normalised first (Interview.normalize_name: no gender markers such as
-#   "(m/w/d)"), so the LLM's variants of one posting land on one Interview, and stored that way.
-# - Matched to an existing Interview by the normalised company + job title, case-insensitive (the legacy
-#   reconciler's rule), else created as +pending_reply+. Rows stored before the normalisation keep their old text and
-#   only match when it equals the normalised one.
-# - The action moves the status forward only (an old "apply" confirmation never undoes a rejection) and fills dates
-#   from the email date: applied_at (earliest), rejected_at, the next free interview slot.
-# - Idempotent: an email already linked to an Interview is not sent to the LLM again, and an interview date that is
-#   already recorded is not added twice.
-# - Emails without the job_application tag, or where the LLM finds no company/job title, are left alone.
-# - Provider and transport errors (RubyLLM::Error, ApplicationJob::TRANSPORT_ERRORS) are returned as the Result's
-#   error; they happen before anything is written.
 class Interviews::EmailExtractor
   Result = Data.define(:interview, :error) { include ServiceResult }
   ERRORS = [ RubyLLM::Error, *ApplicationJob::TRANSPORT_ERRORS ].freeze
@@ -21,7 +5,7 @@ class Interviews::EmailExtractor
   TAG = "job_application".freeze
   MAX_CHARS = 8_000
   INTERVIEW_SLOTS = %i[first_interview_at second_interview_at third_interview_at fourth_interview_at].freeze
-  # Order in which a status may replace another; a later action never moves the status to a lower rank.
+  # Status only advances forward so an older email never undoes a later stage (e.g. rejection).
   STATUS_RANK = { "pending_reply" => 0, "having_interviews" => 1, "offer_received" => 2, "rejected" => 3 }.freeze
   ACTION_STATUS = {
     "interview" => "having_interviews", "offer" => "offer_received", "rejection" => "rejected"

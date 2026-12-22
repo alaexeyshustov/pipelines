@@ -13,17 +13,14 @@ class Interview < ApplicationRecord
     first_interview_at second_interview_at third_interview_at fourth_interview_at
   ].freeze
 
-  # Gender markers job ads append to titles: "(m/w/d)", "[f/m/x]", "(all genders)", "(gn)" and the bare "- m/w/d".
   GENDER_MARKER = %r{
     \s*[(\[]\s*(?:(?:[mwfdxi]\s*/\s*){1,2}[mwfdxi][*+]?|all\s+genders?|alle\s+geschlechter|gn)\s*[)\]]
     | (?<![\w/])(?:[mwfdxi]/){1,2}[mwfdxi](?![\w/])
   }xi
   TRAILING_SEPARATORS = /[\s\-\u2013\u2014,:|]+\z/
 
-  # Company and job title as the LLM reports them vary ("Backend Engineer (m/w/d)" vs "Backend Engineer"), which
-  # would split one application into several Interviews. This drops gender markers, trims dangling separators and
-  # squishes whitespace. Other parenthesised text ("Engineer (Backend)") is kept: it distinguishes real postings. A
-  # value that would become empty is only squished.
+  # Strip LLM-varied gender markers ("(m/w/d)") so one application doesn't split into multiple Interviews,
+  # while keeping other parenthesised text ("Engineer (Backend)") that distinguishes real postings.
   def self.normalize_name(value)
     squished = value.to_s.squish
     name = squished.gsub(GENDER_MARKER, " ").sub(TRAILING_SEPARATORS, "").squish
@@ -32,7 +29,6 @@ class Interview < ApplicationRecord
 
   def self.tool_column_names = COLUMN_NAMES
 
-  # Columns an LLM may write; the primary key is excluded.
   def self.tool_writable_column_names = COLUMN_NAMES - [ "id" ]
 
   def self.as_rows(scope = all)

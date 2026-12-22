@@ -64,8 +64,6 @@ RSpec.shared_context 'with gmail configured' do
   after  { teardown_gmail }
 end
 
-# Gmail paths are server config (GMAIL_CREDENTIALS_PATH / GMAIL_TOKEN_PATH), never request or row input. Override the
-# lets to point an example somewhere else; the token file lives in a throwaway directory.
 RSpec.shared_context 'with gmail paths from env' do
   let(:gmail_credentials_path) { GmailHelpers::CREDENTIALS_PATH }
   let(:gmail_token_dir)        { Dir.mktmpdir('gmail_token') }

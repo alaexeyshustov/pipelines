@@ -1,6 +1,4 @@
 module Orchestration
-  # Imports pipelines from the hash produced by PipelineExporter (string keys, as JSON.parse returns).
-  # All-or-nothing: the whole file runs in one transaction. Never raises for bad input.
   class PipelineImporter
     Result = Data.define(:pipelines, :errors)
 

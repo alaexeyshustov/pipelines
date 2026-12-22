@@ -1,6 +1,4 @@
 module Evaluation
-  # Cost / token usage, agent latency and cost, and pass rates shown next to the scores of an experiment (see
-  # ExperimentUsageQuery, ExperimentMeasurementsQuery, PassRateQuery, MetricPassRateQuery).
   module ExperimentStats
     extend ActiveSupport::Concern
     include Evaluation::ActivePromptLookup
@@ -20,7 +18,6 @@ module Evaluation
       @measurements = measurements_by_experiment(experiment)[experiment.id]
     end
 
-    # Measurements of several experiments in one query, by experiment id.
     def measurements_by_experiment(*experiments)
       ExperimentMeasurementsQuery.call(experiment_ids: experiments.map(&:id)).by_experiment
     end

@@ -5,13 +5,10 @@ module Emails
         @payload = payload
       end
 
-      # Plain text: text/plain parts when present, otherwise the HTML turned
-      # into text by Emails::HtmlText (as ImapBodyParser does). Use #html for the raw markup.
       def body
         extract_body(@payload)
       end
 
-      # The text/html content, or nil when the message has none.
       def html
         found = html_parts(@payload)
         found.empty? ? nil : found.join("\n\n")
@@ -67,8 +64,7 @@ module Emails
         end
       end
 
-      # Gmail hands the body over as raw bytes (ASCII-8BIT): label them with the charset of the part's Content-Type
-      # header (UTF-8 when absent or unknown), then transcode to UTF-8 and scrub what is still invalid.
+      # Gmail returns raw ASCII-8BIT bytes, so label with the Content-Type charset before transcoding to UTF-8.
       def decode_body(data, part)
         return "" if data.blank?
 

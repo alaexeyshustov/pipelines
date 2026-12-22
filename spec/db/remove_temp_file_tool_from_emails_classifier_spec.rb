@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# Assumes the planned data migration db/migrate/<timestamp>_remove_temp_file_tool_from_emails_classifier.rb defining
-# RemoveTempFileToolFromEmailsClassifier (GH #299). The timestamp is unknown until it is written, so the file is globbed.
 MIGRATION_FILE = Dir[Rails.root.join("db/migrate/*_remove_temp_file_tool_from_emails_classifier.rb").to_s].first
 require MIGRATION_FILE if MIGRATION_FILE
 

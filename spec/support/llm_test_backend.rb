@@ -2,22 +2,6 @@ require "net/http"
 require "json"
 require "uri"
 
-# Opt-in live LLM mode: `LLM_TEST_BACKEND=ollama bundle exec rspec` runs only the `:llm`-tagged examples, against a
-# local Ollama (OLLAMA_API_BASE, default http://localhost:11434/v1; OLLAMA_TEST_MODEL, default qwen3).
-# Without the env var nothing changes: cassettes and stubs, no network.
-#
-# Decisions:
-# - LlmModels.* are routed through ENV before the app loads (rails_helper calls .route_models!): agent classes
-#   read LlmModels when they load, so a later stub would come too late. Evaluation fallbacks are forced blank
-#   whatever the developer's env says, so a failing local call cannot reach a hosted fallback. The judge is
-#   routed too, but Judge::ModelChoice still falls back to hosted jev-latest unless the registry lists the local
-#   model as a `judgment` model; the tagged grader example skips then.
-# - Only `:llm` examples run: the happy paths of agents, evaluation chats and the judge. Untagged LLM specs pin
-#   hosted wire formats (Mistral/OpenAI request bodies) or stub failure responses (fallbacks, invalid output).
-# - The Ollama host bypasses VCR and WebMock; a hosted LLM request raises instead of replaying a cassette.
-#   Other cassettes (Gmail, GitHub) still replay.
-# - An unreachable Ollama, a model that is not pulled, or one that rejects structured output (agents need it;
-#   e.g. models on Ollama's MLX runner) skips the examples with the reason.
 module LlmTestBackend
   # Every ENV var LlmModels reads; spec/lib/llm_models_spec.rb fails when they drift.
   ROUTED_MODEL_VARS = %w[EMAILS_AGENT_MODEL RECORDS_AGENT_MODEL EVALUATION_LLM_MODEL JUDGE_LLM_MODEL].freeze
@@ -31,7 +15,6 @@ module LlmTestBackend
   class << self
     def ollama? = ENV["LLM_TEST_BACKEND"] == "ollama"
 
-    # True inside an `:llm` example that talks to a real Ollama; loosen assertions on model output then.
     def live? = ollama? && unavailable_reason.nil?
 
     def api_base = ollama? ? ENV.fetch("OLLAMA_API_BASE", "http://localhost:11434/v1") : OFFLINE_API_BASE
@@ -40,10 +23,8 @@ module LlmTestBackend
 
     def model = "ollama/#{model_id}"
 
-    # The model an `:llm` example should configure: the local one in ollama mode, else the recorded one.
     def model_for(recorded) = ollama? ? model : recorded
 
-    # Where an `:llm` example's request goes, and the model id in its body: Ollama in ollama mode, else the stub.
     def completions_url_for(hosted) = ollama? ? "#{api_base.delete_suffix('/')}/chat/completions" : hosted
 
     def request_model_for(hosted) = ollama? ? model_id : hosted

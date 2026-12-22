@@ -7,7 +7,6 @@ RSpec.describe Embeddings::Embed do
 
   def vector(seed) = Array.new(Embeddings::Client::DIMENSIONS) { |i| i == seed ? 1.0 : 0.0 }
 
-  # Answers every request with one vector per input text.
   def stub_ollama
     stub_request(:post, url).to_return do |request|
       inputs = JSON.parse(request.body).fetch("input")

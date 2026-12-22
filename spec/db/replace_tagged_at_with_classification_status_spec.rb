@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# Assumes the planned migration db/migrate/<timestamp>_replace_tagged_at_with_classification_status.rb defining
-# ReplaceTaggedAtWithClassificationStatus (GH #248). The timestamp is unknown until it is written, so the file is globbed.
 CLASSIFICATION_STATUS_MIGRATION_FILE = Dir[Rails.root.join("db/migrate/*_replace_tagged_at_with_classification_status.rb").to_s].first
 require CLASSIFICATION_STATUS_MIGRATION_FILE if CLASSIFICATION_STATUS_MIGRATION_FILE
 

@@ -1,7 +1,4 @@
 module Evaluation
-  # Suggests Metric attributes for an agent. Output is schema-constrained (MetricSuggestionAgent); this class
-  # only maps it to Metric columns: kind, levels (score: Array, choice: {option => {description, value}},
-  # probability: nil), weight, minimum. Any failure (no prompt, an LLM or parsing error) is returned as an Error.
   class MetricSuggester
     Result = Data.define(:metrics, :error) { include ServiceResult }
 

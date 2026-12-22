@@ -1,26 +1,23 @@
 # ADR 0022: OpenTelemetry telemetry, content-free
 
 ## Status
-Accepted (GH #269, first PR: propagation spike and initializer). The Prosopite part is a decision for the later PR of the same issue.
+Accepted (GH #269: propagation, usage workflows, initializer). Prosopite-in-production and backend/Kamal deploy remain follow-up PRs of GH #269.
 
 ## Context
-Pipeline runs fan out into parallel `Async` fibers, call LLMs over Faraday and run SQL on SQLite. The issue asks for traces of a run (job, steps, SQL, LLM calls) and of requests. The data is personal (email bodies, OAuth codes), so a span must never carry it. The spike checked the claims U1 to U12 against the gem sources; results are in [the plan](../plans/gh-269-integrate-telemetry-dashboard.md#spike-results).
+Pipeline runs fan out across parallel `Async` fibers, call LLMs via Faraday, and query SQLite on personal email/document data. Traces must link jobs, steps, SQL, and HTTP/LLM calls without ever recording email bodies, SQL literals, OAuth codes, or prompts.
 
 ## Decision
-- **OpenTelemetry SDK in every environment, exporter only when asked.** `config/initializers/opentelemetry.rb` exports over OTLP only if `!Rails.env.test? && ENV["OTEL_EXPORTER_OTLP_ENDPOINT"]`. The exporter is built by hand and `OTEL_TRACES_EXPORTER` is pinned to `none`, so the SDK's default (`otlp`) never applies, and the test env builds none. Specs attach an in-memory exporter (`spec/support/opentelemetry.rb`).
-- **Instrumentations:** Rack, ActionPack, Active Job (`span_naming: :job_class`), Faraday (no HTTP span otherwise; one span per retry attempt; covers Gmail/Drive through google-apis-core; paths keep opaque message and file ids; outbound requests carry `traceparent`), and `RubyLLM::OpenTelemetry.enable(content: false)` for `chat`, `invoke_workflow` and tool spans. No bridge from `/ruby_llm/` notifications is needed.
-- **SQL spans are our own** (`Telemetry::SqlSpans`, from `sql.active_record`). The `active_record` instrumentation has ORM spans only; the third-party `sqlite3` instrumentation (0.1.0) wraps `SQLite3::Database#execute`, which Rails' prepared statements bypass. The span has the operation and Rails' query name, never the statement, because even an obfuscated statement is a text we do not control. Queries outside a trace get no span.
-- **Async propagation by patch, not the `traces` backend.** OpenTelemetry keeps its context in a `Fiber` ivar, which `Async` children do not inherit. `Async::Helpers.with_semaphore` and `with_barrier` capture `OpenTelemetry::Context.current` before the reactor starts and attach it in every child. The `traces-backend-open_telemetry` gem would also pass the context, but adds an `async.task` span between every parent and child, and is selected by the `TRACES_BACKEND` environment variable, read when `traces` loads.
-- **Nothing sensitive on a span:**
-  - `Telemetry::SpanRedaction` (prepended to the SDK `Span` and `Tracer`) replaces `Span#record_exception`, keeping `exception.type` and the stack frames as `exception.stacktrace` (built from `backtrace`, never `full_message`). The message is dropped: it can hold SQL literals or email text. An exception that was never raised has no stacktrace.
-  - `/up` is untraced (Rack `untraced_endpoints`).
-  - The same module rewrites `url.query` to `[FILTERED]` and strips the query from `http.target`, `http.url` and `url.full` where attributes are written (Rack has no option for this). A span processor cannot do it: `on_finishing` runs under the span's lock, so a write from it deadlocks.
-  - Active Job spans carry no arguments (checked in the spec).
-- **Layer:** `lib/async` and `lib/telemetry` join `infra` in `Archspec.rb` ([ADR 0011](0011-archspec-layers.md)). The initializer loads `lib/telemetry` with `require_relative` because `lib/` is not autoloadable while initializers run.
-- **Runtime N+1 detection (Prosopite in production), planned for step 4:** log-only. It never raises, never logs `queries` (raw SQL), logs the normalized fingerprint, and adds a span event. It is not part of this PR.
+- **Opt-in export:** `config/initializers/opentelemetry.rb` configures the SDK in all envs, pins `OTEL_TRACES_EXPORTER=none` (avoiding implicit default export), and builds an OTLP exporter only when `!Rails.env.test? && ENV["OTEL_EXPORTER_OTLP_ENDPOINT"]`. Specs use an in-memory exporter (`spec/support/opentelemetry.rb`).
+- **Instrumentations:** Rack (`/up` untraced), ActionPack, Active Job (`span_naming: :job_class`, no arguments), Faraday (required because `RubyLLM::OpenTelemetry` omits `request.ruby_llm`; gives one span per retry attempt plus Gmail/Drive/googleauth HTTP; sends `traceparent`), and `RubyLLM::OpenTelemetry.enable(content: false)`.
+- **Custom SQL spans (`Telemetry::SqlSpans`):** Subscribes to `sql.active_record` inside active traces only, recording operation and query name — never SQL text. Rejected contrib `active_record` (ORM spans only) and third-party `sqlite3` 0.1.0 (wraps `Database#execute`, which Rails prepared statements bypass).
+- **Async propagation in `Async::Helpers`:** `OpenTelemetry::Context` stores state in a per-`Fiber` ivar not inherited by `Fiber.new` children. `with_semaphore` and `with_barrier` capture/attach context directly. Rejected `traces-backend-open_telemetry` (adds extra `async.task` spans breaking direct parent links and depends on `TRACES_BACKEND`).
+- **Span redaction (`Telemetry::SpanRedaction`):** Prepended to SDK `Span` and `Tracer` because no Rack/SDK config strips query strings (`url.query`, `http.target`, `http.url`, `url.full`) or exception messages (`Span#record_exception` stores `exception.message` and `full_message`), and a span processor deadlocks under `on_finishing`'s span lock. Keeps only `exception.type` and `backtrace`.
+- **Usage workflows (`Orchestration::UsageWorkflow`):** One `RubyLLM.workflow` per run (`pipeline-run-<id>`) and one `workflow.step` per pipeline step (`step-<id>`). No nested step per action because `ruby_llm_usages` stores only the innermost step id (per-action cost is reachable via `chat_id`). Resumed runs reuse the same workflow id; `workflow.ruby_llm` and `workflow_step.ruby_llm` are filtered out of `ruby_llm-monitoring` so failing step exceptions aren't stored. `Evaluation` experiments keep `UsageScope`.
+- **Layer:** `lib/async` and `lib/telemetry` sit in `infra` ([ADR 0011](0011-archspec-layers.md)); initializer uses `require_relative` because `lib/` isn't autoloadable during boot.
+- **Planned (step 4 of #269):** Production Prosopite will be log-only (`rails_logger = false`, never logging raw `queries`, catching `finish` errors), emitting normalized fingerprint + span event.
+- **Rejected:** Rails Pulse (pre-1.0, drops SQL inside `Async` child fibers, misses Faraday LLM calls, adds a second SQLite DB).
 
 ## Consequences
-- A trace shows the job, then each parallel action, its SQL and its LLM calls under one trace id.
-- `Async::Helpers` depends on OpenTelemetry. Code that creates fibers or threads by hand has to carry the context itself.
-- Redaction patches SDK methods (`Span#record_exception`, `#set_attribute` and `#[]=`, `#add_attributes`, `Tracer#start_span`; the `set_attribute` override carries an inline archspec suppression of `naming.forbidden`, as the SDK's own method name is fixed); an SDK upgrade needs the spec in `spec/telemetry/` to stay green.
-- Fork safety of the batch exporter (U8) holds in the SDK source (it resets per pid) but has not been run under `bin/jobs` or Falcon yet.
+- `Async::Helpers` depends on OpenTelemetry; hand-spawned fibers/threads must propagate context themselves.
+- `SpanRedaction` patches SDK internals (`set_attribute` carries an inline archspec `naming.forbidden` suppression); keep `spec/telemetry/` green on SDK upgrades.
+- `BatchSpanProcessor#reset_on_fork` handles forks in SDK source, still unverified live under `bin/jobs` and Falcon.

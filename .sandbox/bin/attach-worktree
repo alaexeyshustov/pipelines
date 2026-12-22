@@ -147,9 +147,7 @@ lib_dir="$profiles_root/lib"
 # gems/node_modules from another architecture are never reused.
 sandbox_arch="amd64"
 sandbox_platform="linux/$sandbox_arch"
-# The per-box volumes (bundle, node_modules with pnpm's store inside it, and
-# the Claude home) are named by db_helper (get_worktree --volumes), so recreate and cleanup remove
-# exactly these. Nothing is shared between boxes.
+# Volume names come from db_helper so recreate and cleanup remove the exact same set; nothing is shared between boxes.
 IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_helper" get_worktree "$identifier" --volumes="$profile")"
 [[ -n "$bundle_volume" && -n "$node_modules_volume" && -n "$home_volume" ]] \
   || fail "Sandbox registry returned invalid volume names for $container_name"
@@ -157,13 +155,9 @@ IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_help
 [[ -f "$profile_dir/Containerfile" ]] || fail "Profile image definition not found: $profile_dir/Containerfile"
 [[ -d "$lib_dir" ]] || fail "Shared profile library not found: $lib_dir"
 
-# Secrets from a 1Password Environment, when SANDBOX_OP_ENVIRONMENT names one
-# (by name or ID). The host has no 1Password desktop app to mount a .env file,
-# so the CLI reads the Environment -- signed in with `op signin` or a service
-# account's OP_SERVICE_ACCOUNT_TOKEN. Each secret is exported only to `podman
-# run` (with_op_secrets) and passed by name, so no value appears on a command
-# line and no other host command sees it. The GitHub token is the exception:
-# sandbox-network run-agent reads it from ~/.config/pipelines-sandbox/gh-token.
+# The host has no 1Password desktop app to mount a .env file, so secrets are
+# read via the CLI and exported only to `podman run` by name (never in argv or
+# to other host commands).
 op_secret_names=()
 op_secret_values=()
 op_secret_env=()
@@ -268,8 +262,6 @@ restore_terminal() {
 
   stty "$saved_terminal_state" 2>/dev/null || stty sane 2>/dev/null || true
   if [[ -t 1 ]]; then
-    # Leave the alternate screen, restore normal cursor keys and keypad, show
-    # the cursor, stop mouse reporting, and reset the scroll region/attributes.
     printf '\033[?1049l\033[?1l\033>\033[?25h\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[r\033[0m'
   fi
   saved_terminal_state=""
@@ -293,7 +285,6 @@ run_agent_container() {
   return "$status"
 }
 
-# Runs a command in a subshell with the 1Password secrets exported.
 with_op_secrets() (
   local index
   for index in "${!op_secret_names[@]}"; do

@@ -168,7 +168,6 @@ RSpec.describe Orchestration::RunDetailCardComponent, type: :component do
     end
   end
 
-  # GH #179
   context "when the run targets a step" do
     include Rails.application.routes.url_helpers
 
@@ -196,7 +195,6 @@ RSpec.describe Orchestration::RunDetailCardComponent, type: :component do
     end
   end
 
-  # GH #269: the cost of the run, from Orchestration::PipelineRunUsageQuery (the controller queries; the component does not)
   describe "usage" do
     subject(:rendered) { render_inline(described_class.new(run:, usage:)) }
 

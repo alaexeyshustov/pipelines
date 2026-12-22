@@ -1,12 +1,3 @@
-# The remembered extraction failures (Document::ExtractionFailure) of one source, loaded once so a run asks the
-# database once, not per file. The caller classifies the error (+permanent:+), since the domain can't reference the
-# extractor's error classes.
-#
-#   failed = Document::FailedFiles.new(Document::DRIVE)           # every row of the source
-#   failed = Document::FailedFiles.new(Document::EMAIL_ATTACHMENT, keys)
-#   next if failed.settled?(key, version)
-#   failed.record!(key, version:, filename:, error:, permanent: true)
-#   failed.clear(key)
 class Document::FailedFiles
   def initialize(source, keys = nil)
     @source = source
@@ -17,9 +8,7 @@ class Document::FailedFiles
     @rows[key]&.settled?(version) || false
   end
 
-  # A new failure, or one more for the same version; a new version starts over. Warns once when a transient failure
-  # settles, since the file is then skipped until its row is deleted. A row another run inserted after the preload
-  # (overlapping runs) is loaded and updated instead.
+  # Caller passes +permanent:+ so this domain class does not depend on Document::TextExtractor's errors.
   def record!(key, version:, filename:, error:, permanent:)
     row = @rows[key] || Document::ExtractionFailure.new(source: @source, source_key: key, attempts: 0)
     row.attempts = next_attempt(row, version)
@@ -38,7 +27,7 @@ class Document::FailedFiles
 
   private
 
-  # Loads the row another run inserted for +key+; false when the row was already known (the conflict is not a race).
+  # False if already known (not a race with another run) so non-race conflicts still raise.
   def adopt_concurrent(key)
     return false if @rows.key?(key)
 
@@ -46,7 +35,6 @@ class Document::FailedFiles
     true
   end
 
-  # One more failure on the same version; a new version starts over.
   def next_attempt(row, version) = row.version == version ? row.attempts + 1 : 1
 
   def load(keys)

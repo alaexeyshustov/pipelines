@@ -1,7 +1,6 @@
 require "rails_helper"
 require "rake"
 
-# Seeding behaviour is specified in spec/lib/evaluation/dataset_seeder_spec.rb; this only covers the task wiring.
 RSpec.describe "evaluation:seed_dataset" do # rubocop:disable RSpec/DescribeClass
   let(:task) { Rake::Task["evaluation:seed_dataset"] }
   let(:agent_name) { "Emails::ClassifyAgent" }

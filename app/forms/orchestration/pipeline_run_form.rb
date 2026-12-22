@@ -8,7 +8,6 @@ module Orchestration
     validate :target_step_enabled, :target_step_startable, :target_step_inputs_available, if: :target_step
     validate :initial_input_valid, unless: :continues_source_run?
 
-    # +target_step+ runs that step alone; a later step continues the latest run's chain, the first one starts a new chain.
     def initialize(pipeline:, initial_input: nil, target_step: nil)
       @pipeline = pipeline
       @initial_input = initial_input
@@ -49,7 +48,6 @@ module Orchestration
       errors.add(:base, "Run step #{previous_step&.name} first.")
     end
 
-    # Dry-runs the step's input mappings on the outputs it would start from, so a missing output is refused up front.
     def target_step_inputs_available
       return unless errors.empty?
 
@@ -68,7 +66,6 @@ module Orchestration
       input.nil? ? Hash.new : { "_initial" => input }
     end
 
-    # A later step continues the latest run; the first step (or a full run) has no source.
     def source_run
       return @source_run if defined?(@source_run)
 
@@ -84,7 +81,6 @@ module Orchestration
       @pipeline.enabled_steps.where("position < ?", target_step.position).last
     end
 
-    # The initial input of the chain root for a continued run, else what the dialog supplied.
     def run_initial_input
       source = source_run
       source ? source.source_chain.first.initial_input : extract_initial_input

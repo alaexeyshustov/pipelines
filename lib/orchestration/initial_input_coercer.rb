@@ -1,6 +1,4 @@
 module Orchestration
-  # Turns the raw strings of a run's initial input (the run dialog's POST, the `bin/pipeline run` key=value pairs) into
-  # the types the pipeline's initial_input_schema declares. Pure: it reads no records.
   class InitialInputCoercer
     BOOLEANS = { "true" => true, "false" => false, "1" => true, "0" => false }.freeze
     DATE_FORMAT = /\A\d{4}-\d{2}-\d{2}\z/
@@ -8,7 +6,6 @@ module Orchestration
 
     Result = Data.define(:input, :errors)
 
-    # One property of the schema. +cast+ validates and converts one raw value (a String or the Array a form posts).
     class Field
       attr_reader :name, :schema, :required
 
@@ -35,13 +32,11 @@ module Orchestration
 
       def min_items = schema["minItems"].is_a?(Integer) ? schema["minItems"] : nil
 
-      # The values an answer may take, for a field that lists them (an enum, or the items enum of an array).
       def choices
         list = array? ? items["enum"] : schema["enum"]
         list.is_a?(Array) ? list.map(&:to_s) : []
       end
 
-      # What the field accepts, in words.
       def accepted_values
         return choices.join(", ") if choices.any?
 
@@ -55,7 +50,6 @@ module Orchestration
 
       def usage = "#{name} (#{accepted_values})"
 
-      # The value a hardcoded field always carries.
       def hardcoded_value
         if array?
           schema["const"] || items["enum"] || []
@@ -64,7 +58,6 @@ module Orchestration
         end
       end
 
-      # => [value, nil] or [nil, error message]
       def cast(raw)
         texts = raw.is_a?(Array) ? strings_of(raw) : raw
         return cast_array(texts) if array? && (texts.is_a?(String) || texts.is_a?(Array))
@@ -75,7 +68,6 @@ module Orchestration
 
       private
 
-      # The list as strings, or nil when any element is not a String.
       def strings_of(list) = list.all?(String) ? list.filter_map { |value| value if value.is_a?(String) } : nil
 
       def format = schema["format"]
@@ -102,7 +94,7 @@ module Orchestration
         end
       end
 
-      # Refuses a cast number the schema's enum does not list; values are compared, not their text (1.0 matches 1).
+      # Compares cast numeric values against schema["enum"] rather than stringified choices so 1.0 matches 1.
       def in_enum(result) = result.last || choices.empty? || Array(schema["enum"]).include?(result.first) ? result : unlisted
 
       def unlisted = failure("must be one of #{choices.join(', ')}")
@@ -149,7 +141,6 @@ module Orchestration
         cast_items(texts)
       end
 
-      # Each item is cast like a field of the declared item type.
       def cast_items(texts)
         item = Field.new(name:, schema: items, required: false)
         results = texts.map { |text| item.cast(text) }
@@ -178,9 +169,6 @@ module Orchestration
 
     def field(name) = fields.find { |candidate| candidate.name == name } || raise(KeyError, name)
 
-    # Casts the given values. A blank String is absent; an absent boolean is false. Unknown and hardcoded keys are
-    # errors. The hardcoded values are not part of the input (see #hardcoded_values), nor are missing required fields
-    # reported (see #missing_required).
     def coerce(raw)
       errors = unsettable_keys(raw).map { |key| "#{key} is not an input of this pipeline" }
       input = {} # : Hash[String, json_object_value]
@@ -194,8 +182,6 @@ module Orchestration
       Result.new(input:, errors:)
     end
 
-    # Names of the required fields the raw input leaves blank. A boolean (absent is false) or hardcoded field is never
-    # missing.
     def missing_required(raw)
       fields.select { |field| field.required && askable?(field) && missing?(field, raw[field.name]) }.map(&:name)
     end

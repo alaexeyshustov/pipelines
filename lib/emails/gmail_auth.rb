@@ -23,9 +23,7 @@ module Emails
       @accept_timeout   = accept_timeout
     end
 
-    # The stored credentials. With none stored this raises Emails::NotConfigured, so jobs and web requests never
-    # block on a browser flow. Only the CLI setup path passes interactive: true, which opens the browser and waits
-    # for the OAuth callback on a local socket.
+    # Defaults to non-interactive so jobs and web requests never block on a browser flow.
     def credentials(interactive: false)
       return stored_credentials unless interactive
 
@@ -50,8 +48,6 @@ module Emails
         raise(Emails::NotConfigured, "No stored Google token at #{@token_path}: run `bin/pipeline setup` to authorize")
     end
 
-    # The loopback server is closed on every path: a stored token, a finished or failed flow, or an authorizer
-    # that cannot be built.
     def interactive_credentials
       tcp_server   = TCPServer.new("localhost", 0)
       callback_uri = "http://localhost:#{tcp_server.addr[1]}"

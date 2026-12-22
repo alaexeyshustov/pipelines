@@ -1,9 +1,7 @@
 require "fileutils"
 require "openssl"
 
-# The user-supplied part of ~/.config/pipelines-sandbox: a dedicated P-256 CA
-# (PKCS#8 key) and a fine-grained GitHub token. Everything is fake and written
-# into a temporary HOME. Not a *_test.rb file, so the suite loop skips it.
+# Named without *_test.rb so the test loop skips it.
 module SandboxFixtures
   PAT = "github_pat_test".freeze
 
@@ -11,8 +9,6 @@ module SandboxFixtures
 
   def state_dir(home) = File.join(home, ".config", "pipelines-sandbox")
 
-  # Creates the state directory (700), ca/ca-cert.pem, ca/ca-key.pem (600) and
-  # gh-token (600). Returns the state directory.
   def install(home, token: PAT)
     dir = state_dir(home)
     FileUtils.mkdir_p(File.join(dir, "ca"))
@@ -33,7 +29,7 @@ module SandboxFixtures
     File.chmod(0o600, path)
   end
 
-  # A self-signed P-256 CA. `private_to_pem` writes PKCS#8 (BEGIN PRIVATE KEY).
+  # private_to_pem writes PKCS#8 (BEGIN PRIVATE KEY) rather than SEC1.
   def generate_ca(common_name: "pipelines-sandbox test CA", ca: true)
     key = OpenSSL::PKey::EC.generate("prime256v1")
     name = OpenSSL::X509::Name.parse("/CN=#{common_name}")

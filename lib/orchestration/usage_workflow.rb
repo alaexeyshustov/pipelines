@@ -1,10 +1,6 @@
 module Orchestration
-  # Attributes every RubyLLM call made inside a pipeline run to a RubyLLM workflow (ruby_llm_usages.workflow_id /
-  # workflow_step_id), so cost and tokens can be summed per run and per step (see PipelineRunUsageQuery).
-  #
-  # One workflow per run (a resumed run reuses its id, so attempts add up) and one workflow step per pipeline step.
-  # Parallel actions run in child fibers, which inherit the step context. The workflow lives in Fiber storage, so
-  # `step` needs no argument threaded through the runner. Errors (Busy, Superseded) pass through unchanged.
+  # Reuses a deterministic workflow id per run so resumed attempts aggregate; stores the workflow in Fiber
+  # storage so step calls inherit it without threading an argument.
   module UsageWorkflow
     FIBER_KEY = :orchestration_usage_workflow
 

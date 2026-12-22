@@ -111,8 +111,6 @@ RSpec.describe Orchestration::RuntimeAgentBuilder do
       expect(chat).to have_received(:with_schema).with({ "type" => "object" })
     end
 
-    # Assumes the planned constant Orchestration::RuntimeAgentBuilder::UNTRUSTED_INPUT_PREAMBLE (a String)
-    # and that the preamble and the prompt are joined into one instruction, preamble first.
     describe 'untrusted input preamble' do
       let(:preamble) { described_class::UNTRUSTED_INPUT_PREAMBLE }
 

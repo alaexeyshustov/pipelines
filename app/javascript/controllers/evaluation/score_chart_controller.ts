@@ -33,7 +33,6 @@ export default class extends Controller {
     if (!canvas) return;
 
     const labels = this.pointsValue.map((p) => p.created_at);
-    // Scores are normalized 0.0..1.0; chart them as percentages.
     const scores = this.pointsValue.map((p) =>
       p.avg_score === null ? null : Math.round(p.avg_score * 1000) / 10,
     );

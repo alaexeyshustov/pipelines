@@ -2,7 +2,6 @@ module Evaluation
   class Prompt < ApplicationRecord
     self.table_name = "evaluation_prompts"
 
-    # Where a version came from, stored under `metadata["origin"]`. Legacy rows have none.
     Origin = Data.define(:kind, :source_prompt_id, :source_experiment_id)
 
     class Origin
@@ -43,7 +42,6 @@ module Evaluation
       where(name: agent_name).order(version: :desc, id: :desc).first
     end
 
-    # The system prompt a run uses: the activated version, else the agent's own prompt.
     def self.effective_system_prompt_for(agent_name)
       active_for_agent(agent_name)&.system_prompt || agent_default_for(agent_name)
     end
@@ -65,7 +63,6 @@ module Evaluation
       update!(active: false) if active?
     end
 
-    # A version may go live once it has a completed experiment or was live before.
     def activatable? = activated_at.present? || experiments.exists?(status: :completed)
 
     def origin = Origin.parse(metadata)

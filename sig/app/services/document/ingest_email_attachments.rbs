@@ -7,7 +7,6 @@ class Document
       def self.new: (document_ids: Array[Integer], failed: Array[String]) -> Result
     end
 
-    # An attachment whose MIME type was resolved from its declared type and filename; nil when unknown.
     type resolved_attachment = { id: String, filename: String, mime_type: String?, size: Integer }
 
     @email: Email

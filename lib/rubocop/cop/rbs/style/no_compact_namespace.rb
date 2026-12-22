@@ -2,20 +2,6 @@ module RuboCop
   module Cop
     module RBS
       module Style
-        # Disallows compact `class A::B` / `module A::B` declarations in RBS.
-        # Open each namespace as its own block, as the Ruby source does.
-        #
-        # @example
-        #   # bad
-        #   class Orchestration::Action
-        #   end
-        #
-        #   # good
-        #   module Orchestration
-        #     class Action
-        #     end
-        #   end
-        #
         class NoCompactNamespace < RuboCop::RBS::CopBase
           MSG = "Open full namespace blocks instead of a compact `%<name>s`.".freeze
 

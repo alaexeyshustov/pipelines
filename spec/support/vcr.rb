@@ -6,7 +6,6 @@ VCR.configure do |config|
   config.hook_into :webmock
   config.configure_rspec_metadata!
 
-  # Filter sensitive credentials from cassettes
   config.filter_sensitive_data('<GMAIL_CLIENT_ID>')     { ENV['GMAIL_CLIENT_ID'] }
   config.filter_sensitive_data('<GMAIL_CLIENT_SECRET>') { ENV['GMAIL_CLIENT_SECRET'] }
   config.filter_sensitive_data('<GMAIL_ACCESS_TOKEN>')  { ENV['GMAIL_ACCESS_TOKEN'] }

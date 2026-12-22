@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# GH #185. Assumes the planned migration db/migrate/<timestamp>_add_claim_token_to_orchestration_pipeline_runs.rb
-# defining AddClaimTokenToOrchestrationPipelineRuns. The timestamp is unknown until it is written, so it is globbed.
 CLAIM_TOKEN_MIGRATION_FILE =
   Dir[Rails.root.join("db/migrate/*_add_claim_token_to_orchestration_pipeline_runs.rb").to_s].first
 require CLAIM_TOKEN_MIGRATION_FILE if CLAIM_TOKEN_MIGRATION_FILE

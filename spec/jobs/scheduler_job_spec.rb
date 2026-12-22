@@ -1,7 +1,7 @@
 require "rails_helper"
 
 RSpec.describe SchedulerJob do
-  let(:cron_expression) { "* * * * *" } # every minute
+  let(:cron_expression) { "* * * * *" }
 
   describe "#perform" do
     context "when a pipeline is enabled with a cron_expression and is due" do
@@ -147,9 +147,7 @@ RSpec.describe SchedulerJob do
 
     context "when the next tick is in the future" do
       it "does not enqueue a run" do
-        # Use an expression that only runs at midnight, so next run is in the future
         pipeline = create(:orchestration_pipeline, enabled: true, cron_expression: "0 0 * * *")
-        # Simulate a completed run that just finished now, so next run is tomorrow midnight
         create(:orchestration_pipeline_run,
                pipeline: pipeline,
                status: "completed",
@@ -162,7 +160,6 @@ RSpec.describe SchedulerJob do
     end
   end
 
-  # GH #179
   describe "#perform with single-step runs" do
     include ActiveSupport::Testing::TimeHelpers
 

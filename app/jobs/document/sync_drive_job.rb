@@ -1,30 +1,3 @@
-# Full scan of the whitelisted Google Drive folders (Setting "drive_folder_ids": ids or folder URLs separated by
-# commas/whitespace, scanned recursively). Each supported file becomes a tagged Document keyed by
-# source_ref["drive_file_id"]; Google Docs are exported as docx. Returns a summary of counts.
-#
-# Tagging is not done here: a new or changed Document is queued for embedding and for Document::TagJob, and a
-# changed one goes back to classification_status "pending" so it is tagged again. Tagging that failed leaves the
-# status "failed", so every scan also queues Document::TagJob for the Drive Documents still pending or failed after
-# Document::TagJob::REQUEUE_AFTER ("requeued").
-#
-# Document#checksum is always the SHA256 of the bytes (like email attachments), so the same file from email and Drive
-# is one Document. Drive's md5Checksum is kept in source_ref["md5"] only to detect changes: a file is unchanged (not
-# fetched, extracted or tagged again) when its md5 matches source_ref["md5"] or, for Google Docs which have no md5,
-# when modifiedTime matches. If the bytes of a new Drive file already exist as a Document from another source, that
-# Document is kept as is (no OCR, no second Document); the Drive file has no Document of its own, so it is downloaded
-# again on each scan (cheap) but never re-extracted. A changed file whose new bytes equal another Document's gets the
-# same treatment: its stale Drive Document is destroyed and the other one kept ("merged"). Documents of Drive files that no longer appear in the scan are
-# deleted; a failed scan raises before anything is deleted, and a failing file is logged and keeps its Document.
-# A file with no extractable text counts as failed too. A settled failed file (see Document::FailedFiles) is not fetched
-# again until its version changes; it is counted as "skipped_failed" in the summary.
-# A file deleted and re-uploaded (or replaced) between scans shows up as a gone file plus a new one with the same bytes:
-# the gone file's Document is moved to the new file id ("relinked") instead of being deleted, so its tags and
-# duplicate decisions survive.
-# Drive answers a revoked or mistyped folder id with an empty listing, not an error, so when any whitelisted folder
-# lists nothing at its top level nothing is deleted in that scan ("empty_folders" counts them, and they are logged): the
-# Documents are not attributed to a folder (a file can sit under several), so this is the safe, simple rule; the
-# price is that deletions wait while a whitelisted folder is genuinely empty.
-# An empty whitelist is a no-op.
 class Document::SyncDriveJob < ApplicationJob
   SETTING_KEY = "drive_folder_ids".freeze
 
@@ -60,15 +33,14 @@ class Document::SyncDriveJob < ApplicationJob
     requeue_untagged
   end
 
-  # The Documents this scan deletes, by checksum: those of files no longer listed, unless a folder listed nothing.
+  # Drive returns an empty listing (not an error) for a revoked or mistyped folder id, so any empty whitelisted
+  # folder skips deletions for the whole scan rather than wiping Documents (files aren't attributed to one folder).
   def gone_documents(existing, entries, empty_folder_ids)
     return {} if empty_folder_ids.any?
 
     existing.except(*entries.map(&:id)).values.index_by(&:checksum)
   end
 
-  # +gone+ is gone_documents; process takes out the ones it relinks. A file whose current version failed for good (or
-  # too often) is skipped before it is fetched.
   def sync(fetcher, entry, document, gone)
     drive_entry = Document::DriveEntry.new(entry)
     return unless drive_entry.supported?
@@ -98,7 +70,6 @@ class Document::SyncDriveJob < ApplicationJob
     store(drive_entry.attributes(file, extract_text(file, entry.name), checksum), document)
   end
 
-  # A failed extraction is raised, so the caller counts and logs the file as failed.
   def extract_text(file, filename)
     extraction = Document::TextExtractor.call(data: file.data, mime_type: file.mime_type, filename:)
     error = extraction.error
@@ -107,10 +78,8 @@ class Document::SyncDriveJob < ApplicationJob
     extraction.text.to_s
   end
 
-  # Bytes that already exist as another Document are not extracted again. When that Document belongs to a Drive file
-  # gone from the scan, it now stands for this file ("relinked"); otherwise it is kept as is. A changed file that had
-  # a Drive Document of its own loses it (it would break checksum uniqueness), so it is in the same state as a new
-  # Drive file with known bytes.
+  # Relink a gone Drive Document with matching bytes so its tags and duplicate decisions survive a re-upload;
+  # destroy a changed file's own Document before merging so checksum uniqueness holds.
   def known_bytes?(checksum, drive_entry, document, gone)
     relinked = gone.delete(checksum)
     return false unless relinked || Document.where.not(id: document&.id).exists?(checksum:)
@@ -132,8 +101,6 @@ class Document::SyncDriveJob < ApplicationJob
     summary["relinked"] += 1
   end
 
-  # Stores the changed or new Document and queues its processing; nothing for identical content that already
-  # exists as another Document.
   def store(attributes, document)
     if document
       document.update!(**attributes)

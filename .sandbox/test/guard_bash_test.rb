@@ -2,9 +2,6 @@ require "minitest/autorun"
 require "json"
 require "open3"
 
-# guard-bash is a Claude Code PreToolUse hook. Block = exit 2 + reason on
-# stderr; ask = exit 0 + permissionDecision JSON on stdout; allow = exit 0
-# with no output.
 class GuardBashTest < Minitest::Test
   GUARD = File.expand_path("../profiles/lib/claude/hooks/guard-bash", __dir__)
 
@@ -138,8 +135,6 @@ class GuardBashTest < Minitest::Test
     "cd a && git status"
   ].freeze
 
-  # Nested or indirect forms the parser cannot see into. Fail closed: raw text
-  # mentioning git push or a gh write asks (never allows, never blocks).
   NESTED_ASKED = [
     "echo \"$(git push)\"",
     "echo \"$(git push --force)\"",
@@ -182,7 +177,6 @@ class GuardBashTest < Minitest::Test
     "echo 'git push --force is blocked'"
   ].freeze
 
-  # Reads and plain commands must not be caught by the fail-closed rule.
   NESTED_ALLOWED = [
     "bash -c \"gh issue view 1\"",
     "bash -c 'gh pr list'",
@@ -295,7 +289,6 @@ class GuardBashTest < Minitest::Test
     ->(cmd) { "echo x | xargs #{cmd}" }
   ].freeze
 
-  # Extra cases by group. Expected outcome is the plan's intent.
   GH_GLOBAL_ASKED = GH_GLOBAL_PREFIXES.product(GH_WRITE_TAILS, GH_CONTEXTS).map do |prefix, tail, context|
     context.call("gh #{prefix} #{tail}")
   end.freeze

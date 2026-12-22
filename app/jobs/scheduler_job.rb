@@ -10,7 +10,7 @@ class SchedulerJob < ApplicationJob
 
   private
 
-  # The latest finish of a full run in any terminal state: after a failed run the next one waits for the next tick too.
+  # Include failed runs so a failing pipeline waits for the next tick instead of tight-looping.
   def load_latest_finished_times
     finished = Orchestration::PipelineRun.full.where(status: Orchestration::PipelineRun::TERMINAL_STATUSES).group(:pipeline_id).maximum(:finished_at)
     finished #: Hash[Integer, Time?]

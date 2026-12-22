@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# `:llm` examples run against a local model with LLM_TEST_BACKEND=ollama; the rest pin the hosted request body or
-# stub specific (invalid) outputs.
 RSpec.describe Evaluation::MetricSuggester do
   subject(:suggester) { described_class.new(agent_name: agent_name) }
 

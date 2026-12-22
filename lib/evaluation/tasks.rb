@@ -1,5 +1,4 @@
 module Evaluation
-  # Bodies of the evaluation:* rake tasks (lib/tasks/evaluation.rake). They report on +out+.
   module Tasks
     module_function
 
@@ -23,8 +22,6 @@ module Evaluation
       out.puts "Seeded metrics for #{agent_name}: #{result.created} created, #{result.updated} updated."
     end
 
-    # Lists (or with remove: true deletes) gate cassettes no evaluation case names any more.
-    # Removal is refused when no case is referenced: that means nothing loaded, not that all are stale.
     def sweep_gate_cassettes(remove: false, out: $stdout, dir: Rails.root.join("spec/cassettes/evals"),
                              evaluations: gate_evaluations)
       referenced = evaluations.flat_map(&:cassette_names)

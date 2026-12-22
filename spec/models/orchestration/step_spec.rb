@@ -194,7 +194,6 @@ RSpec.describe Orchestration::Step do
     end
   end
 
-  # GH #179
   describe "targeted runs" do
     let(:step) { create(:orchestration_step) }
 

@@ -2,7 +2,6 @@ module UI
   class ActionComponent < ViewComponent::Base
     TYPES = %i[link button delete dialog raw].freeze
 
-    # Per-variant border + colour tokens (background handled per-token)
     VARIANT_CLASSES = {
       primary:   "bg-indigo-600 text-white hover:bg-indigo-700 border-indigo-600",
       secondary: "bg-transparent text-indigo-600 border-indigo-200 hover:bg-indigo-50 hover:text-indigo-800",
@@ -11,7 +10,6 @@ module UI
       success:   "bg-transparent text-green-600 border-green-200 hover:bg-green-50"
     }.freeze
 
-    # Solid confirm button colour per variant (used inside the dialog)
     CONFIRM_VARIANT_CLASSES = {
       primary:   "bg-indigo-600 text-white hover:bg-indigo-700",
       secondary: "bg-indigo-600 text-white hover:bg-indigo-700",

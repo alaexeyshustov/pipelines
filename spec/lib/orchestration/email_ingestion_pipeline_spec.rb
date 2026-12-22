@@ -1,8 +1,5 @@
 require "rails_helper"
 
-# End to end: the checked-in Email Ingestion pipeline through PipelineRunner (GH #248). Only the boundaries are
-# replaced: the Gmail and Yahoo adapters (fake adapters with BaseAdapter's reader signatures, behind Emails), Mistral OCR, the decisions endpoint of
-# RubyLLM::Judge and the Ollama embeddings endpoint (WebMock).
 # Per-record steps are the subject here, so the N+1 gate is off; the executors' loops are covered by their own
 # specs (only Document::IngestEmailAttachments#document_id is allowlisted in spec/support/prosopite.rb).
 RSpec.describe "Email Ingestion pipeline", prosopite: false do # rubocop:disable RSpec/DescribeClass
@@ -38,7 +35,6 @@ RSpec.describe "Email Ingestion pipeline", prosopite: false do # rubocop:disable
     end
   end
 
-  # The judge tags what mentions an interview and nothing else.
   def stub_decisions
     stub_request(:post, decisions_url).to_return do |request|
       body = JSON.parse(request.body)
@@ -55,7 +51,6 @@ RSpec.describe "Email Ingestion pipeline", prosopite: false do # rubocop:disable
     end
   end
 
-  # A Gmail message with optional attachments (id => bytes).
   def gmail_mail(id, subject:, attachments: {})
     allow(gmail).to receive(:fetch_message).with(id).and_return(adapter_message(id, subject:, date: Time.utc(2026, 3, 30, 8)))
     stub_gmail_attachments(id, attachments)
@@ -83,7 +78,6 @@ RSpec.describe "Email Ingestion pipeline", prosopite: false do # rubocop:disable
     run.reload
   end
 
-  # [list, classify emails, embed emails, ingest attachments, classify documents, embed documents]
   def action_runs(run)
     Orchestration::ActionRun.where(pipeline_run: run).includes(step_action: :step).sort_by { |ar| ar.step_action.step.position }
   end

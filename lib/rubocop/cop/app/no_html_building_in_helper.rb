@@ -1,7 +1,6 @@
 module RuboCop
   module Cop
     module App
-      # Forbids HTML building in helpers; structure belongs in ViewComponents.
       class NoHtmlBuildingInHelper < Base
         MSG = "Do not build HTML in helpers with `%<method>s`; use a ViewComponent instead.".freeze
 

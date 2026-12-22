@@ -1,12 +1,5 @@
 module Orchestration
   module Executors
-    # Step 4 of the Email Ingestion pipeline (ADR 0018): Document::IngestEmailAttachments for each tagged email (Gmail or
-    # Yahoo) among the ids that has no document yet (a re-listed email is not downloaded again, so a failed attachment
-    # is not retried). Untagged emails are listed as skipped.
-    # +document_ids+ holds the documents the service returned, the ones the listed tagged emails already have, and
-    # every document of a tagged email that an earlier run left unfinished (pending, failed, or tagged without an embedding for the
-    # current model), whichever emails were listed: step 1 does not re-list an email that is tagged and embedded. A
-    # failed attachment is reported as { "id" => email id, "error" => "<filename>: <class>: <message>" }.
     class AttachmentsIngest
       include Orchestration::Executable
       include PerRecord
@@ -41,6 +34,7 @@ module Orchestration
         result.failed.each { |message| failed << failure(email.id, message) }
       end
 
+      # Includes unfinished_attachment_ids because EmailsList does not re-list emails that are already tagged and embedded (ADR 0023).
       def all_document_ids(new_ids)
         (new_ids + DocumentRepository.attachment_ids_of_tagged(@email_ids) + DocumentRepository.unfinished_attachment_ids).uniq
       end

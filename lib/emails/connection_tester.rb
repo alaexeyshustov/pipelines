@@ -1,6 +1,4 @@
 module Emails
-  # Probes a provider connection using a connector's configuration.
-  # Pure collaborator: performs no persistence; callers own status updates.
   class ConnectionTester
     UNKNOWN_PROVIDER = "Unknown provider".freeze
     GENERIC_ERROR    = "Could not connect with the saved settings".freeze

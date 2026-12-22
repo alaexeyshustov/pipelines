@@ -6,10 +6,6 @@ module Evaluation
       Evaluation::ExperimentMetricRowComponent.new(metric: metric, avg: avg, experiment: @experiment, pass_rate: @metric_pass_rates[metric.name])
     }
 
-    # measurements: Evaluation::ExperimentMeasurementsQuery::Measurements (agent latency and cost per sample);
-    # metrics: the agent's Evaluation::Metric rows; usage: Evaluation::ExperimentUsageQuery::Usage;
-    # pass_rate / metric_pass_rates: Evaluation::PassRateQuery (callers load them);
-    # active_prompt: the live version of the agent (or an AgentDefaultPrompt), diffed against this experiment's prompt.
     def initialize(experiment:, metrics:, sample_count:, usage: nil, measurements: nil, pass_rate: nil, metric_pass_rates: {}, active_prompt: nil)
       @experiment = experiment
       @metrics = metrics
@@ -69,7 +65,6 @@ module Evaluation
       @per_metric_avg ||= @experiment.per_metric_averages
     end
 
-    # Weighted grade (0.0..1.0): metric averages weighted by Metric#weight, see Evaluation::WeightedGrade.
     def overall_avg = WeightedGrade.call(scores: per_metric_avg, metrics:)
 
     def overall_label = ScoreFormatter.percent(overall_avg, digits: 1)
@@ -93,7 +88,6 @@ module Evaluation
       "#{ScoreFormatter.latency(measurements.p50_ms)} / #{ScoreFormatter.latency(measurements.p95_ms)}"
     end
 
-    # Total and mean per priced sample; "(partial)" when some samples have no price and so are missing from the sum.
     def agent_cost_label
       measurements = @measurements
       return ScoreFormatter::PLACEHOLDER unless measurements&.total_cost
@@ -119,7 +113,6 @@ module Evaluation
 
     def prompt_active? = !!@experiment.prompt&.active?
 
-    # Only shown for a prompt that differs from what is live: the active version itself has nothing to diff.
     def active_prompt_diff? = !!@active_prompt && !!@experiment.prompt && !prompt_active?
 
     def newer_experiment_active?

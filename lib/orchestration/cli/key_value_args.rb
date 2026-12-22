@@ -1,8 +1,6 @@
 module Orchestration
   module Cli
-    # Parses the `key=value` arguments of `bin/pipeline run`. A value may contain `=`; a repeated key keeps the last value.
     module KeyValueArgs
-      # => [pairs, nil] or [nil, error message]
       def self.parse(args)
         pairs = {} # : Hash[String, String]
         args.each do |arg|

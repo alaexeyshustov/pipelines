@@ -1,4 +1,3 @@
-# One evaluation result (with its metric justification) inside an experiment, without spawning extra prompts.
 module GradedResults
   def create_graded_result(experiment:, metric_name:, score:)
     dataset_sample = create(:evaluation_dataset_sample, dataset: experiment.dataset)

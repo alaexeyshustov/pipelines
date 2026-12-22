@@ -1,5 +1,4 @@
 module Tags
-  # The tags on an Email or Document, with manual add/remove controls. Callers pass loaded data.
   class TaggingsComponent < ViewComponent::Base
     def initialize(taggings:, tags:, base_url:, errors: nil)
       @taggings = taggings

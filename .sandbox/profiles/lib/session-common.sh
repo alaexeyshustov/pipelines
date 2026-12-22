@@ -1,14 +1,9 @@
 #!/usr/bin/env bash
-# Shared by every profile's session entrypoint. Not executable on its own —
-# source it, then call the functions below.
 
 set -euo pipefail
 
-# The agent's only way out is the egress gateway. attach-worktree starts the
-# container through `sandbox-network run-agent`, which mounts the gateway's CA
-# certificate and sets the proxy variables; refuse to start without them rather
-# than run a session that cannot reach anything (or looks like it can). The two
-# overrides exist for tests.
+# Refuse to start without the gateway's CA and proxy rather than run a session
+# that cannot reach anything; the env overrides exist for tests.
 configure_sandbox_ca() {
   local ca_cert="${SANDBOX_CA_CERT:-/run/sandbox-ca.crt}"
   local ca_store="${SANDBOX_CA_STORE:-/usr/local/share/ca-certificates}"
@@ -153,10 +148,7 @@ configure_github_https() {
   git config --global url."https://github.com/".insteadOf git@github.com:
 }
 
-# Same global rtk setup as on the host (`rtk init -g`): the Bash PreToolUse
-# hook in settings.json, RTK.md, and an @RTK.md reference in CLAUDE.md, all
-# under $CLAUDE_CONFIG_DIR on the profile's home volume. Idempotent, so it is
-# safe on every start; a failure only costs the token savings.
+# Best-effort: rtk init is idempotent and a failure only costs token savings.
 configure_rtk() {
   # rtk does not create the directory itself.
   mkdir -p "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -175,8 +167,6 @@ seed_claude_home() {
   [[ -e "$seed" ]] || printf '{"hasCompletedOnboarding":true}\n' > "$seed"
 }
 
-# Claude Code authentication is a long-lived OAuth token from a one-time
-# host-side `claude setup-token`, bind-mounted read-only by attach-worktree.
 load_claude_auth() {
   if [[ ! -f /run/host-claude/oauth-token ]]; then
     printf 'Host Claude Code authentication is unavailable in this container.\n' >&2
@@ -193,8 +183,6 @@ load_claude_auth() {
   export IS_SANDBOX=1
 }
 
-# Starts Claude Code, opening with an overview of the GitHub issue when the
-# worktree belongs to one (identifier GH-<number>).
 exec_claude() {
   local ticket="${1:-}"
 

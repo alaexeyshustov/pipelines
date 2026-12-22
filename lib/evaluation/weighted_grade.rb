@@ -1,7 +1,5 @@
 module Evaluation
-  # Mean of per-metric scores weighted by Metric#weight (experiment-level counterpart of ADR 0012's sample rule).
-  # Nil scores, scores without a matching metric and metrics with a weight <= 0 are excluded.
-  # Returns nil when nothing is gradeable (not 0.0: "no data" must not read as "worst").
+  # Returns nil rather than 0.0 when nothing is gradeable so "no data" does not read as "worst".
   class WeightedGrade
     def self.call(scores:, metrics:)
       new(scores:, metrics:).call

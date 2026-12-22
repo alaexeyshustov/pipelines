@@ -12,7 +12,6 @@ module Orchestration
 
     private
 
-    # What a step can read before any of this run's own steps: the source chain's outputs and the initial input.
     def seed_outputs
       Orchestration::UpstreamOutputs.for(@run.source_run).merge({ "_initial" => @run.initial_input }.compact)
     end

@@ -1,8 +1,4 @@
 module Evaluation
-  # Score of each prompt version: the weighted overall grade (Evaluation::WeightedGrade) of its latest completed
-  # experiment, over all of the agent's metrics (inactive ones included), as the experiment page shows it.
-  # Prompts without a completed experiment are absent from the result; a completed experiment without gradeable
-  # results scores nil. A fixed number of queries for any number of prompts.
   class PromptScoreQuery
     Score = Data.define(:experiment_id, :score)
     Result = Data.define(:by_prompt)
@@ -32,6 +28,7 @@ module Evaluation
       latest.to_h { |prompt_id, experiment_id| [ prompt_id, score_for(experiment_id, averages, metrics[names[prompt_id]] || []) ] }
     end
 
+    # Include inactive metrics to match the overall grade shown on the experiment page.
     def metrics_by_agent(agent_names)
       Metric.for_agent(agent_names).order(:name).to_a.group_by(&:agent_name) # : Hash[String?, Array[Metric]]
     end

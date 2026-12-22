@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# Assumes the planned migration db/migrate/<timestamp>_add_active_to_evaluation_prompts.rb defining
-# AddActiveToEvaluationPrompts (GH #301). The timestamp is unknown until it is written, so the file is globbed.
 ADD_ACTIVE_MIGRATION_FILE = Dir[Rails.root.join("db/migrate/*_add_active_to_evaluation_prompts.rb").to_s].first
 require ADD_ACTIVE_MIGRATION_FILE if ADD_ACTIVE_MIGRATION_FILE
 

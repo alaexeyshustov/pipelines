@@ -17,7 +17,6 @@ module Emails
         extract_body(@mail)
       end
 
-      # The first decoded text/html part that is not an attachment, or nil when the message has none.
       def html
         part = text_parts(@mail, "text/html").first
         part ? decode_part(part) : nil
@@ -25,8 +24,6 @@ module Emails
 
       private
 
-      # text/plain parts joined; else the text/html parts stripped to text. Attachments and non-text parts (a PDF,
-      # an image) are never read, at any nesting depth.
       def extract_body(mail)
         plain = text_parts(mail, "text/plain")
         return plain.map { |part| decode_part(part) }.join("\n\n") unless plain.empty?
@@ -35,7 +32,6 @@ module Emails
         html.map { |part| HtmlText.to_text(decode_part(part)) }.join("\n\n")
       end
 
-      # Leaf parts of +mime_type+ that are not attachments; the message itself counts when it is not multipart.
       def text_parts(mail, mime_type)
         return mail.parts.reject(&:attachment?).flat_map { |part| text_parts(part, mime_type) } if mail.multipart?
 

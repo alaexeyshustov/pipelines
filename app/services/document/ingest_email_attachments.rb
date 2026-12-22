@@ -1,17 +1,3 @@
-# Turns the supported attachments (pdf, docx, images, text) of one email into Documents: download, SHA256 checksum,
-# OCR (Document::TextExtractor), Document.ingest!. The caller decides which emails qualify (the pipeline step takes
-# tagged emails of either provider).
-#
-# Documents dedupe on the checksum of the bytes, so the same attachment on two emails yields one Document (linked to
-# the first email); the checksum is looked up before the text extraction, so a recurring attachment is never OCR'd
-# again, and the existing Document's id is still returned. Unsupported types are ignored silently. A failing
-# attachment is returned in +failed+ ("<filename>: <ErrorClass>: <message>") and does not block the email's other
-# attachments; an attachment with no text (Empty) is listed there like any other failure. A failed attachment is
-# remembered (Document::FailedFiles, keyed by provider, message id, filename and size, since the provider's attachment
-# id is not stable) and, once settled, is neither downloaded nor extracted again nor listed in +failed+ (logged at info).
-# The new Documents are +pending+; embedding and tagging are the pipeline's next steps.
-#
-#   Document::IngestEmailAttachments.call(email)  # => Result[document_ids: [12, 13], failed: []]
 class Document::IngestEmailAttachments
   Result = Data.define(:document_ids, :failed)
 
@@ -38,7 +24,6 @@ class Document::IngestEmailAttachments
           .select { |attachment| Document::FileType.supported?(attachment[:mime_type]) }
   end
 
-  # [document id, nil] or [nil, "<filename>: <ErrorClass>: <message>"]
   def ingest_one(attachment)
     Orchestration::Heartbeat.beat
     key = source_key(attachment)
@@ -58,6 +43,7 @@ class Document::IngestEmailAttachments
     [ nil, nil ]
   end
 
+  # Keyed by filename and size instead of attachment[:id], which is not stable across fetches.
   def source_key(attachment)
     [ @email.provider, @email.provider_message_id, attachment[:filename], attachment[:size] ].join(":")
   end
@@ -74,7 +60,6 @@ class Document::IngestEmailAttachments
       mime_type: Document::FileType.resolve(attachment[:mime_type], attachment[:filename]) }
   end
 
-  # The id of the attachment's Document, or the TextExtractor error.
   def document_id(attachment)
     data = Emails.attachment(@email.provider, @email.provider_message_id, attachment[:id])
     checksum = Digest::SHA256.hexdigest(data)

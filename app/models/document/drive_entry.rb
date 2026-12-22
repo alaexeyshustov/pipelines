@@ -1,5 +1,3 @@
-# A Drive file listed by a scan, as the Document it maps to: its type, whether its Document is current, and the
-# attributes to store.
 class Document::DriveEntry
   attr_reader :entry
 
@@ -11,7 +9,6 @@ class Document::DriveEntry
     Document::FileType.supported?(mime_type)
   end
 
-  # Google Docs are exported as docx.
   def mime_type
     return Document::FileType::DOCX if entry.mime_type == Emails::Adapters::DriveFileFetcher::GOOGLE_DOC_MIME
 
@@ -23,7 +20,6 @@ class Document::DriveEntry
     entry.md5 || entry.modified_time
   end
 
-  # False for a file with no Document yet.
   def unchanged?(document)
     return false unless document
 

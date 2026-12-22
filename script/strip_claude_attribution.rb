@@ -1,10 +1,3 @@
-# Strips Claude Code attribution lines (Co-Authored-By / Generated with Claude Code)
-# from commit messages and PR bodies.
-#
-# Usage:
-#   ruby script/strip_claude_attribution.rb <file>          # rewrite file in place
-#   ruby script/strip_claude_attribution.rb                 # filter stdin -> stdout
-#   ruby script/strip_claude_attribution.rb --check [file]  # exit 1 if present
 module ClaudeAttribution
   PATTERNS = [
     /^[ \t]*(?:🤖[ \t]*)?Generated with \[?Claude Code\]?(?:\([^)]*\))?[ \t]*\r?\n?/i,

@@ -1,26 +1,18 @@
-# Where the last sync of one mailbox stopped (see ADR 0013). Gmail keeps a +history_id+; IMAP keeps
-# +uid_validity+ + +last_uid+. One row per provider, account and mailbox.
-#
-# +failed_runs+ counts the consecutive runs that had failed messages: such a run holds the cursor, and once it has
-# happened MAX_FAILED_RUNS times the sync moves the cursor on anyway, so a permanently failing message cannot hold it
-# forever. The count is cleared whenever the position moves (advance!/reset!).
 class Email::SyncCursor < ApplicationRecord
   self.table_name = "email_sync_cursors"
 
   DEFAULT_MAILBOX = "INBOX".freeze
+  # After MAX_FAILED_RUNS consecutive failed runs, sync moves on so one poison message cannot stall the cursor forever.
   MAX_FAILED_RUNS = 3
 
   validates :provider, inclusion: { in: Email::PROVIDERS }
   validates :account, :mailbox, presence: true
   validates :account, uniqueness: { scope: %i[provider mailbox] }
 
-  # Finds the cursor of a mailbox, or builds an unsaved one (no cursor means "backfill").
   def self.for(provider:, account:, mailbox: DEFAULT_MAILBOX)
     find_or_initialize_by(provider: provider, account: account, mailbox: mailbox)
   end
 
-  # Moves the position forward only and stamps +last_synced_at+. The comparison runs on the row as it is now, under
-  # a write lock (the row is reloaded first, discarding unsaved changes), so a stale or overlapping run cannot rewind it.
   def advance!(history_id: nil, uid_validity: nil, last_uid: nil)
     with_current_row do
       self.history_id = history_id if history_id && newer_history_id?(history_id)
@@ -32,9 +24,6 @@ class Email::SyncCursor < ApplicationRecord
     end
   end
 
-  # Replaces the position (possibly empty, or of a new UIDVALIDITY) after a rescan and stamps +last_rescan_at+. A
-  # position older than the stored one within the same epoch (a run that read the row before another advanced it)
-  # is not applied: the stored one stays.
   def reset!(history_id: nil, uid_validity: nil, last_uid: nil)
     with_current_row do
       now = Time.current
@@ -46,14 +35,13 @@ class Email::SyncCursor < ApplicationRecord
     end
   end
 
-  # True when the cursor has a position to continue from (a Gmail historyId, or an IMAP UIDVALIDITY with its last UID)
-  # and a finished sync. A row that only counts +failed_runs+ is not usable.
   def usable?
     last_synced_at.present? && (history_id.present? || (!uid_validity.nil? && !last_uid.nil?))
   end
 
   private
 
+  # Reload under a write lock so a stale or overlapping run cannot rewind the cursor.
   def with_current_row(&)
     transaction do
       reload(lock: true) if persisted?

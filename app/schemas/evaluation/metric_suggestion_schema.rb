@@ -1,4 +1,3 @@
-# Structured output of Evaluation::MetricSuggestionAgent: metrics shaped like Evaluation::Metric rows.
 class Evaluation::MetricSuggestionSchema < Schematist::Schema
   array :metrics do
     object do

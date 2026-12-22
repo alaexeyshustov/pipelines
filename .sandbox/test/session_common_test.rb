@@ -117,7 +117,6 @@ class SessionCommonTest < Minitest::Test
     assert_equal "#{File.realpath(@workspace)}/node_modules/.pnpm-store", run_bash("pnpm_store_dir").first
   end
 
-  # Every pnpm call, including the recovery paths, uses the per-box store.
   def test_pnpm_installs_use_the_store_inside_node_modules_only
     FileUtils.mkdir_p(File.join(@workspace, "node_modules"))
     File.write(File.join(@workspace, "package.json"), "{}\n")
@@ -264,8 +263,6 @@ class SessionCommonTest < Minitest::Test
   def ca_cert = File.join(@workspace, "sandbox-ca.crt")
   def ca_store = File.join(@workspace, "ca-store").tap { FileUtils.mkdir_p(_1) }
 
-  # Shell that points the bootstrap at temporary paths; proxy: nil leaves
-  # HTTPS_PROXY unset.
   def ca_environment(cert: ca_cert, proxy: "http://nono:secret@sandbox-gateway:3128")
     File.write(ca_cert, "-----BEGIN CERTIFICATE-----\nstub\n-----END CERTIFICATE-----\n")
     lines = [ "export SANDBOX_CA_CERT=#{cert} SANDBOX_CA_STORE=#{ca_store}" ]
@@ -283,8 +280,7 @@ class SessionCommonTest < Minitest::Test
     File.chmod(0o755, stub)
   end
 
-  # The URL git resolves for remote with the workspace as HOME, so the
-  # workspace's .gitconfig URL rewrites apply.
+  # Uses @workspace as HOME so the workspace's .gitconfig URL rewrites apply.
   def remote_url(remote)
     url, = Open3.capture2({ "HOME" => @workspace }, "git", "ls-remote", "--get-url", remote, chdir: @workspace)
     url

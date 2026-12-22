@@ -41,8 +41,6 @@ RSpec.describe "RubyLLM monitoring of workflow events", type: :request do
     let(:subscriber) { RubyLLM::Monitoring::EventSubscriber }
     let(:controller) { RubyLLM::Monitoring::ApplicationController }
 
-    # Modules prepended onto the subscriber that override #call from this initializer (or the file it moved to,
-    # Telemetry::SkipWorkflowEvents in lib/telemetry/skip_workflow_events.rb).
     def skip_modules
       subscriber.ancestors.take_while { |mod| mod != subscriber }.select do |mod|
         mod.instance_method(:call).source_location&.first.to_s.match?(/ruby_llm_monitoring|skip_workflow_events/)

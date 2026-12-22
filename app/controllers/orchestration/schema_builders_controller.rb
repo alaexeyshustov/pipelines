@@ -32,7 +32,6 @@ module Orchestration
 
     private
 
-    # Applies +mutation+ to the node at params[:path] of the submitted schema and renders the result.
     def render_mutation(&mutation)
       render_builder(parsed_root.with_mutation(parse_path, &mutation))
     end

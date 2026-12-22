@@ -1,14 +1,4 @@
 module Evaluation
-  # Tokens and cost of the LLM calls made for experiments (ruby_llm_usages rows owned by the experiment, see
-  # UsageScope): sampling, judging and prompt improvement. One query per call, any number of experiments.
-  #
-  #   Evaluation::ExperimentUsageQuery.call(experiment_ids: [1, 2]).by_experiment[1].cost  # => BigDecimal
-  #
-  # Only succeeded attempts are summed. Cost is the sum of recorded totals; attempts whose model has no
-  # pricing contribute tokens but no cost. +models+ counts attempts per model that actually answered, so a
-  # fallback shows up there. +cost+ covers all of it (total LLM cost incl. the judge); +judge_cost+ is the part of it
-  # recorded by the judge (operation 'judgment'). The agent's own cost is per sample (ExperimentMeasurementsQuery).
-  # Experiments without usage map to EMPTY.
   class ExperimentUsageQuery
     Usage = Data.define(:input_tokens, :output_tokens, :total_tokens, :cache_read_tokens, :cost, :judge_cost, :calls,
                         :models)

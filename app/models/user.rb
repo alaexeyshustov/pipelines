@@ -6,7 +6,6 @@ class User < ApplicationRecord
 
   validates :email_address, presence: true, uniqueness: true
 
-  # Creates the user, or sets a new password on the existing one (the task behind `bin/rails users:upsert`).
   def self.upsert_login!(email_address:, password:)
     find_or_initialize_by(email_address:).tap do |user|
       user.password = password

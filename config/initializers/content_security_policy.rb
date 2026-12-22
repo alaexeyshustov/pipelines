@@ -1,4 +1,3 @@
-# Enforced content security policy. See docs/adr/0016-content-security-policy.md.
 Rails.application.configure do
   config.content_security_policy do |policy|
     policy.default_src     :self

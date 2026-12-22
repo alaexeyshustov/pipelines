@@ -1,6 +1,4 @@
 module Documents
-  # Duplicate candidates of a Document, each with a link to the other document, the similarity and confirm/dismiss
-  # buttons. Callers pass the pairs with both documents loaded.
   class DuplicatesComponent < ViewComponent::Base
     def initialize(document:, duplicates:)
       @document = document

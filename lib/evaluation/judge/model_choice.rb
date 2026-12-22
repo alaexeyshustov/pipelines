@@ -1,8 +1,6 @@
 module Evaluation
   module Judge
-    # RubyLLM::Judge needs a model with the `judgment` capability (gpt-6-luna, jev-*). Old experiments may carry
-    # a plain chat model (e.g. gpt-5.4); those cannot judge, so fall back: preferred -> LlmModels.judge ->
-    # RubyLLM's default_judgment_model (jev-latest).
+    # Old experiments may carry a plain chat model that cannot judge, so fall back to a judgment-capable model.
     # The OpenAI judge path uses the Decisions endpoint, independent of `openai_protocol = :chat_completions`.
     class ModelChoice
       def self.call(preferred)

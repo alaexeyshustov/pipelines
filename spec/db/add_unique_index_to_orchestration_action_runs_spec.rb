@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# GH #185. Assumes the planned migration db/migrate/<timestamp>_add_unique_index_to_orchestration_action_runs.rb
-# defining AddUniqueIndexToOrchestrationActionRuns. The timestamp is unknown until it is written, so it is globbed.
 UNIQUE_ACTION_RUNS_MIGRATION_FILE =
   Dir[Rails.root.join("db/migrate/*_add_unique_index_to_orchestration_action_runs.rb").to_s].first
 require UNIQUE_ACTION_RUNS_MIGRATION_FILE if UNIQUE_ACTION_RUNS_MIGRATION_FILE

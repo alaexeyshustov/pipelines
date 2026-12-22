@@ -4,11 +4,6 @@ require "json"
 require "open3"
 require "tmpdir"
 
-# attach-worktree inside a Herdr pane: the agent runs in a container, so the
-# pane's foreground process is podman and Herdr cannot see claude itself.
-# HERDR_AGENT on the host-side podman command names the agent; it must not
-# reach the container. The tests run the real script against a fake primary
-# checkout, with podman and sandbox-network replaced by recorders.
 class AttachWorktreeTest < Minitest::Test
   SANDBOX = File.expand_path("..", __dir__)
   IDENTIFIER = "GH-42".freeze
@@ -183,13 +178,11 @@ class AttachWorktreeTest < Minitest::Test
                    chdir: @repo, stdin_data: "")
   end
 
-  # The last podman call with this subcommand.
   def podman_call(subcommand)
     calls = File.exist?(@podman_log) ? File.readlines(@podman_log).map { JSON.parse(_1) } : []
     calls.reverse.find { _1.fetch("argv").first == subcommand } || flunk("podman #{subcommand} never ran: #{calls}")
   end
 
-  # The values of every --env argument.
   def env_arguments(argv)
     argv.each_cons(2).select { |flag, _| flag == "--env" }.map(&:last)
   end

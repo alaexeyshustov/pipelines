@@ -1,19 +1,10 @@
 require "zip"
 
-# Turns a file's bytes into markdown text; shared by email attachments and Drive files.
-#
-#   Document::TextExtractor.call(data: bytes, mime_type: "application/pdf", filename: "cv.pdf").text  # => "# CV ..."
-#
-# PDFs and images go through Mistral OCR (RubyLLM.ocr, key from MISTRAL_API_KEY); docx is read locally from
-# word/document.xml; text/plain passes through. A generic application/octet-stream type is
-# inferred from the filename (Document::FileType). Anything else, an oversized or unreadable file, text that is blank
-# (Empty) and an OCR provider or transport error are returned as the Result's error, with nil text. Unsupported and
-# Empty are Unextractable: the verdict on the bytes themselves, so retrying the same bytes is pointless. pages and
-# model (Mistral's page count and model) are set only for OCR.
 class Document::TextExtractor
   Result = Data.define(:text, :pages, :model, :error) { include ServiceResult }
   OCR_ERRORS = [ RubyLLM::Error, *ApplicationJob::TRANSPORT_ERRORS ].freeze
 
+  # Permanent byte-level failures: retrying the same bytes will never succeed.
   class Unextractable < StandardError; end
   class Unsupported < Unextractable; end
   class Empty < Unextractable; end
@@ -52,7 +43,6 @@ class Document::TextExtractor
 
   def failure(error) = Result.new(text: nil, pages: nil, model: nil, error:)
 
-  # The text, or Unsupported for a file this class refuses.
   def extract
     case @mime_type
     when "text/plain" then @data.dup.force_encoding(Encoding::UTF_8).scrub
@@ -84,7 +74,6 @@ class Document::TextExtractor
     Unsupported.new("Unreadable docx: #{error.message}")
   end
 
-  # word/document.xml, or Unsupported when it is missing or too large. Zip::Error for a file that is no zip.
   def docx_xml
     xml = "" # : String | Unsupported
     Zip::File.open_buffer(StringIO.new(@data)) { |zip| xml = read_docx_xml(zip) }
@@ -100,7 +89,6 @@ class Document::TextExtractor
     xml.bytesize > MAX_DOCX_XML_BYTES ? Unsupported.new("docx text too large (over #{MAX_DOCX_XML_BYTES} bytes)") : xml
   end
 
-  # Text runs in document order, with <w:br/> as a newline and <w:tab/> as a tab.
   def paragraph_text(paragraph)
     paragraph.xpath(".//w:t | .//w:br | .//w:tab", WORD_NS).map do |node|
       WHITESPACE_NODES.fetch(node.name) { node.text }

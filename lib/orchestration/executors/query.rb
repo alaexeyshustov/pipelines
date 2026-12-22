@@ -4,7 +4,6 @@ module Orchestration
       include Orchestration::Executable
       extend Records::ModelResolver
 
-      # Readable here on top of the model's tool columns.
       EXTRA_COLUMNS = %w[created_at].freeze
 
       input_schema(

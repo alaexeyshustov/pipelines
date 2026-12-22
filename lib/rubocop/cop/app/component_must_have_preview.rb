@@ -1,8 +1,7 @@
 module RuboCop
   module Cop
     module App
-      # Each *_component.rb must have a corresponding *_component_preview.rb. The abstract ApplicationComponent
-      # base class has nothing to render, so it needs none.
+      # ApplicationComponent is abstract and renders nothing, so it needs no preview.
       class ComponentMustHavePreview < Base
         MSG = "Missing preview file for this component: expected `%<path>s`.".freeze
 

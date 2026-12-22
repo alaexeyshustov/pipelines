@@ -42,7 +42,6 @@ module RbsAuditCLI
       raw
     end
 
-    # [file, typed calls, all calls, coverage %] for every successfully typed file.
     def self.success_rows(raw)
       raw.each_line.filter_map do |line|
         parts = line.chomp.split(",")
@@ -61,7 +60,6 @@ module RbsAuditCLI
   end
 
   module RbsAnalysis
-    # Members whose declaration also covers the instance variable of the same name.
     IVAR_DECLARING_MEMBERS = %i[attrs public_methods private_methods].freeze
 
     def self.ruby_files
@@ -109,9 +107,6 @@ module RbsAuditCLI
         instance_vars: Set.new, constants: Set.new, attrs: Set.new }
     end
 
-    # Whether the members after this prototype line are private: a class or
-    # module opens a public section (and is recorded), `private` starts a
-    # private one and `end` closes it.
     def self.prototype_visibility(result, stripped, in_private)
       if stripped =~ /^(?:class|module)\s+([\w:]+)/
         result[:classes] << $1
@@ -123,7 +118,6 @@ module RbsAuditCLI
       in_private
     end
 
-    # Records the member, if any, declared on one stripped RBS line.
     def self.collect_members(result, stripped, in_private)
       result[:instance_vars] << "@#{$1}" if stripped =~ /^@(\w+):\s/
       result[:constants]     << $1        if stripped =~ /^([A-Z][A-Z0-9_]+):\s/
@@ -152,8 +146,6 @@ module RbsAuditCLI
       result[:gaps][relative] = file_gaps unless file_gaps.empty?
     end
 
-    # The parsed `rbs prototype` of a Ruby file, or nil when it declares
-    # nothing that needs a signature.
     def self.prototype_for(relative)
       return if File.size(File.join(ROOT, relative)) == 0
 

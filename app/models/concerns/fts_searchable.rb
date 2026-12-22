@@ -1,6 +1,3 @@
-# FTS5 full-text search for models with an external-content "<table>_fts" index (kept in sync by DB triggers).
-#
-# User input becomes quoted terms (implicitly ANDed), so operators and stray quotes are plain text.
 module FtsSearchable
   extend ActiveSupport::Concern
 
@@ -8,8 +5,6 @@ module FtsSearchable
   Match = Data.define(:record, :rank, :snippet)
 
   class_methods do
-    # Best bm25 match first (lower rank is better); snippets mark hits with [[ ]]. Called on a relation
-    # (+Email.where(...).fts_search(q)+) it only matches rows inside that relation, and keeps its preloads.
     def fts_search(query, limit: 20)
       match = fts_match(query)
       return [] if match.empty?
@@ -21,6 +16,7 @@ module FtsSearchable
 
     private
 
+    # Quote each token so FTS5 operators and stray quotes are treated as plain text.
     def fts_match(query)
       query.to_s.scrub.unicode_normalize(:nfc).scan(/[\p{L}\p{N}\p{M}_]+/).map { |term| %("#{term}") }.join(" ")
     end
@@ -30,7 +26,6 @@ module FtsSearchable
       sql.sub(SCOPE_MARKER) { scope_clause }
     end
 
-    # Restricts matches to the current relation (none when called on the bare class).
     def scope_clause
       return "" unless current_scope
 

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Reads a Claude Code session transcript (JSONL) and prints a token usage summary.
-# Usage: token-usage.sh [transcript_path]
-# If no path is given, auto-detects the latest transcript for the current working directory.
 
 set -euo pipefail
 

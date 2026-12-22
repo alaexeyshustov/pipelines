@@ -1,10 +1,6 @@
 Rails.application.routes.draw do
-  # Define your application routes per the DSL in https://guides.rubyonrails.org/routing.html
-
   resource :session, only: %i[new create destroy]
 
-  # Reveal health status on /up that returns 200 if the app boots with no exceptions, otherwise 500.
-  # Can be used by load balancers and uptime monitors to verify that the app is live.
   get "up" => "rails/health#show", as: :rails_health_check
 
   mount RubyLLM::Monitoring::Engine, at: "/monitoring"
@@ -38,7 +34,6 @@ Rails.application.routes.draw do
   end
 
   get "search", to: "searches#show"
-  # One page per fixed tag (Tag::NAMES): /tag_pages/job_application -> TagPages::JobApplicationController.
   namespace :tag_pages do
     Tag::NAMES.each { |name| get name, to: "#{name}#show", as: name }
   end
@@ -151,11 +146,4 @@ Rails.application.routes.draw do
 
   get "home", to: "home#index"
   root to: "home#index"
-
-  # Render dynamic PWA files from app/views/pwa/* (remember to link manifest in application.html.erb)
-  # get "manifest" => "rails/pwa#manifest", as: :pwa_manifest
-  # get "service-worker" => "rails/pwa#service_worker", as: :pwa_service_worker
-
-  # Defines the root path route ("/")
-  # root "posts#index"
 end

@@ -58,13 +58,12 @@ module Emails
         @current_mailbox = nil
       end
 
-      # One UID FETCH answer, or nil when the UID does not exist. Takes no lock: callers hold it (see #with_lock) and
-      # have selected the mailbox.
+      # Callers hold #with_lock and have selected the mailbox.
       def fetch(uid, attrs)
         imap.uid_fetch(uid, attrs)&.first
       end
 
-      # UIDVALIDITY of +mailbox+ from STATUS. Takes no lock, like #fetch.
+      # Callers hold #with_lock.
       def uid_validity(mailbox)
         imap.status(mailbox, [ "UIDVALIDITY" ]).fetch("UIDVALIDITY").to_i
       end

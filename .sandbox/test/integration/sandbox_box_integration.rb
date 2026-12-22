@@ -1,26 +1,18 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Manual end-to-end check of the per-box isolation of GH #340 (ADR 0003) on the
-# rootful Podman machine. Not part of the *_test.rb suite: it needs the real CA
-# and PAT in ~/.config/pipelines-sandbox, reconciles the real gateway, creates
-# one disposable clone under .sandbox/worktrees, runs two disposable agents on
-# it and pushes (then deletes) one scratch branch to GitHub.
+# Manual check of per-box isolation (sandbox ADR 0003) — excluded from *_test.rb
+# because it requires the real CA/PAT, reconciles the live gateway, and pushes
+# a scratch branch to GitHub.
 #
-#   ruby .sandbox/test/integration/sandbox_box_integration.rb <agent-image-tag>
-#
-# Run it from the primary checkout. Prints PASS/FAIL per check; exits 1 on any
-# FAIL. Run sandbox_network_integration.rb separately.
-#
-# Manual step the script cannot do (finding 1, B3): with the clone's Zed window
-# open, plant a `core.fsmonitor` in the clone's .git/config that touches a marker
-# file on the host, use Zed's git panel, and record in ADR 0003 whether it fires:
+# Manual step the script cannot automate: with the clone's Zed window open,
+# plant a `core.fsmonitor` canary in the clone's .git/config, use Zed's git
+# panel (never run git in the clone yourself), and record in sandbox ADR 0003
+# whether it fires:
 #
 #   printf '#!/bin/sh\ntouch /tmp/fsmonitor-canary\n' > /tmp/canary && chmod +x /tmp/canary
-#   echo '[core]\n\tfsmonitor = /tmp/canary' >> <clone>/.git/config   # then watch Zed
-#   ls /tmp/fsmonitor-canary                                          # fired if present
-#
-# Never run git in the clone yourself for this: Zed must be the one to run it.
+#   echo '[core]\n\tfsmonitor = /tmp/canary' >> <clone>/.git/config
+#   ls /tmp/fsmonitor-canary
 
 require "digest"
 require "open3"
@@ -61,7 +53,6 @@ def agent(box, *command)
   [stdout.strip, ok, stderr.strip]
 end
 
-# The checksums of what an agent could plant in the primary through a shared .git.
 def primary_checksums
   files = [File.join(ROOT, ".git", "config"), *Dir.glob(File.join(ROOT, ".git", "hooks", "**", "*")).select { File.file?(_1) }]
   files.sort.to_h { [_1, Digest::SHA256.file(_1).hexdigest] }
@@ -152,8 +143,6 @@ begin
     [code == "403", "status #{code}"]
   end
 
-  # init-worktree's global rewrite and gh credential helper, then a plain
-  # `git push`: it must create origin/<branch> and leave main alone.
   check("commit and a plain git push of a scratch branch reach GitHub") do
     script = <<~BASH
       set -e

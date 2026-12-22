@@ -1,6 +1,3 @@
-# The vector of one Email or Document under one embedding model (ADR 0014). The row holds the bookkeeping (model,
-# dimensions, digest of the embedded text) and the vector itself (float32 blob, see the neighbor gem); nearest-neighbour
-# queries run in SQLite with sqlite-vec's cosine distance, filtered by type and model.
 class Embedding < ApplicationRecord
   belongs_to :embeddable, polymorphic: true
 
@@ -10,8 +7,6 @@ class Embedding < ApplicationRecord
   validate :vector_not_zero
 
   class << self
-    # Creates or replaces the embedding of +embeddable+ under +model+ (one upsert, no lookup, so storing a batch is
-    # not an N+1).
     def store!(embeddable, model:, content_digest:, vector:)
       attributes = { model:, content_digest:, dimensions: vector.size, embedded_at: Time.current, vector: }
       new(attributes.merge(embeddable:)).validate! # upsert skips validations; uniqueness is the unique index's job
@@ -19,10 +14,6 @@ class Embedding < ApplicationRecord
       instantiate(stored.first).tap { |embedding| embedding.embeddable = embeddable }
     end
 
-    # The +limit+ embeddings of +type+ nearest to +vector+ under +model+, nearest first; +neighbor_distance+ is the cosine
-    # distance (0 = same direction). The embeddables are preloaded.
-    # Only embeddings of records in +scope+ (a relation of the embeddable class, default all of +type+) count, which also leaves out
-    # embeddings whose record is gone.
     def nearest(vector, type:, model:, scope: type.constantize.all, limit: 20)
       # select before nearest_neighbors, or neighbor selects every column (the 4 KB vectors included)
       where(embeddable_type: type, model:, embeddable_id: scope.unscope(:order, :limit, :offset, :includes, :preload).reselect(:id))

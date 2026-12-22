@@ -1,8 +1,6 @@
 module Evaluation
   module Judge
-    # The material the judge sees: agent instructions, input, expected/actual tool calls, output, output schema.
-    # RubyLLM::Judge only accepts JSON-compatible data, so the payload is round-tripped through JSON.
-    # The tool-calling dimension is omitted when the dataset sample has no expected_tool_calls.
+    # RubyLLM::Judge only accepts JSON-compatible data, so round-trip the payload through JSON.
     class Input
       def self.call(sample:, dataset_sample:)
         prompt = sample.prompt

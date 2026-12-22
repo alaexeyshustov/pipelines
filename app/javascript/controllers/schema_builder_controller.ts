@@ -24,7 +24,6 @@ export default class SchemaBuilderController extends Controller {
 
   private showingRaw = false;
 
-  // Stimulus calls this when schemaData target connects (including after Turbo Frame updates)
   schemaDataTargetConnected(element: HTMLInputElement) {
     if (this.hasJsonTarget) {
       this.jsonTarget.value = element.value;
@@ -75,7 +74,7 @@ export default class SchemaBuilderController extends Controller {
         const fetchResponse = (event as CustomEvent).detail?.fetchResponse as
           { succeeded: boolean } | undefined;
         if (fetchResponse?.succeeded) {
-          this.showingRaw = true; // currently true; toggleRaw will flip it to false
+          this.showingRaw = true;
           this.toggleRaw();
         }
       };

@@ -215,7 +215,7 @@ RSpec.describe Emails::Adapters::ImapTextFetcher do
 
     describe "limits" do
       it "requests the 1 MiB range for a bigger text part and returns at most that much of it" do
-        big = "#{'y' * 75}\r\n" * 20_000 # about 1.5 MB
+        big = "#{'y' * 75}\r\n" * 20_000
         message = imap_text_message(big, subject: "Big")
 
         mail = fetch_mail(message)

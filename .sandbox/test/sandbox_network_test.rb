@@ -6,8 +6,6 @@ require "open3"
 require "tmpdir"
 require_relative "sandbox_fixtures"
 
-# The helper does not exist until it is implemented. Record the load failure
-# and fail each helper-dependent test with it, instead of aborting the file.
 begin
   require_relative "../bin/sandbox_network"
 rescue LoadError => error
@@ -18,28 +16,6 @@ SANDBOX_DIR = File.expand_path("..", __dir__)
 GATEWAY_DIR = File.join(SANDBOX_DIR, "gateway")
 STUB_BIN = File.expand_path("support", __dir__)
 
-# Contract the helper (.sandbox/bin/sandbox_network.rb) must satisfy. Pure
-# functions live in `module SandboxNetwork`; inputs are the parsed JSON that
-# podman prints (string keys) so no podman is needed for them:
-#
-#   SandboxNetwork::Error                          raised by every refusal
-#   ruleset(interface)                             nft ruleset String
-#   gateway_address(network)                       "10.89.7.2" for subnets[0].gateway 10.89.7.1
-#   validate_network!(network)                     `network inspect` Hash: not internal, no DNS,
-#                                                  options.metric == "200", sandbox label, and no
-#                                                  other container on the gateway address
-#   validate_gateway_owner!(container)             `container inspect` Hash: needs the egress label
-#   validate_container_name!(name)                 agent container names for run-agent
-#   active_connection_uri(connections, env)        CONTAINER_HOST > CONTAINER_CONNECTION > default
-#   validate_firewall_target!(machines:, connection_uri:, host_os:)
-#   validate_ca!(ca_dir)                           ca-cert.pem + ca-key.pem
-#   read_pat!(path)                                returns the token
-#   agent_args(gateway_ip:, ca_cert:)              Array of `podman run` arguments
-#   agent_fingerprint(gateway_ip:, ca_cert:)       sha256 hex
-#   gateway_fingerprint(sandbox_dir:, ca_cert:)    sha256 hex over helper + gateway/ + CA cert
-#   prepare_state_dir(dir)                         creates it 0700, refuses a wider one
-#   proxy_token(dir)                               hex password in dir/proxy-token (0600), stable
-#   snapshot_policy(dir, source)                   atomic copy to dir/policy.json, returns its path
 module HelperRequired
   def setup
     flunk "sandbox_network.rb is not implemented yet: #{HELPER_LOAD_ERROR.message}" if defined?(HELPER_LOAD_ERROR)
@@ -230,8 +206,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     FileUtils.remove_entry(@workspace) if @workspace
   end
 
-  # ruleset
-
   def test_ruleset_has_the_prelude_and_both_chains_at_priority_minus_20
     rules = SandboxNetwork.ruleset("podman7")
 
@@ -258,8 +232,6 @@ class SandboxNetworkUnitTest < Minitest::Test
   def test_ruleset_rejects_an_interface_name_that_could_inject_rules
     assert_raises(SandboxNetwork::Error) { SandboxNetwork.ruleset('podman0"; flush ruleset') }
   end
-
-  # network
 
   def test_gateway_address_is_the_bridge_gateway_plus_one
     assert_equal "10.89.7.2", SandboxNetwork.gateway_address(network)
@@ -301,8 +273,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     SandboxNetwork.validate_network!(network("containers" => holder))
   end
 
-  # gateway ownership and names
-
   def test_validate_gateway_owner_refuses_an_unlabelled_container
     error = assert_raises(SandboxNetwork::Error) { SandboxNetwork.validate_gateway_owner!("Config" => { "Labels" => {} }) }
 
@@ -321,8 +291,6 @@ class SandboxNetworkUnitTest < Minitest::Test
       assert_raises(SandboxNetwork::Error, name) { SandboxNetwork.validate_container_name!(name) }
     end
   end
-
-  # firewall target
 
   def test_firewall_target_accepts_root_on_loopback_with_the_machine_port
     %w[127.0.0.1 localhost].each do |host|
@@ -454,8 +422,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_equal "fixed", SandboxNetwork.proxy_token(dir)
   end
 
-  # CA
-
   def test_validate_ca_accepts_the_fixture
     SandboxNetwork.validate_ca!(write_ca)
   end
@@ -502,8 +468,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_raises(SandboxNetwork::Error) { SandboxNetwork.validate_ca!(ca_dir) }
   end
 
-  # GitHub token
-
   def test_read_pat_accepts_a_fine_grained_token
     assert_equal "github_pat_test", SandboxNetwork.read_pat!(write_token("github_pat_test\n"))
   end
@@ -528,8 +492,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     assert_includes error.message, "gh-token"
     assert_includes error.message, "github_pat_"
   end
-
-  # agent arguments and fingerprints
 
   def test_agent_args_carry_the_network_hardening_and_proxy_environment
     joined = agent_args.join(" ")
@@ -624,8 +586,6 @@ class SandboxNetworkUnitTest < Minitest::Test
     File.write(cert, SandboxFixtures.generate_ca.last.to_pem)
     refute_equal baseline, SandboxNetwork.gateway_fingerprint(sandbox_dir: sandbox_dir, ca_cert: cert, proxy_token: "t1")
   end
-
-  # state directory
 
   def test_prepare_state_dir_creates_a_private_directory
     dir = File.join(@workspace, "state")
@@ -1157,8 +1117,6 @@ class SandboxNetworkCliTest < Minitest::Test
     ).first.strip
   end
 
-  # run_cli("ensure", "STUB_X" => "y") -- string keys add environment variables;
-  # helper: points at another copy of the wrapper.
   def run_cli(*arguments, **extra)
     helper = extra.delete(:helper) || HELPER
     Open3.capture3(cli_environment(extra), helper, *arguments)

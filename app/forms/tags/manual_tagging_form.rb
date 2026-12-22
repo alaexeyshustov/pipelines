@@ -1,6 +1,4 @@
 module Tags
-  # Adds (or edits) a +source: manual+ tagging. An existing llm tagging for the same tag becomes manual, so
-  # re-tagging by the classifier no longer touches it.
   class ManualTaggingForm < ::BaseForm
     attribute :tag_id, :integer
     attribute :subtag_id, :integer
@@ -25,8 +23,7 @@ module Tags
 
     private
 
-    # The tagging and the status change together: a manually tagged record counts as tagged, so the next ingestion
-    # run embeds it and ingests its attachments. Removing a manual tag leaves the status alone.
+    # Mark as tagged in the same transaction so the next ingestion run embeds it and ingests its attachments.
     def save_tagging(tagging)
       Tagging.transaction do
         tagging.save && @taggable.update!(classification_status: "tagged")

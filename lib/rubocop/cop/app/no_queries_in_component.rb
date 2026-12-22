@@ -1,10 +1,6 @@
 module RuboCop
   module Cop
     module App
-      # Forbids ActiveRecord queries inside ViewComponents; callers pass loaded data.
-      #
-      # Heuristic: flags query methods on a model constant (`Metric.where`) or on an
-      # association reader (`@experiment.samples.count`), not on passed-in collections.
       class NoQueriesInComponent < Base
         MSG = "Do not query ActiveRecord in a component; have the caller pass loaded data.".freeze
         QUERY_METHODS = %i[
