@@ -1,0 +1,7 @@
+module Telemetry
+  module SkipWorkflowEvents
+    EVENTS: Array[String]
+
+    def call: (ActiveSupport::Notifications::Event event) -> void
+  end
+end

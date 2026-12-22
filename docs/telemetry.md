@@ -26,7 +26,7 @@ Without an endpoint, spans are created and dropped. In specs, `spec/support/open
 ## Never recorded
 
 - SQL text, bound values, job arguments, request or response bodies, prompts and model output.
-- Exception messages and backtraces: a span event `exception` has only `exception.type` (`Telemetry::SpanRedaction`).
+- Exception messages: a span event `exception` has only `exception.type` and the stack frames (`exception.stacktrace`), never the message (`Telemetry::SpanRedaction`).
 - Query strings: `url.query` becomes `[FILTERED]`, and `http.target`, `http.url`, `url.full` lose theirs (`Telemetry::SpanRedaction`).
 
 Specs in `spec/telemetry/` guard each of these. Adding an instrumentation means checking what it records first.

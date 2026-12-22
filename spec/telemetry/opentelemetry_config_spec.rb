@@ -22,11 +22,11 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       <<~RUBY
         provider = OpenTelemetry.tracer_provider
         processors = provider.instance_variable_get(:@span_processors).map { |processor| processor.class.name }
-        puts "provider=\#{provider.class}"
-        puts "processors=\#{processors.join(',')}"
-        puts "service=\#{provider.resource.attribute_enumerator.to_h['service.name']}"
-        puts "exporter_env=\#{ENV['OTEL_TRACES_EXPORTER']}"
-        provider.define_singleton_method(:shutdown) { |**args| puts "shutdown=called"; super(**args) }
+        puts "PROBE provider=\#{provider.class}"
+        puts "PROBE processors=\#{processors.join(',')}"
+        puts "PROBE service=\#{provider.resource.attribute_enumerator.to_h['service.name']}"
+        puts "PROBE exporter_env=\#{ENV['OTEL_TRACES_EXPORTER']}"
+        provider.define_singleton_method(:shutdown) { |**args| puts "PROBE shutdown=called"; super(**args) }
         if Rails.env.test?
           provider.tracer("probe").in_span("probe") { }
           provider.force_flush
@@ -40,7 +40,8 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       out, err, status = Open3.capture3(env, Rails.root.join("bin/rails").to_s, "runner", probe_script, chdir: Rails.root.to_s)
       raise "boot failed: #{err}" unless status.success?
 
-      out.lines.to_h { |line| line.chomp.split("=", 2) }
+      # RubyLLM may log to stdout at boot (eager load under CI), so parse only the prefixed probe lines.
+      out.lines.grep(/\APROBE /).to_h { |line| line.delete_prefix("PROBE ").chomp.split("=", 2) }
     end
 
     it "adds no processor in development without the endpoint, and names the service pipelines", :aggregate_failures do
