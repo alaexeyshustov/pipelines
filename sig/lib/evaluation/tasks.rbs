@@ -3,6 +3,9 @@ module Evaluation
     def self?.extract_metrics: (String? agent_name, ?out: IO) -> void
     def self?.seed_dataset: (String? agent_name, String? sample_size, ?out: IO) -> void
     def self?.seed_metrics: (String? agent_name, ?out: IO) -> void
+    def self?.sweep_gate_cassettes: (?remove: bool, ?out: IO, ?dir: Pathname, ?evaluations: Array[singleton(Regression::AgentEvaluation)]) -> void
+    def self?.gate_evaluations: () -> Array[singleton(Regression::AgentEvaluation)]
+    def self?.removable?: (Array[String] referenced, IO out) -> bool
     def self?.required: (String? value, String usage) -> String
   end
 end

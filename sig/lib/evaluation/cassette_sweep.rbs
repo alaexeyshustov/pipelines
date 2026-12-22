@@ -1,0 +1,8 @@
+module Evaluation
+  module CassetteSweep
+    KEY: Regexp
+
+    def self?.orphans: (dir: Pathname, referenced: Array[String]) -> Array[String]
+    def self?.identity: (String name) -> String
+  end
+end
