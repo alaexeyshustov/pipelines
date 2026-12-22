@@ -1,5 +1,5 @@
 class EmailConnector < ApplicationRecord
-  # Configuration keys each provider may store. Gmail keeps none: its OAuth paths are server config.
+  # Configuration keys each provider may store. Gmail keeps none: its OAuth client is server config (GMAIL_API_*) and its token is a GoogleOauthToken.
   ALLOWED_CONFIGURATION = {
     Emails::GMAIL => [], #: Array[String]
     Emails::YAHOO => %w[username password]

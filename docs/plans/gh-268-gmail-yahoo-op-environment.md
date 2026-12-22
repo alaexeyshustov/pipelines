@@ -185,7 +185,8 @@ This is the largest step. It can't be split without a temporary shim, because Gm
 - `from_env` builds `GmailAuth.from_env(token_key: TOKEN_KEY, scope: SCOPE)`, calls `credentials` eagerly, and maps `Emails::NotConfigured` to `DriveFileFetcher::NotConfigured`.
 - `setup` calls `GmailAuth.forget(TOKEN_KEY)`, then runs the interactive flow, and returns void.
 - Drops `credentials_path` and `token_path`.
-- `token_provider` (`drive_file_fetcher.rb:55-62`) takes the eagerly loaded credentials instead of loading lazily. Its comment is updated (architect #11).
+- `token_provider` (`drive_file_fetcher.rb:55-62`) takes the eagerly loaded credentials instead of loading lazily, and refreshes them when they've expired. Its comment is updated (architect #11).
+  - The first implementation kept `token_provider(auth)` and decrypted twice. Critique #3 found this; it's fixed in the follow-up.
 
 **`bin/pipeline`** (not scanned):
 - The Drive branch prints `Drive token saved.`
@@ -273,7 +274,7 @@ This is the largest step. It can't be split without a temporary shim, because Gm
   - The stub at lines 361–362 uses the new name.
 - `spec/requests/settings/email_connectors_spec.rb:559-563`: rename the variable. "Fails without falling back to the server's account" still holds.
 
-**Acceptance:** `git grep -n YAHOO_APP_PASSWORD -- app lib bin spec config docs README.md` prints nothing.
+**Acceptance:** `git grep -n YAHOO_APP_PASSWORD -- app lib bin spec config docs README.md ':!spec/lib/emails/adapters/yahoo_adapter_spec.rb'` prints nothing. The excluded spec names the old variable on purpose, to prove it's no longer read.
 
 ### 4. Docs, ignore lists and sweep
 
@@ -311,7 +312,14 @@ This is the largest step. It can't be split without a temporary shim, because Gm
 - `.sandbox/bin/init-worktree`, `managed-settings.json`, its README and its tests;
 - ADR 0001;
 - `docs/plans/**` and `docs/research/**`;
-- the arbitrary secret names in `.sandbox/test`.
+- the arbitrary secret names in `.sandbox/test`;
+- `docs/adr/0022-…`, whose Context section describes the old files;
+- specs that use path keys only as arbitrary data (`spec/lib/emails_spec.rb`, `spec/lib/emails/connection_tester_spec.rb`, `spec/requests/documents_spec.rb`, `spec/models/email_connector_spec.rb`), and `yahoo_adapter_spec.rb`'s negative test (critique #6).
+
+**Upgrade note (critique #6):** README and `docs/connectors.md` carry a short "Upgrading" note taken from the Rollout below:
+- rename `YAHOO_APP_PASSWORD` to `YAHOO_API_KEY`;
+- authorize Gmail, then Drive, again;
+- delete `credentials.json`, `token.yaml` and `drive_token.yaml`, which hold plaintext refresh tokens.
 
 ### 5. Sandbox clones: scrub Google tokens from the copied dev database
 
@@ -326,7 +334,8 @@ Runs right after Step 1, before Step 2 (see Order of work).
   - It exits non-zero on any error. Its messages name only the path and table, never a value.
 - `.sandbox/bin/init-worktree`, `install_sandbox_files`. Fresh clones only, as the copy is.
   - **The copy is atomic, so an interruption can't leave an unscrubbed database (architect #1).** Today `clone_in_progress=false` is set before `install_sandbox_files` (`init-worktree:264-268`), and the reuse path never copies or scrubs.
-    1. Copy each regular `*.sqlite3` file under each copied entry to a temporary name in the destination directory, so the scrub covers a directory entry like `storage/` too (architect #5).
+    1. Stage each entry in a private host directory **outside the clone** (`mktemp -d` under `$TMPDIR`, mode 700). The original design used a temporary name beside the final path, but an interrupted run then left the unscrubbed copy inside the clone (the post-implementation tester found this). The staging directory is removed on exit and on TERM, HUP and INT. Scrub every regular `*.sqlite3` file in the staged entry, so a directory entry like `storage/` is covered too (architect #5).
+       - **Refuse a symlinked source** (critique #1). `cp -R` copies a link as a link, and the scrub would then open the link's target in the primary checkout and empty its tables. Symlinked `*.sqlite3` files inside a directory entry are refused the same way. Both print a warning naming the path.
     2. Run `db_helper scrub_database` on the temporary file.
     3. Fail if a `-wal` or `-shm` is left next to it.
     4. `mv` it to the final path.

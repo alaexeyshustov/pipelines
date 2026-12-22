@@ -9,8 +9,10 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Attribution: `attribution.commit` and `attribution.pr` are set to `""` so
   Claude Code omits `Co-Authored-By` and `Generated with Claude Code` trailers.
 - Read denies: `credentials.json`, `*token.yaml`, `config/*.key`. `.env*` and
-  `storage/**` are readable: worktrees get no `.env*` and keys come from the
-  1Password Environment.
+  `storage/**` are readable: worktrees get no `.env*`. `RAILS_MASTER_KEY` comes
+  from the 1Password Environment, so an agent can decrypt its copy of the dev
+  database; `init-worktree` therefore empties the tables listed in
+  `.sandbox/scrubbed_tables` (the Google OAuth tokens) from the copy at clone time.
 - `guard-bash` blocks (exit 2): `git push --force`/`-f`, `git reset --hard`,
   `git clean -f` (not with `-n`), `git branch -D` / `--delete --force`,
   `git checkout -f`, `git checkout .` / `HEAD .`, `git restore .` / `:/`
@@ -66,6 +68,8 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Root in the container can edit `/etc/claude-code`.
 - The real control is keeping secrets out of the mount: `init-worktree` skips
   `.env*`, `credentials.json` and `*token.yaml`, and secrets arrive through
-  `SANDBOX_OP_ENVIRONMENT`.
+  `SANDBOX_OP_ENVIRONMENT`. The copied dev database is also scrubbed at clone
+  time of the tables listed in `.sandbox/scrubbed_tables` (the Google OAuth
+  tokens), because `RAILS_MASTER_KEY` can decrypt what stays in it.
 
 Tests: `for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done`.

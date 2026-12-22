@@ -98,14 +98,15 @@ The wrapper refuses a value that does not start with `github_pat_`: `/graphql`
 is allowed and cannot be path-scoped, so only a fine-grained token's repository
 scope limits GitHub access.
 
-Create a service account with no vault access (check the syntax with
-`op service-account create --help`), and save the token it prints once, with
-mode 600. `op service-account create` can only grant vaults (`--vault`), so
-grant the account read access to the `pipelines` Environment, and nothing else,
-in the 1Password app.
+`op service-account create` requires `--vault` or `--can-create-vaults` and
+cannot grant access to a 1Password Environment (and a service account's vault
+and Environment permissions cannot be edited after creation). Create the
+`pipelines-sandbox-gateway` service account on 1Password.com (**Developer >
+Service accounts**), grant it read-only access to the `pipelines` Environment
+with no vaults, set a 90-day expiry if available, and save the one-time token
+with mode 600:
 
 ```bash
-op service-account create pipelines-sandbox-gateway --expires-in 90d
 install -m 600 /dev/null ~/.config/pipelines-sandbox/op-token
 pbpaste > ~/.config/pipelines-sandbox/op-token   # or edit the file
 ```
@@ -118,7 +119,7 @@ Every other secret in `pipelines` stays with the agents, for example:
 
 - `ANTHROPIC_API_KEY`: api.anthropic.com also carries Claude Code's own OAuth
   traffic, so it isn't injected (a known leak path, ADR 0004).
-- `YAHOO_API_KEY`: an IMAP app password, which isn't HTTP.
+- `YAHOO_API_KEY`: an IMAP app password, which isn't HTTP. IMAP (port 993) cannot pass the HTTP egress gateway either, so Yahoo is unreachable from a sandbox.
 - `GMAIL_API_CLIENT_ID`, `GMAIL_API_CLIENT_SECRET` and `GMAIL_API_PROJECT_ID`:
   Google OAuth client credentials travel in the token-request body, not a header.
 
@@ -128,9 +129,9 @@ as fixed phantom values; they never get `OP_*` or `op`.
 
 ### Rotation
 
-The service-account token expires after 90 days (`--expires-in 90d`). The
-credential check runs only when `ensure` creates or starts the gateway, so after
-expiry a running gateway silently returns 503s: rotate before then.
+If the service-account token has an expiry (e.g. 90 days), rotate before then:
+the credential check runs only when `ensure` creates or starts the gateway, so
+after expiry a running gateway silently returns 503s.
 
 A secret rotated in the `pipelines` Environment takes effect within 15 minutes (the capture's
 `cache_ttl_secs`), or immediately after `podman restart pipelines-sandbox-gateway`.

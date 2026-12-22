@@ -10,8 +10,8 @@ module Emails
         Rails.logger.debug "Yahoo setup:"
         Rails.logger.debug "1. Sign in to your Yahoo account and go to Account Security settings."
         Rails.logger.debug "2. Generate an app password for 'Mail' and 'Other device'."
-        Rails.logger.debug "3. Set YAHOO_USERNAME to your Yahoo email and YAHOO_APP_PASSWORD to the generated password in your environment variables."
-        Rails.logger.debug "4. Run `bin/cli test` to test the connection."
+        Rails.logger.debug "3. Set YAHOO_USERNAME to your Yahoo email and YAHOO_API_KEY to the generated password in your environment variables."
+        Rails.logger.debug "4. Run `bin/pipeline test --providers=yahoo` to test the connection."
       end
 
       def self.test_connection(opts = {})
@@ -23,9 +23,11 @@ module Emails
       end
 
       def self.from_env(opts = {})
-        username = opts[:username] || ENV["YAHOO_USERNAME"]
-        password = opts[:password] || ENV["YAHOO_APP_PASSWORD"]
-        raise Emails::NotConfigured, "Missing Yahoo credentials. Set YAHOO_USERNAME and YAHOO_APP_PASSWORD." unless username && password
+        username = opts[:username] || ENV["YAHOO_USERNAME"].presence
+        password = opts[:password] || ENV["YAHOO_API_KEY"].presence
+        unless username && password
+          raise Emails::NotConfigured, "Missing Yahoo credentials. Set YAHOO_USERNAME and YAHOO_API_KEY (the Yahoo app password)."
+        end
 
         new(host: IMAP_HOST, port: IMAP_PORT, username:, password:)
       end

@@ -100,6 +100,23 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   exclude goes into the clone's own `.git/info/exclude`. A clone that fails
   partway through creation is removed (it was made by this run, before any
   agent), so the retry starts clean.
+- **The copied dev database is scrubbed (GH #268).** `RAILS_MASTER_KEY` is in
+  the 1Password Environment, so an agent can decrypt anything encrypted in its
+  copy of `storage/development.sqlite3`. `install_sandbox_files` copies each
+  entry in a private, mode-700 `mktemp -d` staging directory under `$TMPDIR`,
+  outside the clone (so an interrupted run never leaves an unscrubbed copy in
+  the clone), runs `db_helper scrub_database` on every `*.sqlite3` in it (`DELETE` from the
+  tables listed in `.sandbox/scrubbed_tables`, then `VACUUM`, which drops
+  overwritten and deleted rows from the file), checks that no `-wal` or `-shm`
+  is left, and only then moves it into place. On any failure the database is
+  removed from the clone with a warning and init still succeeds, so an
+  interrupted or failed scrub never leaves a decryptable token at the final
+  path. The staging directory is removed on exit and on TERM, HUP and INT. A
+  symlinked source entry is refused with a warning, and a symlinked `*.sqlite3`
+  inside a copied directory is dropped from the copy with one: the scrub never
+  follows a link, which would empty the primary's real tables. `spec/db/scrubbed_tables_spec.rb` fails when a table with encrypted
+  attributes is neither listed nor allowlisted. `email_connectors` stays
+  decryptable: agents already receive the Yahoo password anyway.
 - **Per-box Claude home.** `<container>-home` replaces the shared
   `pipelines-<profile>-home`; `recreate-worktree` and `cleanup_finished` remove
   it, so session history is wiped with the box. Each start seeds it from the

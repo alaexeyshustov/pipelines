@@ -32,7 +32,7 @@ snapshot:
   app/models/document_duplicate.rb: a2e03ef7a0b74b1b7e93bde2c23d3a40dea3d8620cb090b4d3f84e21a563cdc8
   app/models/email.rb: 61797b92c1e6dc2617a93bfaba4a643da644e4645e49ca6db2b28e4734f2e420
   app/models/email/sync_cursor.rb: 31c23cd4fe16241278efd72b6e3cbfe9210e874dba08674c4b971eb7b8f54503
-  app/models/email_connector.rb: 2c96240f9b4d5733fdacda06ced0a6aa238f49964af6d9338efbf1bc8e0a6c71
+  app/models/email_connector.rb: 6964e763141bb74c1c4abdd4a2f43d0073ea8c7703710b852dc12e27c7fa9dcd
   app/models/embedding.rb: 429243be249b9633d2cec19c35cfdafed50efb9cc47f8ad931c875874f3cdbf3
   app/models/evaluation/dataset.rb: fca6b3d670efa46f296840ed9ccb8d7adad8d271324f29a31c47b5e979afb854
   app/models/evaluation/dataset_sample.rb: 17b2872be49b1767cd00836ddc3b65ace387b5c417959992eb0c3a4cf2920fe5
@@ -43,6 +43,7 @@ snapshot:
   app/models/evaluation/prompt.rb: b75ec5c86fa1f4b796e098b88400675538b7ab3a380a9a0806e1582932ce4e3f
   app/models/evaluation/sample.rb: '018ae134112114053ba1df150840095a2a17076651b233774dca842b4e6026d8'
   app/models/evaluation/wizard_draft.rb: c9cb872f2c58a8c36dba9383b7ba5428e54609fc8959724561b544c4a3341423
+  app/models/google_oauth_token.rb: d59702f9cebfcd94d44c0b72ef8ccd1645ee02d16f4d5b2a45858b02349ce340
   app/models/interview.rb: b105726ac757c68a32253ba3063dc68d579bb7650c68306f0d38c06a72d13ffa
   app/models/message.rb: 125371683836c173f6653a7470e5fb184324ecfa57c757e8c427b96ea952914c
   app/models/orchestration/action.rb: 18b6b1434a382d16cab9cdb5d1fb22825338a2266404dbc80d6279215842997d
@@ -73,6 +74,7 @@ snapshot:
   config/initializers/active_job_logger.rb: 6158081cf3169400f2c81f3f1a54b0bae8589aaf9e919603cf9d223aafe9b144
   config/initializers/content_security_policy.rb: d9b4e4b943c3b00c59aeb215efde698089988dee7742fd64b147761f265c05b0
   config/initializers/email_fixtures.rb: 3b47926948c8b9078719c02459694bcb0a97ad515a4fb0a96afdee2a29babca6
+  config/initializers/emails.rb: 1628a27027cf2ee48eb626fe6903798584854604f958873cf488346b1417dcf5
   config/initializers/falcon.rb: e1197b1710b85ef369f8f4ffd610dc50cdcb551a3d2f7b019edb8493acdaacd6
   config/initializers/filter_parameter_logging.rb: 4034b982447ad279f322984ce71a6ed3c4071a0b094120c6f2c35b5c96bb4029
   config/initializers/inflections.rb: 2eba6606afd45f7a45e0112fca908f5f717fa3e3e3707df10fd5f562fe8d74d1

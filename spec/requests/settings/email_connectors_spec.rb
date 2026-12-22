@@ -164,7 +164,7 @@ RSpec.describe "Settings::EmailConnectors" do
   end
 
   describe "POST /settings/email_connectors/:id/setup" do
-    include_context "with gmail paths from env"
+    include_context "with gmail client from env"
 
     let(:connector) { EmailConnector.create!(name: "My Gmail", provider: "gmail") }
     let(:google_url) { URI(response.location) }
@@ -175,6 +175,16 @@ RSpec.describe "Settings::EmailConnectors" do
 
       expect(response.location).to start_with("https://accounts.google.com/o/oauth2/auth")
       expect(google_params["redirect_uri"]).to eq(oauth_callback_settings_email_connectors_url)
+    end
+
+    context "with an OAuth client id in ENV" do
+      let(:gmail_client_id) { "env-supplied-client.apps.googleusercontent.com" }
+
+      it "puts that client id in the Google authorization URL" do
+        post setup_settings_email_connector_path(connector)
+
+        expect(google_params["client_id"]).to eq("env-supplied-client.apps.googleusercontent.com")
+      end
     end
 
     it "sends a random state that matches the one kept in the session" do
@@ -193,60 +203,40 @@ RSpec.describe "Settings::EmailConnectors" do
       expect(session_state).not_to eq(first)
     end
 
-    context "when the credentials file is missing on the server" do
-      let(:gmail_credentials_path) { "/nonexistent/secret-dir/credentials.json" }
+    context "when the OAuth client secret is not configured on the server" do
+      let(:gmail_client_id) { "leak-check-client.apps.googleusercontent.com" }
+      let(:gmail_client_secret) { nil }
 
-      it "redirects back to the edit page with a generic alert" do
+      it "redirects back to the edit page with a generic alert and logs the error" do
+        log = capture_log
+
         post setup_settings_email_connector_path(connector)
 
         expect(response).to redirect_to(edit_settings_email_connector_path(connector))
-        expect(flash[:alert]).to be_present
+        expect(flash[:alert]).to eq("Gmail is not configured on the server. Check the server logs.")
+        expect(log.string).to include("Gmail setup failed: Emails::NotConfigured: Missing Google OAuth client: set GMAIL_API_CLIENT_SECRET")
       end
 
-      it "does not reveal the path" do
+      it "reveals no configured value in the page" do
         post setup_settings_email_connector_path(connector)
         follow_redirect!
 
-        expect(response.body).not_to include("secret-dir")
-        expect(response.body).not_to include("credentials.json")
-      end
-    end
-
-    context "when the credentials file is malformed" do
-      let(:gmail_credentials_path) do
-        File.join(gmail_token_dir, "credentials.json").tap { |path| File.write(path, '{ "web": { "client_secret": s3cr3t-value } }') }
+        expect(response.body).not_to include("leak-check-client")
       end
 
-      it "redirects back to the edit page with a generic alert and logs the error" do
+      it "reveals no configured value in the log" do
         log = capture_log
 
         post setup_settings_email_connector_path(connector)
 
-        expect(response).to redirect_to(edit_settings_email_connector_path(connector))
-        expect(flash[:alert]).to eq("Gmail is not configured on the server. Check the server logs.")
-        expect(log.string).to include('Gmail setup failed: Google::Auth::InitializationError')
+        expect(log.string).to include("GMAIL_API_CLIENT_SECRET")
+        expect(log.string).not_to include("leak-check-client")
       end
 
-      it "does not log the file contents" do
-        log = capture_log
-
+      it "stores no OAuth state in the session" do
         post setup_settings_email_connector_path(connector)
 
-        expect(log.string).not_to include("s3cr3t-value")
-      end
-    end
-
-    context "when the credentials file cannot be read" do
-      let(:gmail_credentials_path) { gmail_token_dir }
-
-      it "redirects back to the edit page with a generic alert and logs the error" do
-        log = capture_log
-
-        post setup_settings_email_connector_path(connector)
-
-        expect(response).to redirect_to(edit_settings_email_connector_path(connector))
-        expect(flash[:alert]).to eq("Gmail is not configured on the server. Check the server logs.")
-        expect(log.string).to include("Gmail setup failed: Errno::")
+        expect(session[:gmail_oauth]).to be_nil
       end
     end
 
@@ -279,7 +269,7 @@ RSpec.describe "Settings::EmailConnectors" do
   end
 
   describe "GET /settings/email_connectors/:id/setup" do
-    include_context "with gmail paths from env"
+    include_context "with gmail client from env"
 
     it "is not routable" do
       connector = EmailConnector.create!(name: "My Gmail", provider: "gmail")
@@ -291,7 +281,7 @@ RSpec.describe "Settings::EmailConnectors" do
   end
 
   describe "POST setup without a CSRF token" do
-    include_context "with gmail paths from env"
+    include_context "with gmail client from env"
 
     around do |example|
       original = ActionController::Base.allow_forgery_protection
@@ -312,7 +302,7 @@ RSpec.describe "Settings::EmailConnectors" do
   end
 
   describe "GET /settings/email_connectors/oauth_callback" do
-    include_context "with gmail paths from env"
+    include_context "with gmail client from env"
 
     let(:connector) { EmailConnector.create!(name: "My Gmail", provider: "gmail") }
     let(:token_url) { "https://oauth2.googleapis.com/token" }
@@ -327,6 +317,13 @@ RSpec.describe "Settings::EmailConnectors" do
 
         expect(response).to redirect_to(edit_settings_email_connector_path(connector))
         expect(a_request(:post, token_url).with(body: hash_including("code" => "test_code"))).to have_been_made.once
+      end
+
+      it "stores the token in the gmail row of the database" do
+        get oauth_callback_settings_email_connectors_path, params: { code: "test_code", state: }
+
+        expect(JSON.parse(GoogleOauthTokenRepository.load("gmail")))
+          .to include("access_token" => "at", "refresh_token" => "rt", "client_id" => gmail_client_id)
       end
 
       it "shows a success notice" do
@@ -360,8 +357,8 @@ RSpec.describe "Settings::EmailConnectors" do
         expect(a_request(:post, token_url)).not_to have_been_made
       end
 
-      it "does not write a token file" do
-        expect(File.exist?(gmail_token_path)).to be(false)
+      it "stores no token row" do
+        expect(GoogleOauthTokenRepository.load("gmail")).to be_nil
       end
     end
 
@@ -485,7 +482,7 @@ RSpec.describe "Settings::EmailConnectors" do
   end
 
   describe "OAuth callback after the login session lapsed" do
-    include_context "with gmail paths from env"
+    include_context "with gmail client from env"
 
     let(:connector) { EmailConnector.create!(name: "My Gmail", provider: "gmail") }
     let(:callback_params) { { code: "test_code", state: } }
@@ -556,11 +553,11 @@ RSpec.describe "Settings::EmailConnectors" do
       let(:connector) { EmailConnector.create!(name: "Empty Yahoo", provider: "yahoo") }
 
       around do |example|
-        saved = ENV.values_at("YAHOO_USERNAME", "YAHOO_APP_PASSWORD")
-        ENV["YAHOO_USERNAME"], ENV["YAHOO_APP_PASSWORD"] = "server@yahoo.com", "server-pwd"
+        saved = ENV.values_at("YAHOO_USERNAME", "YAHOO_API_KEY")
+        ENV["YAHOO_USERNAME"], ENV["YAHOO_API_KEY"] = "server@yahoo.com", "server-pwd"
         example.run
       ensure
-        ENV["YAHOO_USERNAME"], ENV["YAHOO_APP_PASSWORD"] = saved
+        ENV["YAHOO_USERNAME"], ENV["YAHOO_API_KEY"] = saved
       end
 
       it "fails without falling back to the server's account" do

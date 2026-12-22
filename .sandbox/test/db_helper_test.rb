@@ -292,7 +292,7 @@ class DbHelperIssueToBranchTest < Minitest::Test
     commands = stderr.lines.filter_map { |line| line[/^  db_helper (\w+)/, 1] }
     assert_equal %w[
       cleanup_finished container_port get_container_status get_worktree
-      issue_to_branch register_container register_worktree update_container_status
+      issue_to_branch register_container register_worktree scrub_database update_container_status
     ], commands.sort
   end
 end
@@ -1377,4 +1377,194 @@ class DbHelperCleanupFinishedTest < Minitest::Test
   def worktree_registered?(identifier)
     run_helper("get_worktree", identifier).fetch(2).success?
   end
+end
+
+# scrub_database empties the listed tables of a copied dev database and rebuilds the file, so neither a live row, an
+# overwritten upsert version nor a deleted row survives anywhere in its bytes (GH #268).
+class DbHelperScrubDatabaseTest < Minitest::Test
+  include DbHelperTestSupport
+
+  MARKER_A = "TOKEN-MARKER-AAAA-7f3a9c".freeze
+  MARKER_B = "TOKEN-MARKER-BBBB-51d2e8".freeze
+  MARKER_C = "TOKEN-MARKER-CCCC-90bb14".freeze
+
+  def setup
+    super
+    @scrub_directory = File.join(@temporary_directory, "scrub")
+    FileUtils.mkdir_p(@scrub_directory)
+    @copy_path = File.join(@scrub_directory, "development.sqlite3")
+    @tables_file = File.join(@scrub_directory, "scrubbed_tables")
+    File.write(@tables_file, "# tables emptied in clones\n\ngoogle_oauth_tokens\n")
+  end
+
+  def test_scrub_database_empties_the_listed_table_and_leaves_no_marker_in_the_file
+    build_wal_database
+
+    stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    assert status.success?, "scrub_database failed: #{stderr}"
+    assert_equal 0, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
+    assert_no_marker_in_database_files
+    refute_includes stdout + stderr, MARKER_A
+    refute_includes stdout + stderr, MARKER_B
+  end
+
+  def test_scrub_database_leaves_no_wal_or_shm_file
+    build_wal_database
+
+    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    assert status.success?, "scrub_database failed: #{stderr}"
+    refute_path_exists "#{@copy_path}-wal"
+    refute_path_exists "#{@copy_path}-shm"
+  end
+
+  def test_scrub_database_leaves_unlisted_tables_untouched
+    build_wal_database
+
+    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    assert status.success?, "scrub_database failed: #{stderr}"
+    assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
+  end
+
+  def test_scrub_database_ignores_a_listed_table_that_does_not_exist
+    build_wal_database
+    File.write(@tables_file, "no_such_table\n")
+
+    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    assert status.success?, "scrub_database failed: #{stderr}"
+    assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens"), "an unlisted table must keep its rows"
+    assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
+  end
+
+  def test_scrub_database_rejects_an_invalid_table_name_without_touching_the_database_or_echoing_it
+    build_wal_database
+    ["notes; DROP TABLE google_oauth_tokens", 'notes"', "1notes", "no-dash", "two words"].each do |invalid|
+      File.write(@tables_file, "google_oauth_tokens\n#{invalid}\n")
+
+      stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+      refute status.success?, "#{invalid.inspect} must be rejected"
+      assert_includes stderr, @tables_file, "the error must name the tables file"
+      refute_includes stdout + stderr, invalid, "the invalid name must not be echoed"
+      assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens"), "nothing may be deleted when a name is invalid"
+      assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
+    end
+  end
+
+  def test_scrub_database_skips_comments_trailing_comments_and_blank_lines_in_the_tables_file
+    build_wal_database
+    File.write(@tables_file, "# header\n\n   \n  google_oauth_tokens  # trailing comment, not a table\n\t# indented comment\n")
+
+    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    assert status.success?, "scrub_database failed: #{stderr}"
+    assert_equal 0, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
+    assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
+  end
+
+  def test_scrub_database_with_an_empty_tables_file_deletes_nothing
+    build_wal_database
+    File.write(@tables_file, "# nothing listed\n\n")
+
+    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    assert status.success?, "scrub_database failed: #{stderr}"
+    assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
+  end
+
+  def test_scrub_database_fails_when_the_tables_file_is_missing
+    build_wal_database
+
+    _, stderr, status = run_helper("scrub_database", @copy_path, File.join(@scrub_directory, "absent"))
+
+    refute status.success?
+    assert_includes stderr, "No such tables file"
+    assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
+  end
+
+  def test_scrub_database_fails_when_the_database_file_is_missing
+    missing = File.join(@scrub_directory, "absent.sqlite3")
+
+    _, stderr, status = run_helper("scrub_database", missing, @tables_file)
+
+    refute status.success?
+    assert_includes stderr, "No such database file: #{missing}"
+    refute_path_exists missing, "scrubbing must not create a database"
+  end
+
+  def test_scrub_database_names_the_table_but_not_the_error_text_when_a_delete_fails
+    build_wal_database
+    database = SQLite3::Database.new(@copy_path)
+    database.execute("CREATE TRIGGER block_delete BEFORE DELETE ON google_oauth_tokens " \
+                     "BEGIN SELECT RAISE(ABORT, 'trigger-detail-#{MARKER_A}'); END")
+    database.close
+
+    stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    refute status.success?, "a failed delete must fail the scrub"
+    assert_includes stderr, "Could not empty table google_oauth_tokens"
+    assert_includes stderr, @copy_path
+    refute_includes stdout + stderr, MARKER_A
+  end
+
+  def test_scrub_database_fails_on_a_corrupt_file_without_echoing_its_content
+    File.write(@copy_path, "this is not a database #{MARKER_A}")
+
+    stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
+
+    refute status.success?, "a corrupt database must make scrub_database fail"
+    assert_includes stderr, @copy_path, "the error must name the file"
+    refute_includes stdout + stderr, MARKER_A
+  end
+
+  private
+
+  # WAL mode: the markers sit in the main file, its freelist and the -wal file. The copy is taken while the writer is
+  # still open, so the -wal holds frames that were never checkpointed (what a clone gets from a live dev database).
+  def build_wal_database
+    source = File.join(@temporary_directory, "source.sqlite3")
+    database = SQLite3::Database.new(source)
+    database.execute("PRAGMA journal_mode = WAL")
+    database.execute("PRAGMA wal_autocheckpoint = 0")
+    database.execute("CREATE TABLE google_oauth_tokens (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, token TEXT NOT NULL)")
+    database.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
+    database.execute("INSERT INTO notes (id, body) VALUES (1, 'keep me')")
+    database.execute("INSERT INTO google_oauth_tokens (key, token) VALUES ('gmail', ?)", [ MARKER_A ])
+    database.execute(
+      "INSERT INTO google_oauth_tokens (key, token) VALUES ('gmail', ?) ON CONFLICT(key) DO UPDATE SET token = excluded.token",
+      [ MARKER_B ]
+    )
+    database.execute("INSERT INTO google_oauth_tokens (key, token) VALUES ('drive', ?)", [ MARKER_C ])
+    database.execute("DELETE FROM google_oauth_tokens WHERE key = 'drive'")
+    %w[ -wal -shm ].each { |suffix| FileUtils.cp("#{source}#{suffix}", "#{@copy_path}#{suffix}") if File.exist?("#{source}#{suffix}") }
+    FileUtils.cp(source, @copy_path)
+    database.close
+    assert_markers_in_database_files
+  end
+
+  def database_bytes
+    [ @copy_path, "#{@copy_path}-wal" ].select { File.exist?(_1) }.sum("".b) { File.binread(_1) }
+  end
+
+  def assert_markers_in_database_files
+    bytes = database_bytes
+    [ MARKER_A, MARKER_B, MARKER_C ].each { |marker| assert_includes bytes, marker, "the fixture does not hold #{marker}" }
+  end
+
+  def assert_no_marker_in_database_files
+    bytes = database_bytes
+    [ MARKER_A, MARKER_B, MARKER_C ].each { |marker| refute_includes bytes, marker, "#{marker} survived the scrub" }
+  end
+
+  def rows(sql)
+    database = SQLite3::Database.new(@copy_path)
+    database.execute(sql)
+  ensure
+    database&.close
+  end
+
+  def scalar(sql) = rows(sql).dig(0, 0)
 end

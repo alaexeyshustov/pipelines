@@ -10,6 +10,16 @@ RSpec.describe Emails::Adapters::GmailAdapter do
   before { setup_gmail }
   after  { teardown_gmail }
 
+  describe '.setup' do
+    it 'delegates to GmailSession.setup' do
+      allow(Emails::Adapters::GmailSession).to receive(:setup)
+
+      described_class.setup
+
+      expect(Emails::Adapters::GmailSession).to have_received(:setup)
+    end
+  end
+
   describe '#list_messages' do
     it 'returns messages with subject, from, and id',
        vcr: { cassette_name: 'emails/adapters/gmail/list_messages',
@@ -175,46 +185,46 @@ RSpec.describe Emails::Adapters::GmailAdapter do
   end
 
   describe '.from_env' do
-    it 'raises when the credentials file is missing' do
-      ENV['GMAIL_CREDENTIALS_PATH'] = '/nonexistent/path.json'
+    it 'raises NotConfigured when the OAuth client is missing from ENV' do
+      ENV['GMAIL_API_CLIENT_SECRET'] = nil
 
       expect { described_class.from_env }
-        .to raise_error(Emails::NotConfigured, /Missing Gmail credentials/)
+        .to raise_error(Emails::NotConfigured, /GMAIL_API_CLIENT_SECRET/)
     end
 
-    it 'ignores path options and uses the server config' do
-      adapter = described_class.from_env(credentials_path: '/nonexistent/path.json', token_path: '/nonexistent/token.yaml')
+    it 'raises NotConfigured when no token is stored' do
+      GoogleOauthTokenRepository.delete('gmail')
+
+      expect { described_class.from_env }
+        .to raise_error(Emails::NotConfigured, /setup --providers=gmail/)
+    end
+
+    it 'ignores options and uses the server config' do
+      adapter = described_class.from_env(client_file: '/nonexistent/client.json', store_file: '/nonexistent/store.json')
 
       expect(adapter).to be_a(described_class)
     end
   end
 
   describe '.reset' do
-    let(:token_path) { GmailHelpers.token_path }
+    it 'deletes the stored gmail token' do
+      described_class.reset
 
-    context 'when the token file exists' do
-      before do
-        allow(File).to receive(:exist?).and_call_original
-        allow(File).to receive(:exist?).with(token_path).and_return(true)
-        allow(File).to receive(:delete).and_call_original
-        allow(File).to receive(:delete).with(token_path)
-      end
-
-      it 'deletes the token file' do
-        described_class.reset
-        expect(File).to have_received(:delete).with(token_path)
-      end
+      expect(GoogleOauthTokenRepository.load('gmail')).to be_nil
     end
 
-    context 'when the token file does not exist' do
-      before do
-        allow(File).to receive(:exist?).and_call_original
-        allow(File).to receive(:exist?).with(token_path).and_return(false)
-      end
+    it 'keeps the drive token' do
+      store_google_token('drive')
 
-      it 'does not raise' do
-        expect { described_class.reset }.not_to raise_error
-      end
+      described_class.reset
+
+      expect(GoogleOauthTokenRepository.load('drive')).to be_present
+    end
+
+    it 'does not raise when no token is stored' do
+      GoogleOauthTokenRepository.delete('gmail')
+
+      expect { described_class.reset }.not_to raise_error
     end
   end
 

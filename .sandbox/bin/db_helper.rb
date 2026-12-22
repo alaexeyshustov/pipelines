@@ -791,6 +791,56 @@ module DbHelper
       end
     end
 
+    # Empties the tables listed in a data file from a copied SQLite database and rebuilds the file (GH #268). The
+    # clone's agents hold RAILS_MASTER_KEY, so a decryptable Google token must not travel with the copy. VACUUM drops
+    # the freelist, where overwritten and deleted rows linger. Errors name the file and table, never a value.
+    class ScrubDatabase < Dry::CLI::Command
+      TABLE_NAME = /\A[A-Za-z_][A-Za-z0-9_]*\z/
+
+      desc 'Delete every row of the listed tables from a SQLite database file and rebuild the file'
+
+      argument :path, required: true, desc: 'SQLite database file to scrub in place'
+      argument :tables_file, required: true, desc: 'File with one table name per line (# comments, blank lines allowed)'
+
+      def call(path:, tables_file:, **)
+        tables = listed_tables(tables_file)
+        raise Error, "No such database file: #{path}" unless File.file?(path)
+
+        scrub(path, tables)
+      end
+
+      private
+
+      def listed_tables(tables_file)
+        raise Error, "No such tables file: #{tables_file}" unless File.file?(tables_file)
+
+        File.readlines(tables_file, chomp: true).map { _1.sub(/#.*/, '').strip }.reject(&:empty?).each do |table|
+          raise Error, "Invalid table name in #{tables_file}" unless table.match?(TABLE_NAME)
+        end
+      end
+
+      def scrub(path, tables)
+        database = SQLite3::Database.new(path)
+        # Leaves WAL mode, which checkpoints and removes the -wal and -shm files.
+        database.execute('PRAGMA journal_mode = DELETE')
+        existing = database.execute("SELECT name FROM sqlite_master WHERE type = 'table'").flatten
+        tables.each do |table|
+          next unless existing.include?(table)
+
+          begin
+            database.execute(%(DELETE FROM "#{table}"))
+          rescue SQLite3::Exception => e
+            raise Error, "Could not empty table #{table} in #{path} (#{e.class})"
+          end
+        end
+        database.execute('VACUUM')
+      rescue SQLite3::Exception => e
+        raise Error, "Could not scrub #{path} (#{e.class})"
+      ensure
+        database&.close
+      end
+    end
+
     register 'issue_to_branch', IssueToBranch
     register 'register_worktree', RegisterWorktree
     register 'get_worktree', GetWorktree
@@ -799,6 +849,7 @@ module DbHelper
     register 'update_container_status', UpdateContainerStatus
     register 'container_port', ContainerPort
     register 'cleanup_finished', CleanupFinished
+    register 'scrub_database', ScrubDatabase
   end
 end
 

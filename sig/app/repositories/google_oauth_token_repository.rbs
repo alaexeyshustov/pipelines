@@ -1,0 +1,5 @@
+module GoogleOauthTokenRepository
+  def self.load: (String key) -> String?
+  def self.store: (String key, String token) -> void
+  def self.delete: (String key) -> void
+end

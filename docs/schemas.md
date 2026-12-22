@@ -107,6 +107,21 @@ cursor.reset!(history_id: "456")     # after a rescan; may move backwards; stamp
 
 ---
 
+## google_oauth_tokens
+
+The Google OAuth token of one grant (ADR 0022). `GoogleOauthToken`, read and written only through `GoogleOauthTokenRepository` (googleauth's token store: `load`, `store`, `delete`).
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | INTEGER | NO | PK |
+| key | STRING | NO | `gmail` or `drive` (the `bin/pipeline setup --providers=` names); unique index |
+| token | TEXT | NO | googleauth's token JSON, encrypted (`encrypts :token`) |
+| created_at, updated_at | DATETIME | NO | |
+
+`store` is an atomic upsert on `key`: concurrent refreshes leave one row, and the last write wins. A grant is shared by every Gmail connector. `init-worktree` empties this table in a sandbox clone's copy of the database (`.sandbox/scrubbed_tables`).
+
+---
+
 ## documents
 
 A pdf/doc(x)/image reduced to extracted text (markdown). Only the text is stored; the original is re-fetched live. `Document`; extraction/ingestion is separate. Taggable (like `Email`, via `Taggable`).
@@ -130,7 +145,7 @@ Document.ingest!(attrs)               # idempotent on checksum: returns the exis
 Document::Download.call(document)     # => File(data:, filename:, mime_type:), fetched live via source_ref
 ```
 
-`GET /documents/:id/download` streams it. Gmail and Yahoo use `Emails.attachment`; Drive uses `Emails::Adapters::DriveFileFetcher` (minimal Net::HTTP client for Drive v3, `drive.readonly` token from `DRIVE_TOKEN_PATH`, raises `NotConfigured` otherwise).
+`GET /documents/:id/download` streams it. Gmail and Yahoo use `Emails.attachment`; Drive uses `Emails::Adapters::DriveFileFetcher` (minimal Net::HTTP client for Drive v3, `drive.readonly` token from `google_oauth_tokens`, raises `NotConfigured` otherwise).
 
 A file whose text extraction failed (no text, unsupported, provider error) gets no Document row; it is remembered in [document_extraction_failures](#document_extraction_failures).
 

@@ -1,41 +1,37 @@
-require 'yaml/store'
-
 module GmailHelpers
-  CREDENTIALS_PATH = Rails.root.join('spec/fixtures/files/gmail_credentials.json').to_s
-  GMAIL_BASE_URL   = 'https://gmail.googleapis.com/gmail/v1/users/me'.freeze
+  GMAIL_BASE_URL = 'https://gmail.googleapis.com/gmail/v1/users/me'.freeze
+  # The OAuth client the server config (ENV) supplies. googleauth rejects a stored token issued to another client, so the
+  # token JSON below carries the same CLIENT_ID.
+  CLIENT_ID     = 'test_client_id.apps.googleusercontent.com'.freeze
+  CLIENT_SECRET = 'test_client_secret'.freeze
+  CLIENT_ENV    = %w[GMAIL_API_CLIENT_ID GMAIL_API_CLIENT_SECRET].freeze
 
-  # Per-process path: computed fresh on every call (never memoized) so
-  # concurrent mutant workers each own a distinct token file on disk.
-  def self.token_path
-    Rails.root.join("tmp/test_gmail_token.#{Process.pid}.yaml").to_s
-  end
-
-  # The Gmail paths are server config, so the adapter is configured through ENV; teardown_gmail restores it.
+  # The Gmail client is server config (ENV) and the token lives in the database, so the adapter is configured through
+  # both; teardown_gmail restores ENV (the token row rolls back with the example's transaction).
   def setup_gmail
-    write_gmail_token
-    @saved_gmail_env = ENV.values_at('GMAIL_CREDENTIALS_PATH', 'GMAIL_TOKEN_PATH')
-    ENV['GMAIL_CREDENTIALS_PATH'] = CREDENTIALS_PATH
-    ENV['GMAIL_TOKEN_PATH']       = GmailHelpers.token_path
+    @saved_gmail_env = ENV.values_at(*CLIENT_ENV)
+    ENV['GMAIL_API_CLIENT_ID']     = CLIENT_ID
+    ENV['GMAIL_API_CLIENT_SECRET'] = CLIENT_SECRET
+    store_google_token('gmail')
     Emails.configure(gmail: {})
   end
 
   def teardown_gmail
-    FileUtils.rm_f(GmailHelpers.token_path)
-    ENV['GMAIL_CREDENTIALS_PATH'], ENV['GMAIL_TOKEN_PATH'] = @saved_gmail_env if @saved_gmail_env
+    CLIENT_ENV.zip(@saved_gmail_env).each { |name, value| ENV[name] = value } if @saved_gmail_env
     Emails.instance_variable_set(:@provider_registry, nil)
   end
 
-  def write_gmail_token(path = GmailHelpers.token_path)
-    store = YAML::Store.new(path)
-    store.transaction do
-      store['default'] = {
-        'client_id'                => 'test_client_id.apps.googleusercontent.com',
-        'access_token'             => 'test_access_token',
-        'refresh_token'            => 'test_refresh_token',
-        'scope'                    => 'https://www.googleapis.com/auth/gmail.modify',
-        'expiration_time_millis'   => 9_999_999_999_999
-      }.to_json
-    end
+  # A valid, unexpired token in the encrypted table, as googleauth's token store holds it.
+  def store_google_token(key, **overrides)
+    scope = key == 'drive' ? 'https://www.googleapis.com/auth/drive.readonly' : 'https://www.googleapis.com/auth/gmail.modify'
+    token = {
+      'client_id'              => CLIENT_ID,
+      'access_token'           => 'test_access_token',
+      'refresh_token'          => 'test_refresh_token',
+      'scope'                  => scope,
+      'expiration_time_millis' => 9_999_999_999_999
+    }.merge(overrides.transform_keys(&:to_s))
+    GoogleOauthTokenRepository.store(key, token.to_json)
   end
 
   def gmail_message_json(id: 'msg1', subject: 'Test Subject', from: 'sender@example.com',
@@ -64,20 +60,21 @@ RSpec.shared_context 'with gmail configured' do
   after  { teardown_gmail }
 end
 
-# Gmail paths are server config (GMAIL_CREDENTIALS_PATH / GMAIL_TOKEN_PATH), never request or row input. Override the
-# lets to point an example somewhere else; the token file lives in a throwaway directory.
-RSpec.shared_context 'with gmail paths from env' do
-  let(:gmail_credentials_path) { GmailHelpers::CREDENTIALS_PATH }
-  let(:gmail_token_dir)        { Dir.mktmpdir('gmail_token') }
-  let(:gmail_token_path)       { File.join(gmail_token_dir, 'token.yaml') }
+# The Gmail OAuth client is server config (GMAIL_API_CLIENT_ID / GMAIL_API_CLIENT_SECRET), never request or row input.
+# Override the lets to point an example somewhere else (nil unsets the variable). Tokens are stored per example with
+# store_google_token and roll back with its transaction.
+RSpec.shared_context 'with gmail client from env' do
+  include GmailHelpers
+
+  let(:gmail_client_id)     { GmailHelpers::CLIENT_ID }
+  let(:gmail_client_secret) { GmailHelpers::CLIENT_SECRET }
 
   around do |example|
-    saved = ENV.values_at('GMAIL_CREDENTIALS_PATH', 'GMAIL_TOKEN_PATH')
-    ENV['GMAIL_CREDENTIALS_PATH'] = gmail_credentials_path
-    ENV['GMAIL_TOKEN_PATH']       = gmail_token_path
+    saved = ENV.values_at(*GmailHelpers::CLIENT_ENV)
+    ENV['GMAIL_API_CLIENT_ID']     = gmail_client_id
+    ENV['GMAIL_API_CLIENT_SECRET'] = gmail_client_secret
     example.run
   ensure
-    ENV['GMAIL_CREDENTIALS_PATH'], ENV['GMAIL_TOKEN_PATH'] = saved
-    FileUtils.rm_rf(gmail_token_dir)
+    GmailHelpers::CLIENT_ENV.zip(saved).each { |name, value| ENV[name] = value }
   end
 end

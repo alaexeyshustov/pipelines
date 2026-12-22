@@ -129,6 +129,9 @@ the real values and swap them in.
   without credentials) is forwarded unchanged. It is worthless there; nono
   cannot refuse by header content.
 - The Anthropic key is still a leak path through `SANDBOX_OP_ENVIRONMENT`.
+- `RAILS_MASTER_KEY` is in the `pipelines` Environment, so agents reach it and
+  can decrypt their copy of the dev database. Hence the scrub of the copied
+  database described in ADR 0003 (GH #268).
 - The wrapper keeps the service-account token out of nono's *environment*, not
   out of its reach: nono runs as the same uid and can read the 600 mount. That
   is hygiene and rotation, not isolation.
@@ -156,9 +159,11 @@ The three names stay in the Environment; attach skips them.
 
 A secret rotated in `pipelines` reaches the gateway within the TTL and replaces
 no agent (attach skips those names, so the fingerprint does not move). The
-service-account token is created with `--expires-in 90d`. The credential
+service account is created on 1Password.com (`op service-account create`
+requires `--vault` or `--can-create-vaults` and cannot grant Environments). If
+its token has an expiry (e.g. 90 days), rotate before then: the credential
 check runs only when `ensure` creates or starts the gateway, so after expiry a
-running gateway just returns 503s with no warning. Rotate before expiry.
+running gateway just returns 503s with no warning.
 Replacing `op-token` by rename changes the gateway fingerprint, so the next
 `ensure` recreates the gateway; agents are left alone.
 ## Verification

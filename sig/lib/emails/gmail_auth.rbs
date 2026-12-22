@@ -12,16 +12,27 @@ module Emails
     class MissingCode < StandardError
     end
 
-    USER_ID: String
     ACCEPT_TIMEOUT: Integer
+    CLIENT_ENV: Array[String]
 
-    @credentials_path: String
-    @token_path: String
+    self.@token_store: Google::Auth::_TokenStore?
+
+    def self.token_store: () -> Google::Auth::_TokenStore?
+    def self.token_store=: (Google::Auth::_TokenStore? store) -> Google::Auth::_TokenStore?
+    def self.from_env: (token_key: String, scope: Array[String]) -> GmailAuth
+    def self.forget: (String token_key) -> void
+
+    private def self.wired_store: () -> Google::Auth::_TokenStore
+    private def self.client_id_from_env: () -> Google::Auth::ClientId
+
+    @client_id: Google::Auth::ClientId
+    @token_store: Google::Auth::_TokenStore
+    @token_key: String
     @scope: Array[String]
     @output: IO
     @accept_timeout: Integer | Float
 
-    def initialize: (credentials_path: String, token_path: String, scope: Array[String], ?output: IO, ?accept_timeout: Integer | Float) -> void
+    def initialize: (client_id: Google::Auth::ClientId, token_store: Google::Auth::_TokenStore, token_key: String, scope: Array[String], ?output: IO, ?accept_timeout: Integer | Float) -> void
     def credentials: (?interactive: bool) -> Signet::OAuth2::Client
     def authorization_url: (callback_uri: String, state: String) -> String
     def exchange_code: (code: String, callback_uri: String) -> Signet::OAuth2::Client
@@ -33,9 +44,7 @@ module Emails
     def perform_interactive_auth: (Google::Auth::UserAuthorizer authorizer, TCPServer tcp_server, String callback_uri) -> Signet::OAuth2::Client
     def announce: (*String lines) -> void
     def require_interactive_auth!: (String url) -> void
-    def secure_token_file: (writable: bool) -> void
-    def build_authorizer: (callback_uri: String, ?writable: bool) -> Google::Auth::UserAuthorizer
-    def token_store: (writable: bool) -> Google::Auth::Stores::FileTokenStore
+    def build_authorizer: (callback_uri: String) -> Google::Auth::UserAuthorizer
     def interactive_authorization_allowed?: () -> bool
     def open_authorization_url: (String) -> bool
   end

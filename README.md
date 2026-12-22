@@ -48,9 +48,13 @@ EMBEDDING_MODEL=ollama/qwen3-embedding:0.6b
 # Email providers to activate (comma-separated)
 MAIL_PROVIDERS=gmail,yahoo
 
-# Yahoo IMAP — required if yahoo is in MAIL_PROVIDERS
+# Gmail and Drive: the Google OAuth client (the token is stored encrypted in the database, see below)
+GMAIL_API_CLIENT_ID=xxxx.apps.googleusercontent.com
+GMAIL_API_CLIENT_SECRET=
+
+# Yahoo IMAP — required if yahoo is in MAIL_PROVIDERS (YAHOO_API_KEY is the Yahoo app password)
 YAHOO_USERNAME=you@yahoo.com
-YAHOO_APP_PASSWORD=xxxx-xxxx-xxxx-xxxx
+YAHOO_API_KEY=xxxx-xxxx-xxxx-xxxx
 
 # How far back to scan on first run (default: 3 months)
 LOOKBACK_MONTHS=3
@@ -68,14 +72,26 @@ The first time you run against Gmail you need to authorize the app:
 
 1. Create a project in [Google Cloud Console](https://console.cloud.google.com).
 2. Enable the **Gmail API**.
-3. Create **OAuth 2.0** credentials → download the JSON file → save it as `credentials.json` in the project root.
-4. Run the guided setup:
+3. Create an **OAuth 2.0** client and set `GMAIL_API_CLIENT_ID` and `GMAIL_API_CLIENT_SECRET` in `.env`.
+4. Run the guided setup (or use Settings → Connect Gmail):
 
 ```bash
 bin/pipeline setup --providers=gmail
 ```
 
-A browser window opens for authorization. The token is saved to `token.yaml` (git-ignored).
+A browser window opens for authorization. The token is stored encrypted in the database (`google_oauth_tokens`), so it needs Rails encryption keys (see [gotchas](docs/claude/gotchas.md)). Restart the web and jobs processes after re-authorizing or switching Google accounts.
+
+---
+
+## Upgrading
+
+From the file-based Gmail and Yahoo setup:
+
+1. Rename `YAHOO_APP_PASSWORD` to `YAHOO_API_KEY` in `.env`. Without that, Yahoo is silently skipped.
+2. Set `GMAIL_API_CLIENT_ID` and `GMAIL_API_CLIENT_SECRET`, and run `bin/rails db:migrate`.
+3. Run `bin/pipeline setup --providers=gmail`, then `bin/pipeline setup --providers=drive`.
+4. Delete `credentials.json`, `token.yaml` and `drive_token.yaml`, which hold plaintext refresh tokens, and remove the `*_PATH` variables from `.env`.
+5. Restart the web and jobs processes after re-authorizing.
 
 ---
 
@@ -83,15 +99,15 @@ A browser window opens for authorization. The token is saved to `token.yaml` (gi
 
 1. Go to your Yahoo Account Security settings.
 2. Generate an **app password** for Mail + Other device.
-3. Set `YAHOO_USERNAME` and `YAHOO_APP_PASSWORD` in `.env`.
+3. Set `YAHOO_USERNAME` and `YAHOO_API_KEY` (the app password) in `.env`.
 4. Test with `bin/pipeline test --providers=yahoo`.
 
 ---
 
 ## Google Drive setup
 
-Drive sync needs its own `drive.readonly` authorization (kept in `drive_token.yaml`, apart from the Gmail `token.yaml`).
-With `credentials.json` in place, run `bin/pipeline setup --providers=drive`; override the file with `DRIVE_TOKEN_PATH`.
+Drive sync needs its own `drive.readonly` authorization (stored in the database under the `drive` key, apart from the `gmail` one).
+With `GMAIL_API_CLIENT_ID` and `GMAIL_API_CLIENT_SECRET` set, run `bin/pipeline setup --providers=drive`; running it again replaces a stored Drive token.
 
 ---
 

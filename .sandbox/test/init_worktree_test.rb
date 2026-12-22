@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "shellwords"
+require "sqlite3"
 require "tmpdir"
 
 # init-worktree creates one standalone clone per sandbox (GH #340): its own
@@ -39,7 +40,7 @@ class InitWorktreeTest < Minitest::Test
     worktree = worktree_path(stdout)
 
     assert File.file?(File.join(worktree, "storage/development.sqlite3")), "database was not copied"
-    assert_equal "sqlite", File.read(File.join(worktree, "storage/development.sqlite3"))
+    assert_equal [ [ 1, "keep me" ] ], database_rows(File.join(worktree, "storage/development.sqlite3"), "SELECT id, body FROM notes")
   end
 
   def test_secret_files_stay_out_of_the_worktree
@@ -228,7 +229,8 @@ class InitWorktreeTest < Minitest::Test
     assert_equal [ [ "attach-worktree", @repo, "GH-42" ] ], attach_calls
     assert_empty tool_calls.select { |tool, _, _| %w[zed mise].include?(tool) }, "zed or mise ran without --zed"
     refute_path_exists File.join(clone, ".zed")
-    assert_equal "sqlite", File.read(File.join(clone, "storage/development.sqlite3")), "the dev database is still installed"
+    assert_equal [ [ 1, "keep me" ] ], database_rows(File.join(clone, "storage/development.sqlite3"), "SELECT id, body FROM notes"),
+                 "the dev database is still installed"
   end
 
   def test_without_zed_a_scratch_clone_is_attached_by_its_name
@@ -344,7 +346,8 @@ class InitWorktreeTest < Minitest::Test
     clone = worktree_path(stdout)
     assert_match(/\.zed/, stderr, "a warning must mention .zed")
     assert_equal "not a directory\n", File.read(File.join(clone, ".zed"))
-    assert_equal "sqlite", File.read(File.join(clone, "storage/development.sqlite3")), "the dev database is still installed"
+    assert_equal [ [ 1, "keep me" ] ], database_rows(File.join(clone, "storage/development.sqlite3"), "SELECT id, body FROM notes"),
+                 "the dev database is still installed"
     assert_zed_skipped(clone, stdout + stderr)
     assert registered?("GH-42"), "the clone must stay registered"
   end
@@ -470,6 +473,231 @@ class InitWorktreeTest < Minitest::Test
     assert_empty tool_calls
   end
 
+  # GH #268: RAILS_MASTER_KEY reaches agents, so a clone must never hold a decryptable Google token.
+  def test_the_clones_copy_of_the_dev_database_is_scrubbed_and_the_source_keeps_its_row
+    stdout, stderr, status = run_init_worktree
+    assert status.success?, "init-worktree failed: #{stderr}"
+    copy = File.join(worktree_path(stdout), "storage/development.sqlite3")
+
+    assert_equal 0, database_rows(copy, "SELECT COUNT(*) FROM google_oauth_tokens").dig(0, 0)
+    assert_no_marker File.binread(copy), "the clone's database"
+    assert_equal [ [ "gmail", MARKER_B ] ],
+                 database_rows(File.join(@repo, "storage/development.sqlite3"), "SELECT key, token FROM google_oauth_tokens")
+    refute_path_exists "#{copy}-wal"
+    refute_path_exists "#{copy}-shm"
+  end
+
+  def test_a_database_without_listed_tables_keeps_its_other_rows
+    build_dev_database(File.join(@repo, "storage/development.sqlite3"), with_tokens: false)
+
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    copy = File.join(worktree_path(stdout), "storage/development.sqlite3")
+    assert_equal [ [ 1, "keep me" ] ], database_rows(copy, "SELECT id, body FROM notes")
+  end
+
+  def test_a_directory_entry_holding_a_sqlite3_file_is_scrubbed
+    File.write(File.join(@repo, ".worktreeinclude"), "data/\n")
+    build_dev_database(File.join(@repo, "data/app.sqlite3"))
+    File.write(File.join(@repo, "data/readme.txt"), "plain\n")
+
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    copy = File.join(worktree_path(stdout), "data")
+    assert_equal 0, database_rows(File.join(copy, "app.sqlite3"), "SELECT COUNT(*) FROM google_oauth_tokens").dig(0, 0)
+    assert_no_marker File.binread(File.join(copy, "app.sqlite3")), "the clone's data/app.sqlite3"
+    assert_equal "plain\n", File.read(File.join(copy, "readme.txt"))
+  end
+
+  # A symlinked source would make the scrub open the link target, i.e. empty the primary's real tables.
+  def test_a_symlinked_source_database_is_refused_and_its_target_is_left_untouched
+    target = File.join(@repo, "elsewhere/real.sqlite3")
+    build_dev_database(target)
+    FileUtils.rm_f(File.join(@repo, "storage/development.sqlite3"))
+    File.symlink(target, File.join(@repo, "storage/development.sqlite3"))
+
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree must still succeed: #{stderr}"
+    assert_equal 1, database_rows(target, "SELECT COUNT(*) FROM google_oauth_tokens").dig(0, 0), "the link target was scrubbed"
+    assert_equal [ [ 1, "keep me" ] ], database_rows(target, "SELECT id, body FROM notes")
+    clone_database = File.join(worktree_path(stdout), "storage/development.sqlite3")
+    refute File.exist?(clone_database), "the clone has the database"
+    refute File.symlink?(clone_database), "the clone has a link"
+    assert_match(%r{Warning: refusing .*storage/development\.sqlite3}, stderr)
+    assert_no_marker stdout + stderr, "init-worktree's output"
+  end
+
+  def test_a_symlinked_sqlite3_file_inside_a_copied_directory_is_not_scrubbed_through_the_link
+    File.write(File.join(@repo, ".worktreeinclude"), "data/\n")
+    target = File.join(@repo, "elsewhere/real.sqlite3")
+    build_dev_database(target)
+    FileUtils.mkdir_p(File.join(@repo, "data"))
+    File.symlink(target, File.join(@repo, "data/app.sqlite3"))
+
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree must still succeed: #{stderr}"
+    assert_equal 1, database_rows(target, "SELECT COUNT(*) FROM google_oauth_tokens").dig(0, 0), "the link target was scrubbed"
+    copy = File.join(worktree_path(stdout), "data/app.sqlite3")
+    refute File.exist?(copy), "the clone has the linked database"
+    refute File.symlink?(copy), "the clone has a link"
+    assert_match(%r{data/app\.sqlite3}, stderr)
+  end
+
+  def test_a_corrupt_source_database_is_removed_from_the_clone_with_a_warning_and_init_still_succeeds
+    File.write(File.join(@repo, "storage/development.sqlite3"), "not a database #{MARKER_A}")
+
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree must still succeed: #{stderr}"
+    storage = File.join(worktree_path(stdout), "storage")
+    refute_path_exists File.join(storage, "development.sqlite3")
+    assert_empty Dir.glob(File.join(storage, "*")), "a temporary file or sidecar was left in the clone"
+    assert_match(%r{Warning: removed .*storage/development\.sqlite3 from the clone: could not scrub its Google OAuth tokens}, stderr)
+    assert_no_marker stdout + stderr, "init-worktree's output"
+    assert_equal "not a database #{MARKER_A}", File.read(File.join(@repo, "storage/development.sqlite3")), "the source changed"
+  end
+
+  # The copy is made under a temporary name and moved into place only once scrubbed, so an interrupted init cannot
+  # leave an unscrubbed database at the final path.
+  def test_the_final_path_does_not_exist_while_the_scrub_runs
+    probe = File.join(@root, "scrub-probe.log")
+    real = File.join(@repo, ".sandbox/bin/db_helper_real")
+    helper = File.join(@repo, ".sandbox/bin/db_helper")
+    FileUtils.mv(helper, real)
+    File.write(helper, <<~BASH)
+      #!/usr/bin/env bash
+      if [[ "${1:-}" == scrub_database ]]; then
+        state=final-absent
+        for final in #{File.join(@repo, ".sandbox/worktrees").shellescape}/*/storage/development.sqlite3; do
+          if [[ -e "$final" ]]; then state=final-exists; fi
+        done
+        echo "$state $2" >> #{probe.shellescape}
+      fi
+      exec #{real.shellescape} "$@"
+    BASH
+    File.chmod(0o755, helper)
+
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    assert File.file?(probe), "scrub_database was never called"
+    calls = File.readlines(probe, chomp: true)
+    assert_equal [ "final-absent" ], calls.map { _1.split.first }.uniq, "the final path existed during the scrub: #{calls}"
+    refute_equal File.join(worktree_path(stdout), "storage/development.sqlite3"), calls.first.split.last,
+                 "the scrub must run on a temporary copy"
+    assert File.file?(File.join(worktree_path(stdout), "storage/development.sqlite3")), "the scrubbed copy was not moved into place"
+  end
+
+  # Ctrl-C or kill during the scrub must not leave the token in the clone: the unscrubbed copy has to live outside it.
+  # INT is not exercised: a harness started in the background inherits SIGINT as ignored, so init would survive it.
+  %w[TERM HUP].each do |signal|
+    define_method(:"test_an_init_interrupted_by_#{signal.downcase}_during_the_scrub_leaves_no_token_in_the_clone") do
+      real = File.join(@repo, ".sandbox/bin/db_helper_real")
+      helper = File.join(@repo, ".sandbox/bin/db_helper")
+      FileUtils.mv(helper, real)
+      File.write(helper, <<~BASH)
+        #!/usr/bin/env bash
+        if [[ "${1:-}" == scrub_database ]]; then
+          kill -#{signal} "$PPID"
+          sleep 1
+          exit 1
+        fi
+        exec #{real.shellescape} "$@"
+      BASH
+      File.chmod(0o755, helper)
+
+      _stdout, _stderr, status = run_init_worktree
+
+      refute status.success?, "init-worktree survived the interruption"
+      clones = Dir.glob(File.join(@repo, ".sandbox/worktrees/*"))
+      files = clones.flat_map { |clone| Dir.glob(File.join(clone, "**/*"), File::FNM_DOTMATCH).select { File.file?(_1) && !File.symlink?(_1) } }
+      leaked = files.select { |file| [ MARKER_A, MARKER_B ].any? { |marker| File.binread(file).include?(marker) } }
+      assert_empty leaked, "unscrubbed token left in the clone: #{leaked}"
+    end
+  end
+
+  # The unscrubbed staging copy holds the token, so it must not outlive the run, whatever way the run ends.
+  def test_the_staging_directory_is_removed_after_a_successful_run
+    scratch = File.join(@root, "scratch-tmp")
+    FileUtils.mkdir_p(scratch)
+
+    _, stderr, status = run_init_worktree("TMPDIR" => scratch)
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    assert_empty Dir.glob(File.join(scratch, "init-worktree-scrub.*")), "the staging directory was left behind"
+  end
+
+  def test_the_staging_directory_is_removed_after_a_run_whose_database_could_not_be_scrubbed
+    scratch = File.join(@root, "scratch-tmp")
+    FileUtils.mkdir_p(scratch)
+    File.write(File.join(@repo, "storage/development.sqlite3"), "not a database #{MARKER_A}")
+
+    _, stderr, status = run_init_worktree("TMPDIR" => scratch)
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    assert_empty Dir.glob(File.join(scratch, "init-worktree-scrub.*")), "the staging directory was left behind"
+  end
+
+  def test_the_staging_directory_is_private_while_the_scrub_runs
+    scratch = File.join(@root, "scratch-tmp")
+    probe = File.join(@root, "staging-mode.log")
+    FileUtils.mkdir_p(scratch)
+    real = File.join(@repo, ".sandbox/bin/db_helper_real")
+    helper = File.join(@repo, ".sandbox/bin/db_helper")
+    FileUtils.mv(helper, real)
+    File.write(helper, <<~BASH)
+      #!/usr/bin/env bash
+      if [[ "${1:-}" == scrub_database ]]; then
+        for directory in #{scratch.shellescape}/init-worktree-scrub.*; do
+          stat -f '%Lp' "$directory" >> #{probe.shellescape} 2>/dev/null || stat -c '%a' "$directory" >> #{probe.shellescape}
+        done
+      fi
+      exec #{real.shellescape} "$@"
+    BASH
+    File.chmod(0o755, helper)
+
+    _, stderr, status = run_init_worktree("TMPDIR" => scratch)
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    assert_equal [ "700" ], File.readlines(probe, chomp: true).uniq
+  end
+
+  %w[TERM HUP].each do |signal|
+    define_method(:"test_the_staging_directory_is_removed_after_an_init_interrupted_by_#{signal.downcase}") do
+      scratch = File.join(@root, "scratch-tmp")
+      FileUtils.mkdir_p(scratch)
+      real = File.join(@repo, ".sandbox/bin/db_helper_real")
+      helper = File.join(@repo, ".sandbox/bin/db_helper")
+      FileUtils.mv(helper, real)
+      File.write(helper, <<~BASH)
+        #!/usr/bin/env bash
+        if [[ "${1:-}" == scrub_database ]]; then
+          kill -#{signal} "$PPID"
+          sleep 1
+          exit 1
+        fi
+        exec #{real.shellescape} "$@"
+      BASH
+      File.chmod(0o755, helper)
+
+      _, _, status = run_init_worktree("TMPDIR" => scratch)
+
+      refute status.success?, "init-worktree survived the interruption"
+      assert_empty Dir.glob(File.join(scratch, "init-worktree-scrub.*")), "the staging directory was left behind"
+    end
+  end
+
+  def test_no_token_marker_reaches_stdout_or_stderr
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    assert_no_marker stdout + stderr, "init-worktree's output"
+  end
+
   private
 
   def build_repo
@@ -502,7 +730,39 @@ class InitWorktreeTest < Minitest::Test
     LIST
     %w[.env .env.local credentials.json token.yaml].each { |name| File.write(File.join(@repo, name), "secret\n") }
     FileUtils.mkdir_p(File.join(@repo, "storage"))
-    File.write(File.join(@repo, "storage/development.sqlite3"), "sqlite")
+    build_dev_database(File.join(@repo, "storage/development.sqlite3"))
+    # What the clone scrubs, as the real .sandbox/scrubbed_tables lists it.
+    File.write(File.join(@repo, ".sandbox/scrubbed_tables"), "# emptied in clones\ngoogle_oauth_tokens\n")
+  end
+
+  MARKER_A = "TOKEN-MARKER-AAAA-7f3a9c".freeze
+  MARKER_B = "TOKEN-MARKER-BBBB-51d2e8".freeze
+
+  # A real SQLite dev database: the fail-closed scrub deletes anything it cannot open. The token row is overwritten
+  # (marker A, then B) so the file also holds a stale version of it.
+  def build_dev_database(path, with_tokens: true)
+    FileUtils.mkdir_p(File.dirname(path))
+    FileUtils.rm_f(path)
+    database = SQLite3::Database.new(path)
+    database.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
+    database.execute("INSERT INTO notes (id, body) VALUES (1, 'keep me')")
+    if with_tokens
+      database.execute("CREATE TABLE google_oauth_tokens (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, token TEXT NOT NULL)")
+      database.execute("INSERT INTO google_oauth_tokens (key, token) VALUES ('gmail', ?)", [ MARKER_A ])
+      database.execute("UPDATE google_oauth_tokens SET token = ? WHERE key = 'gmail'", [ MARKER_B ])
+    end
+    database.close
+  end
+
+  def database_rows(path, sql)
+    database = SQLite3::Database.new(path)
+    database.execute(sql)
+  ensure
+    database&.close
+  end
+
+  def assert_no_marker(text, where)
+    [ MARKER_A, MARKER_B ].each { |marker| refute_includes text, marker, "#{marker} leaked into #{where}" }
   end
 
   # run_init_worktree("42", "STUB_GH_ISSUES" => json, chdir: dir)
