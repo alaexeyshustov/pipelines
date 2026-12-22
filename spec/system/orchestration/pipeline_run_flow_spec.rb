@@ -1,11 +1,5 @@
-# Layer A system spec: proves the full UI → controller → job → runner wiring.
 # Mistral is stubbed at the WebMock level with a canned JSON response —
 # VCR is NOT used here, removing the "VCR cassette state inside a fiber" risk.
-#
-# The factory pipeline has initial_input_schema set, which triggers the dialog
-# branch of show.html.erb. The non-dialog "Run now" branch is out of scope.
-#
-# KNOWN GAP: Multi-fiber fan-out is not exercised. Single-step, single-action pipeline.
 
 require "rails_helper"
 
@@ -40,8 +34,6 @@ RSpec.describe "Pipeline run flow", :js do
     # No input_mapping needed — the WebMock stub fires regardless of request body.
   end
 
-  # Mistral at the WebMock level, answering in the ClassifyAgent schema
-  # (wire format from spec/cassettes/orchestration/pipeline_lifecycle/classify_agent_run.yml).
   def stub_mistral_classification
     stub_request(:post, %r{api\.mistral\.ai/v1/chat/completions}).to_return(
       status: 200, headers: { "Content-Type" => "application/json" },
@@ -56,12 +48,10 @@ RSpec.describe "Pipeline run flow", :js do
     )
   end
 
-  # Opens the native <dialog> via Stimulus (stimulus-components/dialog calls showModal()) and submits it.
   def run_from_dialog
     visit orchestration_pipeline_path(pipeline)
     click_button "Run now"
     within("dialog[open]", wait: 2) do
-      # Value is irrelevant — the WebMock stub matches by URL only
       fill_in "Email body", with: "Congratulations on your application"
       click_button "Run"
     end
@@ -85,7 +75,6 @@ RSpec.describe "Pipeline run flow", :js do
     expect(page).to have_content("Completed", wait: 5)
   end
 
-  # GH #185: resuming an interrupted run from the run page (system specs run jobs inline).
   describe "resuming a run" do
     let(:step_two) { create(:orchestration_step, pipeline: pipeline, name: "summarize", position: 2) }
     let(:second_step_action) do
@@ -149,7 +138,6 @@ RSpec.describe "Pipeline run flow", :js do
     end
   end
 
-  # GH #179: run one step from the pipeline page (system specs run jobs inline).
   describe "running a single step" do
     let(:step_two) { create(:orchestration_step, pipeline: pipeline, name: "summarize", position: 2) }
     let(:second_step_action) do
@@ -162,7 +150,6 @@ RSpec.describe "Pipeline run flow", :js do
 
     it "runs step 2 once step 1 completed and lists it in the history as a single-step run", :aggregate_failures do # rubocop:disable RSpec/ExampleLength
       stub_mistral_classification
-      # Step 1 already completed in an earlier run (seeded, so only step 2 reaches the stubbed LLM).
       earlier = create(:orchestration_pipeline_run, pipeline: pipeline, status: "completed")
       create(:orchestration_action_run, pipeline_run: earlier, step_action: first_step_action,
                                         status: "completed", output: { "results" => [] })

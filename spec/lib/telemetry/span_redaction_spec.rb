@@ -65,7 +65,7 @@ RSpec.describe Telemetry::SpanRedaction do
     it "accepts creation without attributes" do
       tracer.start_span("s").finish
 
-      expect(only_span.attributes).to eq({}) # an empty hash, not nil
+      expect(only_span.attributes).to eq({})
     end
 
     it "passes other creation options through" do

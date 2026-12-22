@@ -1,7 +1,4 @@
 module Embeddings
-  # Turns text into vectors with the configured embedding model (LlmModels.embedding_ref; ADR 0014): local Ollama
-  # Qwen3 in development and test, hosted mistral-embed in production (GH #257). Every model must produce vectors of
-  # DIMENSIONS, the size Embedding stores (has_neighbors :vector).
   module Client
     DIMENSIONS = 1024
     QUERY_INSTRUCTION = "Given a search query, retrieve relevant emails and documents".freeze
@@ -10,12 +7,10 @@ module Embeddings
     # a query as is (mistral-embed has a fixed size; Mistral documents no output_dimension for it).
     QWEN3 = /qwen3-embedding/i
 
-    # The configured model's vectors do not fit Embedding's vector column.
     class DimensionMismatch < StandardError; end
 
     module_function
 
-    # One vector per text, from a single request.
     def documents(texts, model: LlmModels.embedding_ref)
       return [] if texts.empty?
 

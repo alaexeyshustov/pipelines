@@ -23,8 +23,6 @@ module DbHelper
   # Must match attach-worktree.
   SANDBOX_ARCH = 'amd64'
 
-  # Branch type prefix by GitHub label; the first matching label wins and an
-  # issue with none of them is a feature.
   LABEL_BRANCH_TYPES = {
     'bug' => 'fix',
     'refactor' => 'refactor',
@@ -33,9 +31,8 @@ module DbHelper
   }.freeze
   BRANCH_SLUG_LENGTH = 50
 
-  # Host ports handed out for forwarding to each sandbox's port 3000. Starts
-  # above 3000 because that is where a host-side dev server usually already
-  # listens, and a container cannot be reached on a port the host has taken.
+  # Starts above 3000 because a host-side dev server usually already listens
+  # there, and a container cannot be reached on a port the host has taken.
   SANDBOX_PORT_RANGE = (3001..3099).freeze
 
   class Error < StandardError; end
@@ -118,9 +115,7 @@ module DbHelper
       raise Error, "Status must be one of: #{CONTAINER_STATUSES.join(', ')}."
     end
 
-    # The volumes attach-worktree mounts per box, in the order bundle,
-    # node_modules (with pnpm's store inside it), Claude home. attach,
-    # recreate and cleanup all take the names from here.
+    # Shared by attach, recreate and cleanup so all three target the exact same per-box volumes.
     def box_volumes(container_name)
       unless container_name.match?(/\Apipelines-[a-z0-9]+(?:-[a-z0-9]+)*\z/)
         raise Error, "Invalid sandbox container name: #{container_name}"
@@ -166,12 +161,8 @@ module DbHelper
       File.join(primary_repo_root, '.sandbox', 'worktrees')
     end
 
-    # What a registered path is: :clone (a standalone clone), :legacy (a
-    # linked worktree of the primary), :missing, or :refuse. The agent writes
-    # to its worktree, so nothing it can forge counts: the path must be a
-    # real directory directly under .sandbox/worktrees; a linked worktree must
-    # be in the primary's own `git worktree list`; a clone's .git must be a
-    # real directory holding HEAD (not a symlink, not a gitdir file).
+    # The agent writes to its worktree, so symlinks, forged .git files, or paths
+    # outside .sandbox/worktrees must never be trusted as real clones or worktrees.
     def classify(path)
       return :missing unless File.symlink?(path) || File.exist?(path)
       return :refuse if File.symlink?(path) || !File.directory?(path)
@@ -206,7 +197,6 @@ module DbHelper
   module Issue
     module_function
 
-    # Accepts 42, #42, gh-42, GH-42, or an issue URL; returns GH-42.
     def normalize(issue)
       number = issue[/\A(?:#|gh-)?(\d+)\z/i, 1] || issue[%r{\Ahttps://github\.com/[^/]+/[^/]+/issues/(\d+)(?:[/?#].*)?\z}, 1]
       raise Error, 'Issue must be a GitHub issue number (42, #42, GH-42) or an issue URL.' unless number
@@ -399,7 +389,6 @@ module DbHelper
         end
       end
 
-      # Returns the matching row and how to describe the lookup when none matches.
       def find_record(database, identifier, worktree)
         if identifier
           identifier = Container.validate_identifier(identifier)
@@ -560,10 +549,8 @@ module DbHelper
         ORDER BY sandbox_containers.updated_at, sandbox_containers.rowid;
       SQL
 
-      # Volumes of a box: what Container.box_volumes names today, plus the
-      # unsuffixed and amd64-less dependency volumes older launches created.
-      # The shared volumes (pipelines-<profile>-home, pipelines-sandbox-pnpm-store)
-      # never match: their names don't start with a container's name.
+      # Also matches unsuffixed/arch-less volumes from older launches while never
+      # matching legacy shared volumes (whose names don't start with a container name).
       BOX_VOLUME_SUFFIX = /-(?:bundle|node-modules)(?:-(?:amd64|arm64))?\z|-home\z/
       # Agent image tags of every profile; the egress gateway image is not one.
       AGENT_IMAGE_PATTERN = /\A(?:localhost\/)?pipelines-[a-z0-9-]+-agent(?:-(?:amd64|arm64))?:[^:\s]+\z/
@@ -604,7 +591,6 @@ module DbHelper
         identifier
       end
 
-      # Removes the worktree once none of its profiles' containers remain.
       def cleanup_worktree_record(database, identifier)
         remaining = database.get_first_value(
           'SELECT COUNT(*) FROM sandbox_containers WHERE identifier = ?;',
@@ -625,8 +611,6 @@ module DbHelper
         "pipelines-#{profile}-#{File.basename(worktree_path)}"
       end
 
-      # Refreshes the cached issue state from GitHub and finishes every active
-      # container whose issue has been closed.
       def mark_closed_issues_finished(database)
         active_tickets = database.execute(ACTIVE_TICKETS)
         return if active_tickets.empty?
@@ -679,10 +663,8 @@ module DbHelper
         end
       end
 
-      # Tags no container (running or stopped) was created from. The next
-      # attach rebuilds the profile image when its tag is gone. An attach that
-      # has just built its image but not yet started the container can lose
-      # it here; that attach fails and a retry rebuilds.
+      # A concurrent attach that just built an image without starting its
+      # container yet can lose it here; that attach fails safely and a retry rebuilds.
       def remove_unused_agent_images
         tags = begin
           podman_lines('image', 'list', '--format', '{{.Repository}}:{{.Tag}}')
@@ -709,9 +691,7 @@ module DbHelper
         output.lines(chomp: true).reject(&:empty?)
       end
 
-      # Returns what the path was: :clone, :legacy, :missing or :refuse. A
-      # refused path is skipped and left alone, and the cleanup goes on.
-      # Nothing runs git in a clone: its config and hooks are the agent's.
+      # Never runs git in a clone: its config and hooks belong to the agent.
       def cleanup_worktree(database, identifier, worktree_path)
         kind = Worktree.classify(worktree_path)
         case kind
@@ -731,7 +711,6 @@ module DbHelper
 
       # An agent may have left directories nobody can enter (mode 000), which
       # would stop the removal halfway.
-      # Returns false, after saying how to finish by hand, when it cannot.
       def remove_clone(path)
         make_removable(path)
         FileUtils.remove_entry_secure(path)
@@ -758,8 +737,8 @@ module DbHelper
         File.open(path, File::RDONLY | File::NOFOLLOW) { |file| file.chmod(mode) if file.stat.directory? }
       end
 
-      # Local commits that never reached GitHub go with the clone. Compares
-      # the branch's refs by reading ref files, not by running git.
+      # Reads ref files directly instead of running git because the clone's
+      # git config and hooks are agent-controlled.
       def warn_unpushed(database, identifier, clone)
         branch = branch_of(database, identifier)
         local = read_ref(clone, "refs/heads/#{branch}")
@@ -774,7 +753,6 @@ module DbHelper
         cached || "chore/#{identifier}"
       end
 
-      # The object id a ref points at, from its loose file or packed-refs.
       def read_ref(clone, ref)
         git_dir = File.join(clone, '.git')
         loose = File.join(git_dir, ref)

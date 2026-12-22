@@ -1,13 +1,8 @@
 module Telemetry
-  # Keeps request data out of spans (ADR 0022). Neither hook exists in the instrumentations' options:
-  # - exceptions: `Span#record_exception` stores the message (and `full_message` repeats it in the stacktrace); ours can
-  #   carry SQL literals (ActiveRecord::StatementInvalid) or email text; only the class and the frames are kept (U12).
-  # - URLs: Rack records the raw query string in `url.query` and `http.target` (OAuth `code`, search terms), Faraday
-  #   in `url.full` / `http.url` (U4, U7); `url.query` becomes `[FILTERED]` and the others lose their query.
-  # Attributes are cleaned where they are written (a span processor runs under the span's lock and cannot write):
-  # at creation, in `set_attribute` (and `[]=`) and in `add_attributes`.
-  # - stack frames: kept as `exception.stacktrace` (frames hold paths and method names, not messages); an exception that
-  #   was never raised has none.
+  # Keeps request data out of spans where instrumentation options offer no hook (ADR 0022):
+  # - exceptions: messages can carry SQL literals or email text, so keep only the class and stack frames.
+  # - URLs: Rack and Faraday record raw query strings (OAuth code, search terms).
+  # Scrubbing happens at write time because span processors run under the span's lock and cannot mutate attributes.
   module SpanRedaction
     FILTERED = "[FILTERED]".freeze
     URL_KEYS = %w[http.target http.url url.full].freeze
@@ -26,7 +21,6 @@ module Telemetry
       end
     end
 
-    # Prepended to OpenTelemetry::SDK::Trace::Span.
     module Span
       def record_exception(exception, attributes: nil)
         details = { "exception.type" => exception.class.to_s }
@@ -35,7 +29,6 @@ module Telemetry
         add_event("exception", attributes: details.merge(attributes || {}))
       end
 
-      # archspec's naming rule bans defining `set_*`; this must override the SDK's writer, which the instrumentations call.
       # archspec:disable-next-line naming.forbidden -- overrides OpenTelemetry::SDK::Trace::Span#set_attribute to scrub URLs
       def set_attribute(key, value)
         super(key, SpanRedaction.scrub_value(key, value))

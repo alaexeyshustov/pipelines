@@ -2,8 +2,6 @@ require "minitest/autorun"
 require "json"
 require "open3"
 
-# Tokenizer holes in guard-bash found by comparing verdicts with what bash runs.
-# Outcomes: :allow, :ask, :block (see guard_bash_test.rb).
 class GuardBashTokenizerTest < Minitest::Test
   GUARD = File.expand_path("../profiles/lib/claude/hooks/guard-bash", __dir__)
 
@@ -24,7 +22,6 @@ class GuardBashTokenizerTest < Minitest::Test
       [ "echo $((1<<2))", :allow ],
       [ "cat <<EOF\nx\nEOF\ngit status", :allow ]
     ],
-    # `\'` does not end an ANSI-C string.
     "ansi_c_blocks" => [
       [ "echo $'\\'' && git reset --hard #'", :block ],
       [ "echo $'it\\'s' ; git push --force ; echo $'\\''", :block ]
@@ -32,14 +29,12 @@ class GuardBashTokenizerTest < Minitest::Test
     "ansi_c_allows" => [
       [ "echo $'it\\'s fine'", :allow ]
     ],
-    # Escaped backticks inside backticks are nested code.
     "backtick_asks" => [
       [ "echo `echo \\`git reset --hard\\``", :ask ]
     ],
     "backtick_allows" => [
       [ "echo `echo \\`git status\\``", :allow ]
     ],
-    # Redirections with & or <> before the command word.
     "redirect_blocks" => [
       [ "0<&- git reset --hard", :block ],
       [ "<&0 git push --force", :block ],

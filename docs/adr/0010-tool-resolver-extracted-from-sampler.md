@@ -1,26 +1,17 @@
 # ADR 0010: Extract `Orchestration::ToolResolver` from `Evaluation::Sampler`
 
 ## Status
-Accepted
+Accepted. Amended by GH #299 (registry lookup) and `6d745aea` (`Orchestration::SamplingGateway`).
 
 ## Context
-
-`Evaluation::Sampler` (`app/services/evaluation/sampler.rb`) resolved an agent's tool classes itself: given configured tool name strings, it validated each against `Orchestration::Agent::ALLOWED_TOOL_NAMESPACES` and constantized it, falling back to the agent class's own declared `.tools` when none were configured. This is an orchestration-layer security check (the tool-namespace allowlist), not an evaluation concern, and it was one of three near-identical copies of that check in the codebase (the others being `Orchestration::Agent`'s own validation and `Orchestration::AgentResolutionPolicy#resolve_tool_class`).
-
-The broader ask was to move orchestration logic living in `app/services` into `lib/orchestration`, leaving `app/services` with thin MVC-integration/CRUD/command services. A first proposal extracted three collaborators (agent lookup, tool resolution, write-tool blocking) into `lib/orchestration`. Review (Planner → Architect → Critic consensus) rejected that scope: the agent-lookup collaborator had no caller besides `Sampler` and collided in name with the existing `Orchestration::AgentResolutionPolicy`; the write-blocking wrapper encodes a sampling-specific safety concern (the `WRITE_BLOCKED_SENTINEL` sentinel, tool-call trace shaping) that does not belong in `lib/orchestration` any more than the rejected single-facade alternative did — moving it would have reproduced the same evaluation-concept leak the facade approach was rejected for.
+`Evaluation::Sampler` originally validated tool namespaces and constantized stored tool names itself, duplicating orchestration security logic across three places.
 
 ## Decision
+- `Orchestration::ToolResolver` (`lib/orchestration/tool_resolver.rb`) owns tool lookup and `.tools` fallback via `ToolResolver.lookup(name)` (`REGISTRY.fetch`, raising `ArgumentError, "Unknown tool class: ..."`), shared with `AgentResolutionPolicy` (GH #299). Stored tool names are never `constantize`d.
+- `Orchestration::Agent` validates configured tools against `Agent.available_tools` (domain cannot depend on `lib/orchestration`); a spec pins `REGISTRY.keys == available_tools`.
+- Caller-supplied `tool_classes:` bypass registry lookup so `Evaluation::Sampler` can pass anonymous write-blocked subclasses.
+- **Amendment (`6d745aea`):** `Orchestration::SamplingGateway.build` wraps agent lookup, resolution, and `RuntimeAgentBuilder` behind a single orchestration seam for `Evaluation::Sampler#build_agent`, while write-tool blocking and `Evaluation::Sample` persistence stay in `Sampler`.
 
-Extract only `Orchestration::ToolResolver` (`lib/orchestration/tool_resolver.rb`) — `Orchestration::ToolResolver.new(agent:).resolve`, an instance method matching this subsystem's existing convention (`AgentResolutionPolicy#resolve`, `RuntimeAgentBuilder#build`), not the `app/services` `.call` convention. It owns the namespace-validated tool constantization and the agent-class `.tools` fallback, moved verbatim from `Sampler`.
-
-`Evaluation::Sampler` composes it (`Orchestration::ToolResolver.new(agent: agent_record).resolve` inside `build_agent`) and keeps everything else: agent/action lookup, write-tool blocking, tool-call trace capture, and `Evaluation::Sample` persistence. The public interface `Sampler.call(experiment:, dataset_sample:, prompt:)` is unchanged (it is load-bearing — called from `Evaluation::SampleJob`).
-
-This is a **partial** result relative to the original "app/services should be thin CRUD/command services only" framing: `Sampler` still references `Orchestration::AgentResolutionPolicy`, `Orchestration::RuntimeAgentBuilder`, `Orchestration::Agent`, and `Orchestration::Action` after this change, because it legitimately composes orchestration primitives to do evaluation-domain work (persisting samples, shaping tool-call traces for the judge). Full decoupling would require either relocating `Sampler` wholesale into `lib/` — the wrong fit, since it owns `ActiveRecord` persistence and eval-specific trace shaping — or rebuilding the single-facade approach already rejected above. This trade-off is intentional, not an oversight.
-
-## Trade-offs considered
-
-**Extraction scope (1 primitive vs. 3, vs. none)**: extracting only `ToolResolver` removes orchestration tool-namespace validation from the eval layer — a real coupling-direction improvement — without minting single-caller abstractions (agent lookup) or leaking eval-specific concepts into `lib/orchestration` (write-blocking). At the time it did not reduce the number of namespace-validation copies (three: `Orchestration::Agent`, `AgentResolutionPolicy`, `ToolResolver`); GH #299 removed them (see below).
-
-**Deferred, then done (GH #299): converging `AgentResolutionPolicy#resolve_tool_class` onto `ToolResolver`**: not done in this ADR's change, because the policy's version had a `Class`-passthrough and a richer error message and sits on the `PipelineRunner` execution path. GH #299 converged them: `Orchestration::ToolResolver.lookup(name)` is the single lookup (a `REGISTRY.fetch` that raises `ArgumentError, "Unknown tool class: ..."`), used by `ToolResolver#resolve` and `AgentResolutionPolicy`. Stored tool names are JSON strings, so the policy's `Class` passthrough and namespace check are gone and no `constantize` runs on a stored name. Caller-supplied `tool_classes:` still pass through unvalidated, because the Sampler passes anonymous write-blocked subclasses. `Orchestration::Agent` validates tools against `Agent.available_tools` (from the filesystem) since the domain cannot depend on `lib/orchestration`; a spec keeps `REGISTRY.keys` equal to `available_tools`.
-
-**Message preservation**: agent-lookup error messages ("No agent found for experiment", "No action found for agent ...") were not moved and are therefore unchanged by construction. The three tool-resolution error messages that did move ("... is outside allowed namespaces", "Unknown tool class: ...", "... has no configured tools") had zero prior spec coverage under `Sampler` and were pinned by `spec/lib/orchestration/tool_resolver_spec.rb`. Since GH #299 the namespace message is gone: any name outside `REGISTRY` raises "Unknown tool class: ...".
+## Consequences
+- Single source of truth for allowed LLM tools; no string `constantize` on stored names.
+- Evaluation stays decoupled from orchestration internals via `SamplingGateway`.

@@ -5,8 +5,6 @@ module UI
     CHECKBOX_CLASSES = "rounded border-gray-300 text-indigo-600".freeze
     LABEL_CLASSES    = "block text-sm font-medium text-gray-700 mb-1".freeze
 
-    # +hints+ maps a field name to a line of context under that field (what the caller already knows, e.g. when each
-    # mailbox was last synced). The component makes no queries, so the caller looks it up.
     def initialize(form:, schema:, name_prefix: nil, hints: {})
       @form        = form
       @schema      = schema

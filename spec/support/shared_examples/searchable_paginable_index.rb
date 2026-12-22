@@ -1,8 +1,4 @@
 RSpec.shared_examples "a searchable and paginable index" do
-  # Requires:
-  #   let(:resource_path) - evaluated path string for the index action
-  #   let(:record_factory) - symbol factory name (e.g., :interview)
-
   it "renders pagination controls when records exceed page size" do
     create_list(record_factory, 21)
     get resource_path

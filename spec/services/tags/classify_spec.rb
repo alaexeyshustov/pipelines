@@ -9,7 +9,6 @@ RSpec.describe Tags::Classify do
   let!(:finance) { create(:tag, name: "finance") }
   let(:probabilities) { { "job_application" => 0.9, "finance" => 0.2 } }
 
-  # The real classifier, with the judge's decisions endpoint stubbed (as in classifier_spec).
   before do
     stub_request(:post, "https://api.openai.com/v1/decisions").to_return do |request|
       answers = JSON.parse(request.body).fetch("questions").map do |question|

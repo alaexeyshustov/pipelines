@@ -1,5 +1,3 @@
-# The whole app sits behind a login (GH #255). Request and system specs sign in by default
-# through the real login endpoint or form; tag an example `:signed_out` to opt out.
 # Loaded after spec/support/system.rb's hooks so the sign-in runs once `driven_by` has chosen the driver.
 require_relative "../system"
 

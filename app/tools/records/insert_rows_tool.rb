@@ -54,7 +54,7 @@ module Records
     def find_duplicate_id(model, attrs)
       validators = model.validators.filter_map do |validator|
         validator if validator.is_a?(ActiveRecord::Validations::UniquenessValidator)
-      end # Array[ActiveRecord::Validations::UniquenessValidator]
+      end
       validators.each do |validator|
         record = find_by_validator(validator, attrs, model)
         return record.id unless record.nil?

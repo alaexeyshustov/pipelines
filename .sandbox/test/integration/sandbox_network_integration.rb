@@ -1,14 +1,8 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Manual end-to-end check of the egress gateway (GH #267) on the rootful Podman
-# machine. Not part of the *_test.rb suite: it needs the real CA and PAT in
-# ~/.config/pipelines-sandbox, builds/reconciles the real gateway, and runs one
-# disposable agent.
-#
-#   ruby .sandbox/test/integration/sandbox_network_integration.rb <agent-image-tag>
-#
-# Run it from the primary checkout. Prints PASS/FAIL per check; exits 1 on any FAIL.
+# Excluded from *_test.rb because it requires the real CA/PAT and reconciles
+# the live rootful Podman gateway.
 
 require "json"
 require "net/http"
@@ -48,7 +42,6 @@ end
 
 def podman(*args) = run("podman", *args)
 
-# Runs inside the agent; returns [stdout, success].
 def agent(*command, name: AGENT)
   stdout, _, ok = podman("exec", name, *command)
   [stdout.strip, ok]

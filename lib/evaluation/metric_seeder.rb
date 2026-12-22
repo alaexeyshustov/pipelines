@@ -1,5 +1,4 @@
 module Evaluation
-  # Persists the metrics MetricExtractor proposes for an agent, updating the descriptions of existing ones by name.
   class MetricSeeder
     Result = Data.define(:created, :updated)
 

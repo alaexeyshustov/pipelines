@@ -91,23 +91,3 @@ ActiveSupport::ForkTracker.after_fork do
     FileUtils.rm_f("#{worker_path}-shm")
   end
 end
-
-# RESOLVED (2026-07-11): the ~3.2% (11/343) intermittent
-# `ActiveRecord::StatementInvalid: Could not find table` failures previously
-# seen here were caused by the `at_exit` hook above firing inside mutant's
-# nested per-mutation "killfork" (Mutant::Isolation::Fork), not just at
-# true worker shutdown. Mutant's killfork is a plain block-form
-# `Process.fork { ... }`, forked from *inside* this persistent worker after
-# this hook already ran and registered the at_exit; a killfork child
-# inherits that registration, and Ruby runs normal at_exit processing when
-# the killfork's block returns (confirmed with a minimal standalone
-# Process.fork repro, independent of Rails/mutant). So every single
-# mutation's killfork was deleting the worker's own private DB file out
-# from under the still-running worker, not just the worker's real exit --
-# explaining why it reproduced identically at --jobs 1 (not a cross-worker
-# race) and why it was timing-sensitive (which killfork "won" the race
-# against the parent's next query varied run to run). Fixed by guarding the
-# at_exit body with an `owner_pid` check so only the process that actually
-# registered it performs the deletion; nested killforks now no-op. Verified
-# with 0 occurrences of `Could not find table` across 2 reruns each at
-# --jobs 1 and --jobs 2 on the same representative 343-mutation slice.

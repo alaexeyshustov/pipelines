@@ -16,7 +16,6 @@ RSpec.describe UI::DetailCardComponent, type: :component do
   end
   let(:component) { described_class.new(entity: entity, attributes: attributes) }
 
-  # Tracer bullet: renders the card wrapper
   it "renders the detail-card wrapper" do
     expect(rendered.css("[data-testid='detail-card']")).to be_present
   end

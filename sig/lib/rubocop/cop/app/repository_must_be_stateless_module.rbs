@@ -1,0 +1,17 @@
+module RuboCop
+  module Cop
+    module App
+      class RepositoryMustBeStatelessModule < ::RuboCop::Cop::Base
+        CLASS_MSG: String
+        INSTANCE_DEF_MSG: String
+
+        def on_class: (::RuboCop::Cop::_Node node) -> void
+        def on_def: (::RuboCop::Cop::_Node node) -> void
+
+        private
+
+        def repository_file?: () -> bool
+      end
+    end
+  end
+end

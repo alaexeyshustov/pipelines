@@ -1,16 +1,6 @@
 module Orchestration
   module Executors
-    # Step 1 of the Email Ingestion pipeline (ADR 0018): reads the requested providers with Email::InboxSync, one after
-    # another (SQLite cursor writes stay serial). The dates are the run's only input; without them each provider
-    # continues from its sync cursor. A provider without credentials is reported as skipped, any other provider error
-    # as failed, and neither stops the others; the step fails only when no requested provider worked.
-    #
-    # A failed action run keeps no output (only its error text), so the raise carries the per-provider output as JSON
-    # in its message.
-    #
-    # +email_ids+ is the unique union of the new emails, the pending and failed emails of the requested providers (no
-    # date filter: emails.date is the Date: header, not the received date) and the tagged emails with no embedding for
-    # the current model, so a re-run finishes what an earlier one left undone.
+    # Syncs providers serially so SQLite cursor writes stay serial (ADR 0023).
     class EmailsList
       include Orchestration::Executable
 
@@ -35,7 +25,6 @@ module Orchestration
         new(providers:, date_from:, date_to:).execute
       end
 
-      # Shown next to the run form's fields: the last sync per provider, from one query.
       def self.run_hints
         synced = EmailRepository.last_synced_at_by_provider
         list = Emails::PROVIDER_NAMES.map { |provider| "#{provider} #{synced[provider]&.in_time_zone&.strftime('%Y-%m-%d %H:%M') || 'never'}" }
@@ -71,7 +60,6 @@ module Orchestration
         result.counts.to_h.merge("mode" => result.mode.to_s)
       end
 
-      # The mode that was attempted ("unknown" when the error came before one was picked), zero counts and the error.
       def failed_entry(mode, message)
         { "mode" => mode, "fetched" => 0, "stored" => 0, "duplicates" => 0, "failed" => 0, "error" => message }
       end
@@ -80,16 +68,17 @@ module Orchestration
         entry["mode"] != "skipped" && !entry.key?("error")
       end
 
+      # No date filter: emails.date is the Date: header, not received time; re-includes unfinished emails so a re-run finishes them.
       def backlog_ids(providers)
         EmailRepository.backlog_ids(providers)
       end
 
+      # A failed ActionRun keeps only error text, not output, so embed the per-provider JSON in the message.
       def failure_message(report, output)
         reasons = report.filter_map { |provider, entry| "#{provider}: #{entry['error'] || entry['mode']}" unless worked?(entry) }
         "Email list failed (#{reasons.join('; ')}). Output: #{output.to_json}"
       end
 
-      # [providers, date_from, date_to]; raises ArgumentError for anything the run form's schema cannot express.
       def validated_input
         providers = validated_providers
         date_from = parse_date(@date_from, "date_from")
@@ -120,7 +109,6 @@ module Orchestration
         raise ArgumentError, "#{field} must not be in the future" if date && date > Date.current
       end
 
-      # nil for blank, else the Date of an ISO "YYYY-MM-DD" string.
       def parse_date(value, field)
         return value if value.is_a?(Date)
         return nil if value.blank?

@@ -199,7 +199,6 @@ RSpec.describe Orchestration::PipelineRunForm do
     end
   end
 
-  # GH #179: running one step.
   describe "with a target step" do
     subject(:form) { described_class.new(pipeline:, target_step:) }
 

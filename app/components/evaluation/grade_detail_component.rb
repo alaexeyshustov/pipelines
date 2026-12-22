@@ -1,6 +1,4 @@
 module Evaluation
-  # Drill-down of one graded metric: normalized score, verdict, and the raw judge answer
-  # (level label, probabilities, confidence) stored in evaluation_evaluation_results.raw.
   class GradeDetailComponent < ViewComponent::Base
     def initialize(result:)
       @result = result
@@ -19,7 +17,6 @@ module Evaluation
       ScoreFormatter.percent(@result.confidence) unless @result.confidence.nil?
     end
 
-    # The judged level: chosen option (choice), closest level description (score) or yes-probability (probability).
     def level_label
       case raw["type"].to_s
       when "choice" then raw["choice"].to_s.presence

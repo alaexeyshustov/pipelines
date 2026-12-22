@@ -1,8 +1,5 @@
 require "rails_helper"
 
-# Browser-level proof that the enforced CSP (GH #312) does not break the UI.
-# Each flow fails on any securitypolicyviolation event, and on broken behaviour
-# (inline handlers/scripts/styles that CSP would block).
 RSpec.describe "Content Security Policy in the browser", :js do
   def yahoo_fields = "[data-provider-fields-target='fields']"
 
@@ -71,8 +68,6 @@ RSpec.describe "Content Security Policy in the browser", :js do
       expect_csp_enforced_without_violations
     end
 
-    # ga.jspm.io is fetched from the network. Run only when explicitly enabled
-    # (CSP_NETWORK_SPECS=1, set it in CI) so offline runs stay green.
     it "loads /monitoring with its importmap scripts", skip: (ENV["CSP_NETWORK_SPECS"] ? false : "needs network access to ga.jspm.io (set CSP_NETWORK_SPECS=1)") do
       visit "/monitoring"
       # Rendered by the chart controller loaded from the jspm importmap, so this

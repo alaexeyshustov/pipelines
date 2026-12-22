@@ -1,8 +1,4 @@
 module Evaluation
-  # Text form of Metric#levels for the metric editor and for round-tripping AI suggestions through a form field.
-  #   score:  one level description per line, worst first.
-  #   choice: one option per line, "option | value (0.0..1.0) | description".
-  #   probability: no levels (nil).
   module MetricLevelsText
     SEPARATOR = "|".freeze
 

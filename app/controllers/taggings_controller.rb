@@ -1,4 +1,3 @@
-# Manual tag editing for Email and Document (nested under either). Writes +source: manual+ taggings.
 class TaggingsController < ApplicationController
   before_action :set_taggable
 

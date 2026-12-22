@@ -110,7 +110,6 @@ RSpec.describe "Orchestration::SchemaBuilders" do
         property_name: "name"
       }
       expect(response).to have_http_status(:ok)
-      # name property should still be string, not reset
       expect(response.body).to include("name")
     end
   end

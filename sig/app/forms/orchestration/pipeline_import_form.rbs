@@ -5,7 +5,6 @@ module Orchestration
       def size: () -> Integer
     end
 
-    # Untrusted params[:file]: an upload, or a String, nested params or Array the form rejects.
     type file_param = _Upload | String | ActionController::Parameters | Array[String | ActionController::Parameters] | nil
 
     attr_reader file: file_param

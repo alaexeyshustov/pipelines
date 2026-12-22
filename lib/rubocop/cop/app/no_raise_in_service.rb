@@ -1,9 +1,7 @@
 module RuboCop
   module Cop
     module App
-      # Services never raise (GH #230): they rescue what they expect at their +call+ boundary and return the error in
-      # their Result (see ServiceResult). The one exception rolls a transaction back: +raise ActiveRecord::Rollback+, or
-      # any raise inside a +transaction+ block.
+      # Exempts ActiveRecord::Rollback and raises inside transaction blocks, which roll back transactions.
       class NoRaiseInService < Base
         MSG = "Services return failures in their Result instead of raising (ServiceResult).".freeze
         RESTRICT_ON_SEND = %i[raise fail].freeze
@@ -29,7 +27,6 @@ module RuboCop
           receiver.self_type? || (receiver.const_type? && receiver.const_name.to_s.delete_prefix("::") == "Kernel")
         end
 
-        # raise ActiveRecord::Rollback, or ActiveRecord::Rollback.new
         def rollback?(node)
           error = node.first_argument
           error = error.receiver if error&.send_type? && error.method?(:new)

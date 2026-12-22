@@ -65,7 +65,6 @@ RSpec.describe Orchestration::StepRunComponent, type: :component do
     end
   end
 
-  # GH #269: the cost of the step; StepsRunListComponent adds usage: to the entry.
   describe "usage" do
     let(:pipeline) { create(:orchestration_pipeline) }
     let(:step) { create(:orchestration_step, pipeline:, name: "Parse Emails", position: 1) }

@@ -31,8 +31,8 @@ RUN apt-get update \
   && gh --version \
   && npm install --global "pnpm@${PNPM_VERSION}"
 
-# Boxes run without SETUID/SETGID (ADR 0003), so apt cannot drop to its _apt
-# user: an agent's `apt-get update` fails with "setgroups 0 failed".
+# Boxes run without SETUID/SETGID (sandbox ADR 0003), so apt cannot drop to its
+# _apt user: an agent's `apt-get update` fails with "setgroups 0 failed".
 RUN printf 'APT::Sandbox::User "root";\n' > /etc/apt/apt.conf.d/99-sandbox-no-apt-user
 
 RUN npm install --global \
@@ -42,9 +42,8 @@ RUN npm install --global \
 
 RUN gem install rubydex --version "${RUBYDEX_VERSION}" --no-document
 
-# Bake Pi extensions into /opt/pi-agent at build time because runtime egress is
-# locked down by the nono gateway (pi-session links npm/ and git/ into the box's
-# /root/.pi/agent volume and seeds settings.json + pi-router.json on first boot).
+# Bake Pi extensions at build time because runtime egress is locked down by the
+# nono gateway.
 ENV PI_CODING_AGENT_DIR=/opt/pi-agent
 RUN mkdir -p /opt/pi-agent \
   && for pkg in \

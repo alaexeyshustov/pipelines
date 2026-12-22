@@ -2,8 +2,6 @@ require "rails_helper"
 require "open3"
 require "socket"
 
-# GH #269 step 3: what config/initializers/opentelemetry.rb must do (and never do). Claims U1-U12 are in
-# docs/plans/gh-269-integrate-telemetry-dashboard.md.
 RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disable RSpec/DescribeClass
   let(:tracer) { otel_tracer }
 
@@ -56,7 +54,7 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       expect(boot("development", "OTEL_EXPORTER_OTLP_ENDPOINT" => "")["processors"]).to eq("")
     end
 
-    # U9: OTEL_TRACES_EXPORTER=none keeps the SDK from building the OTLP exporter itself; the initializer adds it by hand.
+    # OTEL_TRACES_EXPORTER=none keeps the SDK from building the OTLP exporter itself; the initializer adds it by hand.
     it "adds the batch OTLP processor in development when the endpoint is set, takes the service name from the " \
        "environment and flushes at exit", :aggregate_failures do
       result = boot("development", "OTEL_EXPORTER_OTLP_ENDPOINT" => "http://127.0.0.1:9", "OTEL_SERVICE_NAME" => "pipelines-staging")
@@ -67,7 +65,6 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       expect(result["shutdown"]).to eq("called")
     end
 
-    # A socket we own is the "collector": nothing may connect to it from the test env.
     it "sends nothing in the test env, even with the endpoint set and OTEL_TRACES_EXPORTER=otlp", :aggregate_failures do
       collector = TCPServer.new("127.0.0.1", 0)
       result = boot("test", "OTEL_EXPORTER_OTLP_ENDPOINT" => "http://127.0.0.1:#{collector.addr[1]}", "OTEL_TRACES_EXPORTER" => "otlp")
@@ -75,7 +72,7 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       expect(result["provider"]).to eq("OpenTelemetry::SDK::Trace::TracerProvider") # configured, not the no-op proxy
       expect(result["processors"]).to eq("")
       expect(result["exporter_env"]).to eq("none")
-      expect { collector.accept_nonblock }.to raise_error(IO::WaitReadable) # nobody connected
+      expect { collector.accept_nonblock }.to raise_error(IO::WaitReadable)
     ensure
       collector&.close
     end
@@ -94,7 +91,6 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       otel_spans.select { |span| span.name.include?("ConfigProbeJob") }
     end
 
-    # U12: exception messages are dropped or redacted (SDK Span#record_exception, instrumentation settings).
     it "leaves a StatementInvalid message out of span events and attributes" do
       expect { ConfigProbeJob.perform_now("token", { fail: true }) }.to raise_error(ActiveRecord::StatementInvalid)
 
@@ -102,7 +98,6 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       expect(span_texts).not_to include("secret")
     end
 
-    # U6: Active Job instrumentation records no arguments.
     it "has no argument values on a job span" do
       ConfigProbeJob.perform_now("secret-token", { fail: false, note: "secret-note" })
 
@@ -110,7 +105,6 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       expect(span_texts(job_spans)).not_to include("secret")
     end
 
-    # U7: the OAuth authorization code is in the query string. The span exists (kind :server) but has no secret.
     it "leaves the OAuth callback code out of the request span" do
       get oauth_callback_settings_email_connectors_path, params: { code: "secret", state: "unknown" }
 
@@ -133,7 +127,6 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
       expect(otel_spans.select { |span| span.kind == :server }).not_to be_empty
     end
 
-    # U1/U5: a SQL span exists on SQLite, and neither a bound value nor a raw literal is in it.
     it "has no literals in SQL spans" do
       Orchestration::Pipeline.where(name: "secret@example.com").to_a
       ActiveRecord::Base.connection.select_value("SELECT 'secret-literal'")
@@ -143,8 +136,6 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
     end
   end
 
-  # U1/U4: SQL and chat spans are created inside parallel actions. The executor makes a real RubyLLM call against a
-  # WebMock stub.
   describe "a PipelineRunJob trace" do
     let(:chat_body) do
       { id: "c1", object: "chat.completion", model: "gpt-4o-mini",
@@ -194,7 +185,7 @@ RSpec.describe "OpenTelemetry configuration", prosopite: false do # rubocop:disa
 
       step_span = otel_span_named("ruby_llm.workflow_step classify")
       chats = otel_spans.select { |span| span.name.start_with?("chat") }
-      expect(chats.size).to eq(2) # one per parallel action
+      expect(chats.size).to eq(2)
       expect(chats.map { |span| ancestor_ids(span) }).to all(include(step_span&.span_id))
       expect(db_spans.map { |span| ancestor_ids(span) }).to include(a_collection_including(step_span&.span_id))
       expect(otel_spans.map(&:trace_id).uniq.size).to eq(1)

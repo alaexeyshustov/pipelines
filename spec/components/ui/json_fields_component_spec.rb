@@ -73,8 +73,6 @@ RSpec.describe UI::JsonFieldsComponent, type: :component do
 
   describe "labels" do
     it "renders humanized labels for each field" do
-      # Select only top-level field labels (not nested checkbox option labels)
-      # and normalize whitespace before comparing.
       label_texts = rendered.css("div.mb-4 > label").map do |l|
         l.text.gsub(/[[:space:]]+/, " ").strip.delete("*").strip
       end

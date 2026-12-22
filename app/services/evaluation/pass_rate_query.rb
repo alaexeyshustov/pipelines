@@ -1,7 +1,4 @@
 module Evaluation
-  # Share of graded results that passed their metric's minimum (evaluation_evaluation_results.passed), per
-  # experiment id (0.0..1.0). Results without a verdict (passed IS NULL: unknown score or no minimum) are ignored;
-  # experiments without any verdict are absent from the result.
   class PassRateQuery
     PASS_RATE = Arel.sql("AVG(CASE WHEN evaluation_evaluation_results.passed THEN 1.0 ELSE 0.0 END)")
 

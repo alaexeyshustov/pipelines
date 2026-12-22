@@ -1,8 +1,6 @@
 require "rails_helper"
 
 RSpec.describe Orchestration::SchemaBuilder do
-  # --- from_schema ---
-
   describe ".from_schema" do
     it "returns an empty builder for nil" do
       builder = described_class.from_schema(nil)
@@ -59,8 +57,6 @@ RSpec.describe Orchestration::SchemaBuilder do
       expect(builder.enum).to eq(%w[a b c])
     end
   end
-
-  # --- to_schema ---
 
   describe "#to_schema" do
     it "outputs empty hash for blank builder" do
@@ -136,8 +132,6 @@ RSpec.describe Orchestration::SchemaBuilder do
     end
   end
 
-  # --- from_params ---
-
   describe ".from_params" do
     it "parses string type" do
       builder = described_class.from_params("type" => "string", "description" => "Name")
@@ -187,8 +181,6 @@ RSpec.describe Orchestration::SchemaBuilder do
       expect(builder.enum).to eq(%w[a b])
     end
   end
-
-  # --- mutations ---
 
   describe "#add_property" do
     it "adds a new string property" do

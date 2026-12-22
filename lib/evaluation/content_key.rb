@@ -1,8 +1,6 @@
 require "digest"
 
 module Evaluation
-  # Content address of a golden case: SHA-256 of its canonical input and expected tool calls.
-  # Key order and symbol/string keys do not matter; array order does.
   module ContentKey
     module_function
 

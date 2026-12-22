@@ -1,8 +1,5 @@
 require "rails_helper"
 
-# A chat against a local model addressed as "ollama/<model>" (LlmModels.ref -> provider: :ollama).
-# Default mode stubs the Ollama endpoint; LLM_TEST_BACKEND=ollama sends the requests to the local model
-# (spec/support/llm_test_backend.rb), so output assertions only check the shape then.
 RSpec.describe "Ollama chat round-trip", :llm, type: :integration do # rubocop:disable RSpec/DescribeClass
   let(:ref) { LlmModels.ref(LlmTestBackend.model) }
   let(:completions_url) { "#{RubyLLM.config.ollama_api_base}/chat/completions" }

@@ -1,7 +1,5 @@
 require "rails_helper"
 
-# Default deny, proven by walking every route the app serves, including the mounted engines:
-# a signed out request to any of them must be sent to the login page.
 RSpec.describe "Route authentication", :signed_out do
   def return_to
     session[:return_to_after_authenticating]

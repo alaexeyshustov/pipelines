@@ -1,8 +1,5 @@
 require "rails_helper"
 
-# GH #185. The collaborator extracted from PipelineRunner. Assumed interface (the design fixes the name and the
-# file, not the signature): StepActionRuns.new(pipeline_run) and #prepare(step) -> the step's ActionRuns, one per
-# step action in position order: completed rows kept, other rows reset in place, missing rows created pending.
 RSpec.describe Orchestration::StepActionRuns do
   let(:pipeline) { create(:orchestration_pipeline) }
   let(:pipeline_run) { create(:orchestration_pipeline_run, pipeline:, status: "running") }

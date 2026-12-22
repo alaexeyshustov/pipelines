@@ -1,8 +1,5 @@
 #!/usr/bin/env ruby
 
-# Stub for `op environment secret list <environment> --reveal --format=json`.
-# STUB_OP_ENVIRONMENTS describes Environments as JSON: {"<id>": {"<name>": "<value>"}}.
-
 require "json"
 
 abort "[ERROR] no active session found for account my" if ENV["STUB_OP_FAILURE"] == "true"

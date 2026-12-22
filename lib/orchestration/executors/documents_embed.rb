@@ -1,11 +1,5 @@
 module Orchestration
   module Executors
-    # Step 6 of the Email Ingestion pipeline (ADR 0018): embeds the tagged documents among the ids that have no
-    # embedding for the current model yet, one Embeddings::Embed call per document, then flags its near-duplicates
-    # (Document::DetectDuplicates). +duplicates_found+ is the number of pairs flagged. Documents that are not tagged are
-    # listed as skipped, and so are tagged ones without embeddable text; a document that already has an embedding
-    # appears in no list. If duplicate detection raises, the document stays embedded, the detection is
-    # enqueued as Document::DetectDuplicatesJob and the document id is also listed in +failed+.
     class DocumentsEmbed
       include Orchestration::Executable
       include PerRecord
@@ -34,7 +28,6 @@ module Orchestration
 
       private
 
-      # Embeds one tagged document and flags its near-duplicates; one with no embeddable text is skipped.
       def embed(document, output)
         unless Embeddings::Embed.call([ document ]).embedded.positive?
           output["skipped"] << document.id

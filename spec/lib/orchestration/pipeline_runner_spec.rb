@@ -328,7 +328,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
     context 'with an executable action' do
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
         executable_action = create(:orchestration_action, :service_kind, agent_class: "Orchestration::Executors::EmailsFetcher")
         create(:orchestration_step_action, step: step1, action: executable_action, position: 1)
         allow(Orchestration::Executors::EmailsFetcher).to receive(:call).and_return({ "emails" => [] })
@@ -567,7 +567,6 @@ RSpec.describe Orchestration::PipelineRunner do
 
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        # agent returns a natural-language string — not parseable as a JSON array
         allow(stub_agent).to receive_messages(with_schema: stub_agent, ask: build_message("I need more information."))
       end
 
@@ -758,7 +757,7 @@ RSpec.describe Orchestration::PipelineRunner do
       let(:run_attributes) { { initial_input: { "date" => "2026-04-03", "providers" => [ "gmail" ] } } }
 
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
         executable_action = create(:orchestration_action, :service_kind, agent_class: "Orchestration::Executors::EmailsFetcher")
         create(:orchestration_step_action, step: step1, action: executable_action, position: 1)
         allow(Orchestration::Executors::EmailsFetcher).to receive(:call).and_return({ "emails" => [] })
@@ -775,7 +774,7 @@ RSpec.describe Orchestration::PipelineRunner do
       let(:run_attributes) { { initial_input: {} } }
 
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
         executable_action = create(:orchestration_action, :service_kind, agent_class: "Orchestration::Executors::EmailsFetcher")
         create(:orchestration_step_action,
                step: step1, action: executable_action, position: 1,
@@ -792,8 +791,8 @@ RSpec.describe Orchestration::PipelineRunner do
 
     context 'with three steps where step 3 needs step 1 output (accumulation)' do
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema         # warm cache before stub is set up
-        Orchestration::Executors::Ingestion.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
+        Orchestration::Executors::Ingestion.input_schema
 
         step2 = create(:orchestration_step, pipeline: pipeline, name: "filter",  position: 2)
         step3 = create(:orchestration_step, pipeline: pipeline, name: "ingest",  position: 3)
@@ -1105,7 +1104,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
     context 'when a step has two parallel actions with distinct output keys' do
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
 
         step2 = create(:orchestration_step, pipeline: pipeline, name: "consume", position: 2)
         fetch_a = create(:orchestration_action, :service_kind, agent_class: "Orchestration::Executors::EmailsFetcher")
@@ -1135,7 +1134,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
     context 'when an input_mapping references a sibling action in the same step' do
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
 
         step2 = create(:orchestration_step, pipeline: pipeline, name: "process", position: 2)
         sibling_a = create(:orchestration_action, :service_kind, agent_class: "Orchestration::Executors::EmailsFetcher")
@@ -1200,7 +1199,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
     context 'when input_mapping references a missing path' do
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
 
         fetch_action = create(:orchestration_action, :service_kind, agent_class: "Orchestration::Executors::EmailsFetcher")
         classify_action = create(:orchestration_action, agent: action.agent)
@@ -1235,8 +1234,8 @@ RSpec.describe Orchestration::PipelineRunner do
       end
 
       before do
-        Orchestration::Executors::EmailsFetcher.input_schema         # warm cache before stub is set up
-        Orchestration::Executors::Ingestion.input_schema # warm cache before stub is set up
+        Orchestration::Executors::EmailsFetcher.input_schema
+        Orchestration::Executors::Ingestion.input_schema
 
         step2 = create(:orchestration_step, pipeline: pipeline, name: "filter",  position: 2)
         step3 = create(:orchestration_step, pipeline: pipeline, name: "ingest",  position: 3)
@@ -1277,8 +1276,6 @@ RSpec.describe Orchestration::PipelineRunner do
 
     before { create(:orchestration_step_action, step: step1, action: action, position: 1) }
 
-    # Captures every prompt_override handed to AgentResolutionPolicy during a run,
-    # so we can assert which resolved system_prompt reached the policy.
     def capture_prompt_overrides
       captured = []
       allow(Orchestration::AgentResolutionPolicy).to receive(:new).and_wrap_original do |orig, **kwargs|
@@ -1403,8 +1400,8 @@ RSpec.describe Orchestration::PipelineRunner do
       described_class.new(pipeline_run).run
 
       expect(seen[:during_1]).to eq(start)
-      expect(seen[:during_2]).to eq(start + 5.minutes) # set after step 1, before step 2
-      expect(pipeline_run.reload.heartbeat_at).to eq(start + 10.minutes) # set after the last step
+      expect(seen[:during_2]).to eq(start + 5.minutes)
+      expect(pipeline_run.reload.heartbeat_at).to eq(start + 10.minutes)
     end
 
     # Executors run in Async tasks (a new fiber each) and the app isolates CurrentAttributes per fiber
@@ -1461,8 +1458,6 @@ RSpec.describe Orchestration::PipelineRunner do
     end
   end
 
-  # GH #185: claiming and resuming runs. Service actions with a recording executor stand in for real work; each
-  # step action carries a `tag` so a call can be told from another.
   shared_context 'with recording service steps' do
     let(:sync)     { Orchestration::Executors::DriveDocumentsSync }
     let(:calls)    { [] }

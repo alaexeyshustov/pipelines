@@ -48,7 +48,6 @@ RSpec.describe "Signing in and out" do
     end
   end
 
-  # The default sign-in in spec/support/helpers/authentication_helpers.rb, once per driver.
   describe "by default in system specs" do
     it "is signed in under rack_test" do
       visit root_path

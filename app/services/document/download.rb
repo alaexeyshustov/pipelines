@@ -1,9 +1,3 @@
-# Fetches a Document's original file live from its source (Gmail or Yahoo attachment, or Drive file) via +source_ref+.
-#
-#   file = Document::Download.call(document)  # => Result(data:, filename:, mime_type:, error: nil)
-#
-# A source it cannot read is returned as an Unsupported error, and any error of the source (adapter, Drive, a missing
-# +source_ref+ key) as itself, with the other members nil.
 class Document::Download
   Result = Data.define(:data, :filename, :mime_type, :error) { include ServiceResult }
 

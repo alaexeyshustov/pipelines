@@ -1,12 +1,10 @@
 module Emails
   module Adapters
-    # Attachment metadata and bytes of Gmail messages.
     class GmailAttachmentReader
       def initialize(service)
         @service = service
       end
 
-      # Raw bytes of a message attachment.
       def data(message_id, attachment_id)
         body = @service.get_user_message_attachment("me", message_id.to_s, attachment_id.to_s)
         raise "Attachment not found: #{attachment_id}" unless body
@@ -14,8 +12,7 @@ module Emails
         body.data.to_s
       end
 
-      # Attachment metadata of a message: [{ id:, filename:, mime_type:, size: }], nested parts included. Parts sent
-      # with Content-Disposition: inline (signature logos such as image001.png) are not attachments and are left out.
+      # Excludes Content-Disposition: inline parts (e.g. signature logos such as image001.png).
       def list(message_id)
         message = @service.get_user_message("me", message_id.to_s, format: "full")
         raise "Message not found: #{message_id}" unless message

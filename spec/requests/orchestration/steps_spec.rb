@@ -27,7 +27,6 @@ RSpec.describe "Orchestration::Steps" do
     end
   end
 
-  # GH #179
   describe "DELETE /orchestration/pipelines/:pipeline_id/steps/:id" do
     let(:step) { create(:orchestration_step, pipeline:, position: 1) }
 

@@ -77,7 +77,6 @@ module Evaluation
       params.expect(evaluation_metric: [ :agent_name, :name, :description, :weight, :active, :kind, :minimum, :levels_text ])
     end
 
-    # levels_text (one line per level / option, see MetricLevelsText) becomes Metric#levels; absent keeps the stored levels.
     def metric_attributes
       attributes = metric_params.to_h.symbolize_keys
       text = attributes.delete(:levels_text)

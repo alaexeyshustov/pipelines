@@ -34,8 +34,4 @@ module UI
     def dialog_subcomponent: () -> ViewComponent::Base
     def raw_subcomponent: () -> ViewComponent::Base
   end
-
-  # BatchActionComponent::ButtonComponent delegates to ActionComponent::ButtonComponent
-  # BatchActionComponent::RawComponent is an alias for ActionComponent::RawComponent
-  # BatchActionComponent::DialogComponent is an alias for ActionComponent::DialogComponent
 end

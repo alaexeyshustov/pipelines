@@ -1,8 +1,5 @@
 module Emails
   module Adapters
-    # A Yahoo (IMAP) message with everything an +Email+ row needs: plain-text and html bodies and a parsed +Date+.
-    # IMAP has no web link, so +source_url+ is nil. The id is "<uid_validity>:<uid>" (UIDs are only unique within
-    # one UIDVALIDITY).
     class YahooFullMessage
       def initialize(uid_validity, uid, mail)
         @uid_validity = uid_validity

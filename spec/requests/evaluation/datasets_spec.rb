@@ -33,7 +33,6 @@ RSpec.describe "Evaluation::Datasets" do
         create_completed_agent_runs("Emails::ClassifyAgent", 55)
       end
 
-      # The seeder finds or creates the dataset by agent name.
       def seeded_count = Evaluation::Dataset.find_by!(name: "Emails::ClassifyAgent").dataset_samples.count
 
       { "0" => 1, "-5" => 1, "abc" => 20, "" => 20, "10.5" => 20, "010" => 10, "10000" => 50 }.each do |count, expected|

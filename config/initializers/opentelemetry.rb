@@ -1,7 +1,4 @@
-# OpenTelemetry tracing (GH #269, docs/telemetry.md, ADR 0022).
-#
-# The SDK is configured in every environment so spans always exist; what changes is the exporter. Spans leave the
-# process only outside the test env and only when OTEL_EXPORTER_OTLP_ENDPOINT is set.
+# Configure the SDK in every environment so spans always exist; only exporting is gated.
 require "opentelemetry/sdk"
 require "opentelemetry/exporter/otlp"
 require "opentelemetry/instrumentation/rack"

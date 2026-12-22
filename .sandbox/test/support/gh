@@ -1,8 +1,5 @@
 #!/usr/bin/env ruby
 
-# Stub for `gh issue view <number> --json ...`. Issues are described by
-# STUB_GH_ISSUES as JSON: {"<number>": {"title": ..., "state": ..., "labels": [...]}}.
-
 require "json"
 
 abort "stubbed gh failure" if ENV["STUB_GH_FAILURE"] == "true"

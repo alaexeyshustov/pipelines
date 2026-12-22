@@ -1,9 +1,4 @@
 module TagPages
-  # The emails and documents carrying +tag+, narrowed by a FilterForm (subtag, type, date range, FTS query).
-  # With a query on a single kind, rows are ordered best match first. Otherwise (no query, or emails and documents
-  # together, whose bm25 ranks come from two FTS indexes and cannot be compared) newest first. The result is capped at
-  # LIMIT rows in all (each kind is fetched up to LIMIT, then the merged list is cut); the page shows them in a
-  # client-paginated table, so LIMIT is generous and older rows are reached by narrowing the date range or the search.
   class Search
     LIMIT = 500
 
@@ -30,6 +25,7 @@ module TagPages
 
     private
 
+    # Email and Document bm25 ranks come from separate FTS5 indexes and cannot be compared.
     def ranked?
       @filter.query.present? && !(@filter.include_emails? && @filter.include_documents?)
     end
@@ -51,7 +47,6 @@ module TagPages
       end
     end
 
-    # [record, snippet, rank] triples; FTS matches when there is a query, else newest first.
     def records(relation)
       if @filter.query
         relation.fts_search(@filter.query, limit: LIMIT).map { |match| [ match.record, match.snippet, match.rank ] } # steep:ignore

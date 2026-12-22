@@ -1,7 +1,5 @@
 import { Controller } from '@hotwired/stimulus';
 
-// Manages agent/prompt selection on the experiment wizard step 1 form.
-// Handles version loading, snapshotting from agent settings, and inline prompt editing.
 export default class AgentSelectController extends Controller {
   static values = {
     versionsUrl: String,
@@ -145,8 +143,6 @@ export default class AgentSelectController extends Controller {
       button.disabled = false;
     }
   }
-
-  // --- private-ish helpers ---
 
   private async openEditPanel() {
     const promptId = this.promptSelectTarget.value;

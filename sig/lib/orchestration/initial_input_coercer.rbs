@@ -4,7 +4,6 @@ module Orchestration
     DATE_FORMAT: Regexp
     DECIMAL_FORMAT: Regexp
 
-    # A String, or the Array of Strings a form posts for an array field.
     type raw_value = String | Array[String]
 
     class Result < Data

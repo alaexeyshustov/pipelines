@@ -1,8 +1,3 @@
-# Flags documents whose vector is a near-duplicate of +document+'s (GH #227, ADR 0014): KNN over Document vectors of
-# +model+, every other document with cosine similarity at or above +threshold+ becomes a pending DocumentDuplicate.
-# Exact copies never get here (one Document per checksum). Idempotent; confirmed and dismissed pairs are untouched.
-#
-#   Document::DetectDuplicates.call(document)  # => Result[flagged: 1]
 class Document::DetectDuplicates
   Result = Data.define(:flagged)
 

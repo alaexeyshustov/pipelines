@@ -1,7 +1,6 @@
 require "rails_helper"
 require_relative "../../support/agent_evaluation"
 
-# Non-live specs for the gate's helpers (the live gate itself is :eval-tagged, see docs/evals.md).
 RSpec.describe Evaluation::Regression::AgentEvaluation do
   let(:chat) { stub_const("FakeGateChat", Struct.new(:asked) { def ask(message) = (self.asked = message) }).new }
   let(:evaluation_class) do

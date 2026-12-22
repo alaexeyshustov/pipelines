@@ -1,6 +1,4 @@
 module Evaluation
-  # Kind / minimum / level-definition inputs of the metric editor (wizard, new and edit forms).
-  # Submits evaluation_metric[kind|minimum|levels_text]; MetricsController turns levels_text into Metric#levels.
   class MetricDefinitionFieldsComponent < ViewComponent::Base
     HINTS = {
       "probability" => "Yes/no question; no levels needed.",

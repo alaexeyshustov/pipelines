@@ -1,7 +1,6 @@
 require 'rails_helper'
 
 RSpec.describe Orchestration::Agents::EmailsClassifier, :llm, type: :model do
-  # LLM_TEST_BACKEND=ollama sends the requests to the local model instead of the stub.
   let(:mistral_url) { LlmTestBackend.completions_url_for('https://api.mistral.ai/v1/chat/completions') }
   let(:agent) { described_class.create }
 

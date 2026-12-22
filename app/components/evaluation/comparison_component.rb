@@ -1,7 +1,5 @@
 module Evaluation
   class ComparisonComponent < ViewComponent::Base
-    # baseline_measurements / candidate_measurements: Evaluation::ExperimentMeasurementsQuery::Measurements (nil: none).
-    # Latency and agent cost are shown as plain numbers, without pass/fail colouring.
     def initialize(result:, baseline_experiment:, candidate_experiment:, baseline_measurements: nil, candidate_measurements: nil)
       @result = result
       @baseline_experiment = baseline_experiment
@@ -34,7 +32,6 @@ module Evaluation
     def baseline_agent_cost = agent_cost_label(@baseline_measurements)
     def candidate_agent_cost = agent_cost_label(@candidate_measurements)
 
-    # Candidate p50 minus baseline p50, in ms; nil unless both experiments were measured.
     def latency_delta_label
       baseline = @baseline_measurements&.p50_ms
       candidate = @candidate_measurements&.p50_ms

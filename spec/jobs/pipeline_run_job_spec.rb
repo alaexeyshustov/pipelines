@@ -12,7 +12,6 @@ RSpec.describe PipelineRunJob do
     expect(pipeline_run.reload.status).to eq("completed")
   end
 
-  # GH #185: resumable, idempotent, single-flight runs. Service steps with a recording executor stand in for work.
   context 'with a two-step pipeline of recording service actions' do
     let(:sync)     { Orchestration::Executors::DriveDocumentsSync }
     let(:calls)    { [] }

@@ -1,6 +1,5 @@
 module Orchestration
-  # The completed outputs a single-step run starts from: those of its source run's chain, oldest to newest, so a
-  # newer run's output replaces an older one under the same output key.
+  # Merges source_chain oldest-to-newest so a newer run's output overrides an older one under the same key.
   module UpstreamOutputs
     def self.for(source_run)
       return {} unless source_run

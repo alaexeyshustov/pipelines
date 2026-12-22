@@ -17,7 +17,6 @@ module Evaluation
       per_metric_averages_by_experiment([ experiment.id ]).fetch(experiment.id) { {} } # : Hash[String, Float?]
     end
 
-    # One query for any number of experiments. A metric whose scores are all nil averages to nil.
     def self.per_metric_averages_by_experiment(experiment_ids)
       averages = average_scores_by_experiment_and_metric(experiment_ids)
       averages.group_by { |(experiment_id, _), _| experiment_id }

@@ -42,6 +42,7 @@ module Evaluation
     def choice_levels: (entry entry) -> [ String, Hash[String, Hash[String, String | Float]] ]?
     def choice_option: (entry option) -> [ String, Hash[String, String | Float] ]?
     def minimum_for: (entry entry) -> Float?
-    def drop: (String reason) -> nil
+    # Returns nil intentionally so callers inside filter_map drop invalid entries.
+    def drop: (String reason) -> nil # rubocop:disable RBS/Style/NoNilReturn
   end
 end

@@ -1,5 +1,4 @@
 module UI
-  # Renders an FTS snippet: "[[hit]]" markers become <mark>; all text is escaped by ERB.
   class HighlightedSnippetComponent < ViewComponent::Base
     Segment = Data.define(:text, :hit)
 

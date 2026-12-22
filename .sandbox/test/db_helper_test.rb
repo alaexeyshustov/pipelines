@@ -23,11 +23,8 @@ module DbHelperTestSupport
     @home_directory = File.join(@temporary_directory, "home")
     FileUtils.mkdir_p(File.join(@home_directory, ".claude-container"))
     File.write(File.join(@home_directory, ".claude-container", "oauth-token"), "token")
-    # What the user supplies once: the egress CA and the fine-grained GitHub token.
     @sandbox_state = SandboxFixtures.install(@home_directory)
     @podman_state = File.join(@temporary_directory, "podman-state")
-    # The primary checkout: DB_HELPER_REPO_ROOT points here, and clones live
-    # under its .sandbox/worktrees.
     git(@temporary_directory, "init", "-q", "-b", "main")
   end
 
@@ -39,7 +36,6 @@ module DbHelperTestSupport
 
   private
 
-  # Real git on a temporary repository. Returns stdout and fails loudly.
   def git(directory, *arguments)
     output, status = Open3.capture2e(GIT_ENVIRONMENT, "git", *FIXTURE_IDENTITY, *arguments, chdir: directory)
     raise "git #{arguments.join(" ")} failed: #{output}" unless status.success?
@@ -47,9 +43,6 @@ module DbHelperTestSupport
     output
   end
 
-  # A standalone agent clone: its own .git directory. With branch:, HEAD sits
-  # on that branch after one commit; remote: :pushed adds refs/remotes/origin/<branch>
-  # at that commit, and ahead: true then adds a local commit the remote lacks.
   def make_clone(path, branch: nil, remote: nil, ahead: false, pack_refs: false)
     FileUtils.mkdir_p(File.dirname(path))
     git(File.dirname(path), "init", "-q", "-b", branch || "main", path)
@@ -62,7 +55,6 @@ module DbHelperTestSupport
     path
   end
 
-  # A pre-#340 linked worktree of the primary checkout.
   def add_legacy_worktree(path, branch)
     git(@temporary_directory, "commit", "-q", "--allow-empty", "-m", "primary")
     FileUtils.mkdir_p(File.dirname(path))
@@ -70,9 +62,8 @@ module DbHelperTestSupport
     path
   end
 
-  # The helpers resolve the primary from where they live, so a fixture
-  # primary that is not the real checkout needs its own copy of the toolkit.
-  # Returns the path of its attach-worktree.
+  # The helpers resolve the primary from where they live, so a fixture primary
+  # needs its own copy of the toolkit.
   def install_toolkit_in_primary
     sandbox = File.join(@temporary_directory, ".sandbox")
     FileUtils.mkdir_p(sandbox)
@@ -85,15 +76,12 @@ module DbHelperTestSupport
     File.join(@temporary_directory, "tools.log")
   end
 
-  # Calls the git/mise/bundle/zed shims logged as [tool, cwd, arguments].
   def tool_calls
     return [] unless File.exist?(tool_log)
 
     File.readlines(tool_log, chomp: true).map { _1.split("\t", 3) }
   end
 
-  # The logged calls that ran in, or were pointed at, the directory: by
-  # working directory, `git -C`, `mise --cd`, or any argument naming it.
   def tool_calls_in(directory)
     inside = ->(path) { path == directory || path.start_with?("#{directory}/") }
     tool_calls.select do |_tool, cwd, arguments|
@@ -107,8 +95,6 @@ module DbHelperTestSupport
     JSON.generate(definitions)
   end
 
-  # The clone the attach tests register: a standalone repository under the
-  # primary's .sandbox/worktrees, as init-worktree creates them.
   def worktree_root
     @worktree_root ||= make_clone(sandbox_worktree_path("gh-fixture"), branch: "feat/gh-fixture")
   end
@@ -117,7 +103,6 @@ module DbHelperTestSupport
     File.join(@temporary_directory, ".sandbox", "worktrees", name)
   end
 
-  # Creates a clone at worktree_path and registers it for the GH-<number> identifier.
   def register_issue_worktree(identifier, worktree_path, **clone_options)
     make_clone(worktree_path, **clone_options)
     run_helper("register_worktree", identifier, worktree_path, "--ticket=#{identifier}")
@@ -170,8 +155,8 @@ module DbHelperTestSupport
     }
   end
 
-  # The fingerprint of the gateway the helper would build, so the stub's
-  # existing gateway counts as current. Blank until the helper exists.
+  # Keeps the stub's existing gateway matching the current fingerprint so
+  # attach tests do not rebuild it.
   def gateway_fingerprint
     @gateway_fingerprint ||= begin
       stdout, _, status = Open3.capture3(
@@ -207,8 +192,6 @@ module DbHelperTestSupport
     File.write(agent_state_path, JSON.generate(state))
   end
 
-  # Registers the worktree, attaches it with the podman stub logging its
-  # calls, and returns the attach result with the logged podman calls.
   def attach_logging_podman(identifier, environment = {})
     run_helper("register_worktree", identifier, worktree_root, "--ticket=#{identifier}")
     log = File.join(@temporary_directory, "podman.log")
@@ -346,9 +329,6 @@ class DbHelperWorktreeTest < Minitest::Test
   end
 end
 
-# The classifier behind get_worktree: a clone is a direct child of
-# .sandbox/worktrees whose .git is a real directory; a linked worktree must be
-# in `git worktree list`; anything else the agent could have forged is refused.
 class DbHelperWorktreeClassifierTest < Minitest::Test
   include DbHelperTestSupport
 
@@ -412,7 +392,6 @@ class DbHelperWorktreeClassifierTest < Minitest::Test
 
   private
 
-  # { identifier => path } of registered paths that are not real clones.
   def refused_paths
     forged = sandbox_worktree_path("gh-401")
     FileUtils.mkdir_p(forged)
@@ -430,7 +409,6 @@ class DbHelperWorktreeClassifierTest < Minitest::Test
     end
   end
 
-  # Registered as a real clone, then replaced by a symlink to another clone.
   def swapped_for_a_symlink
     path = make_clone(sandbox_worktree_path("gh-405"))
     run_helper("register_worktree", "GH-405", path, "--ticket=GH-405")
@@ -580,7 +558,7 @@ class DbHelperAttachTest < Minitest::Test
     assert_empty tool_calls_in(clone), "host tools ran inside the clone"
   end
 
-  # Finding 4: nothing an agent writes to its home survives into another box.
+  # Nothing an agent writes to its home should survive into another box.
   def test_attach_mounts_a_per_box_claude_home_and_no_pnpm_store
     attached, calls = attach_logging_podman("GH-183")
     run = agent_run(calls)
@@ -592,8 +570,6 @@ class DbHelperAttachTest < Minitest::Test
     refute_includes run, "pipelines-claude-matt-home"
   end
 
-  # With no issue given, the clone the user is in (from paths alone) wins over
-  # the most recently registered one; from the primary it is the latest.
   def test_attach_without_an_identifier_uses_the_clone_it_runs_in_or_the_latest
     here = register_issue_worktree("GH-190", sandbox_worktree_path("gh-190"))
     latest = register_issue_worktree("GH-191", sandbox_worktree_path("gh-191"))
@@ -796,14 +772,11 @@ class DbHelperAttachOnePasswordTest < Minitest::Test
     File.join(@temporary_directory, "podman-env.log")
   end
 
-  # NAME=value for each variable the podman stub saw passed by name.
   def podman_environment
     File.read(podman_environment_log).split("\0")
   end
 end
 
-# Every attach path reconciles the shared egress gateway first, and the agent
-# launches through it. The CA and token fixtures live in the temporary HOME.
 class DbHelperAttachGatewayTest < Minitest::Test
   include DbHelperTestSupport
 
@@ -883,8 +856,6 @@ class DbHelperAttachGatewayTest < Minitest::Test
     assert attached.fetch(2).success?, attached.fetch(1)
     refute_equal first, second, "a new CA must replace the agent"
 
-    # A different gateway fingerprint (policy edit, helper change) recreates
-    # the gateway only: the agent keeps its launch config and is restarted.
     log = File.join(@temporary_directory, "podman.log")
     File.delete(log) # the earlier launches also logged a `run --interactive`
     restarted = run_attach("GH-154", "STUB_PODMAN_LOG" => log, "STUB_GATEWAY_FINGERPRINT" => "policy-edited")
@@ -1223,8 +1194,7 @@ class DbHelperCleanupFinishedTest < Minitest::Test
   DEEP_LEVELS = 30
   DEEP_NAME_LENGTH = 200
 
-  # Nests directories under root until the path is far past PATH_MAX, one
-  # chdir at a time since no full path can be used. Returns the names.
+  # Uses chdir one level at a time because the final path exceeds PATH_MAX.
   def build_deep_tree(root)
     original = Dir.pwd
     Dir.chdir(root)
@@ -1251,8 +1221,6 @@ class DbHelperCleanupFinishedTest < Minitest::Test
     Dir.chdir(original)
   end
 
-  # Clones the cleanup must leave alone, registered and finished. Returns
-  # { description => path } of what has to survive.
   def refusable_clones
     worktrees = File.dirname(sandbox_worktree_path("x"))
     @symlink_target = make_clone(File.join(@temporary_directory, "elsewhere", "real"))
@@ -1260,7 +1228,7 @@ class DbHelperCleanupFinishedTest < Minitest::Test
     make_clone(link)
     finish("GH-391", link)
     FileUtils.rm_rf(link)
-    File.symlink(@symlink_target, link) # swapped for a symlink after registration
+    File.symlink(@symlink_target, link)
 
     outside = make_clone(File.join(@temporary_directory, "elsewhere", "gh-392"))
     nested = make_clone(File.join(worktrees, "parent", "gh-393"))
@@ -1284,15 +1252,12 @@ class DbHelperCleanupFinishedTest < Minitest::Test
     File.exist?(podman_log) ? File.readlines(podman_log, chomp: true) : []
   end
 
-  # Runs cleanup_finished, logging the git calls it makes, and returns its
-  # output once it has succeeded.
   def cleanup_finished(_worktree_path = nil, environment = {})
     stdout, stderr, status = run_helper("cleanup_finished", { "STUB_TOOL_LOG" => tool_log }.merge(environment))
     assert status.success?, stderr
     stdout
   end
 
-  # Registers a finished container for a worktree path (already created).
   def finish(identifier, path, profile: "claude-omcc")
     run_helper("register_worktree", identifier, path, "--ticket=#{identifier}")
     register_container(identifier, profile, "finished")

@@ -1,11 +1,6 @@
 module Emails
-  # Plain text from an HTML body, shared by both mail adapters (and Embeddings::Text) so the tagger and the embedder
-  # get text, never markup. The body is parsed with Nokogiri::HTML5 and walked: <script>/<style>/<head>/<template>
-  # blocks, comments and elements hidden from the reader (hidden, aria-hidden="true", display:none,
-  # visibility:hidden, zero font size) are dropped with their subtree, since hidden text is a prompt-injection
-  # vector. Block elements and <br> become line breaks; blank lines are squeezed out. The walk is iterative and the
-  # parser's depth limit raised, so unclosed-tag soup can't overflow the stack; a body nested deeper still yields a
-  # marker instead of raising.
+  # Drops hidden elements because hidden text is a prompt-injection vector.
+  # Walks iteratively with a raised parser depth limit so unclosed-tag soup cannot overflow the stack.
   module HtmlText
     SKIPPED_TAGS = %w[script style head template].freeze
     BLOCK_TAGS   = %w[p div li tr h1 h2 h3 h4 h5 h6 ul ol table section article header footer blockquote pre].freeze
@@ -26,7 +21,6 @@ module Emails
       TOO_DEEP_MARKER
     end
 
-    # Depth-first over an explicit stack; a :newline entry closes a block element.
     def collect(nodes, buffer)
       stack = nodes.reverse #: Array[Nokogiri::XML::Node | :newline]
       while (node = stack.pop)

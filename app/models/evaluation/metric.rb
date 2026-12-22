@@ -2,8 +2,6 @@ module Evaluation
   class Metric < ApplicationRecord
     self.table_name = "evaluation_metrics"
 
-    # probability: yes/no (levels optional: {"yes" => ..., "no" => ...}); score: ordered level descriptions
-    # (Array, >= 2); choice: {option => {"description" => ..., "value" => 0.0..1.0}} (or "pass" => true).
     KINDS = %w[probability score choice].freeze
 
     validates :agent_name, presence: true

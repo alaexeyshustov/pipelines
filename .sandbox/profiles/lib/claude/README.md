@@ -62,7 +62,7 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
   write inside an argument (an `rg`/`grep` pattern, a commit message) asks
   through the text scan, because the guard cannot tell it from a nested command.
 - Git aliases, hooks and config an agent plants affect only the box's own
-  standalone clone, not the primary checkout (ADR 0003).
+  standalone clone, not the primary checkout (sandbox ADR 0003).
 - Root in the container can edit `/etc/claude-code`.
 - The real control is keeping secrets out of the mount: `init-worktree` skips
   `.env*`, `credentials.json` and `*token.yaml`, and secrets arrive through

@@ -3,7 +3,6 @@ require "rails_helper"
 RSpec.describe Document::TextExtractor do
   def extract(**) = described_class.call(**).text
 
-  # The Unsupported error of a failed extraction (its text is nil).
   def unsupported(**)
     result = described_class.call(**)
     expect(result).to have_attributes(failure?: true, text: nil, error: an_instance_of(Document::TextExtractor::Unsupported))

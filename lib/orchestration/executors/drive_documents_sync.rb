@@ -1,7 +1,6 @@
 module Orchestration
   module Executors
-    # Pipeline step: full scan of the whitelisted Drive folders (see Document::SyncDriveJob). Runs inline so the
-    # step run records the outcome; returns the job's created/updated/unchanged/deleted/failed counts.
+    # Runs inline so the step run records the outcome.
     class DriveDocumentsSync
       include Orchestration::Executable
 

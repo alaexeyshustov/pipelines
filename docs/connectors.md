@@ -1,50 +1,19 @@
 # Connectors
 
-This document describes the external connectors used by the application to ingest data and export results.
+External adapters live in `lib/emails/adapters/` (`infra`) and `app/services/gist_uploader.rb`.
 
-## Email Connectors
+## Email Connectors (`EmailConnector`)
+Active "Email Ingestion" (`EmailsList`) runs providers **serially** to keep SQLite `email_sync_cursors` writes serial (only legacy `EmailsFetcher` uses `Async`).
 
-The application uses `Async` to concurrently fetch emails from multiple providers. Adapters are located in `lib/emails/adapters/`.
+- **Configuration hardening (`EmailConnector`):** non-deterministic `encrypts :configuration` + `:configuration` in `filter_parameters`; `ALLOWED_CONFIGURATION` allows no keys for Gmail and only `username`/`password` for Yahoo. Updating with blank password preserves the existing password; passwords are never rendered in edit forms; no `show` route. Connection-test/OAuth errors return generic flashes and log details.
+- **Gmail (`Emails::Adapters::GmailAdapter`):** Google Gmail API v1 + OAuth 2.0 (`GMAIL_CREDENTIALS_PATH` default `credentials.json`; `GMAIL_TOKEN_PATH` default `token.yaml`, created `0600`). Web OAuth uses `POST setup` + hand-rolled `state` in `session[:gmail_oauth]` (`urlsafe_base64(32)`, `secure_compare`, deleted before checking; `WebUserAuthorizer` rejected because it pulls `Rack::Request` into `infra` and uses `!=`). CLI loopback OAuth enforces `IO.select` timeout + `state`.
+- **Google Drive (`Emails::Adapters::DriveFileFetcher`):** Minimal `Net::HTTP` client for Drive v3 (`drive.readonly` token in `DRIVE_TOKEN_PATH`, default `drive_token.yaml`).
+- **Yahoo Mail (`Emails::Adapters::YahooAdapter`):** Fixed `imap.mail.yahoo.com:993` in `infra` with `VERIFY_PEER` and explicit `open_timeout` (SSRF defense). Env fallback: `YAHOO_USERNAME`, `YAHOO_APP_PASSWORD`.
+  - **Text-part fetching ([ADR 0007](adr/0007-imap-adapter-seam.md)):** Never fetches `RFC822`/`BODY[]`. `ImapTextFetcher` / `ImapBodyStructure` enforce `MAX_TEXT_PART_BYTES = 1 MB`, `MAX_TEXT_PARTS = 20`, `MAX_DEPTH = 10`; multipart snippet = first 200 chars of decoded text.
+  - **Attachments (`ImapAttachmentReader`):** Lists non-inline filename parts (RFC 2047/2231 decoded), verifies `UIDVALIDITY` before `list` and `data`, excludes attachments nested inside `message/rfc822`.
 
-### Gmail
-
-The Gmail connector uses the Google API to fetch and manage emails.
-
--   **Implementation**: `Emails::Adapters::GmailAdapter`
--   **Authentication**: OAuth 2.0
--   **Configuration**:
-    -   `GMAIL_CREDENTIALS_PATH`: Path to `credentials.json` (defaults to root).
-    -   `GMAIL_TOKEN_PATH`: Path to `token.yaml` where OAuth tokens are stored (defaults to root).
--   **Features**:
-    -   Searching messages with Gmail-specific queries.
-    -   Label management (create, add, remove labels).
-    -   Unread count tracking.
-
-### Yahoo Mail
-
-The Yahoo connector uses IMAP with App Passwords to access mailboxes.
-
--   **Implementation**: `Emails::Adapters::YahooAdapter`
--   **Authentication**: IMAP with App Password.
--   **Configuration**:
-    -   `YAHOO_USERNAME`: Your Yahoo email address.
-    -   `YAHOO_APP_PASSWORD`: An App Password generated in Yahoo Account Security settings.
--   **Features**:
-    -   IMAP-based message fetching.
-    -   Flag management (mapping Yahoo-specific flags to IMAP flags).
-
-## Export Connectors
-
-### GitHub (Gists)
-
-The GitHub connector is used to export processed data (like the job interview tracker) to GitHub Gists.
-
--   **Implementation**: `GistUploader`
--   **Authentication**: Personal Access Token (PAT).
--   **Configuration**:
-    -   `GITHUB_TOKEN`: Your GitHub Personal Access Token with `gist` scope.
-    -   `GIST_ID`: Hex ID of an existing Gist. The web and orchestration exports use only this variable and refuse to update public gists. The CLI's `--gist_id` overrides it, and the CLI creates a new private Gist if none is set.
--   **Features**:
-    -   Creating new private Gists (CLI only).
-    -   Updating existing secret Gists; the ID must be hex and public gists are refused.
-    -   CSV export support (via `Interviews::GistExportService`). Both entry points share `Interviews::CsvExportService`: there is no `id` column, rows are ordered by `applied_at` descending, and cells that could be read as formulas are prefixed with `'`.
+## GitHub Gists (`GistUploader`, `Interviews::GistExportService`)
+- Env: `GITHUB_TOKEN` (`gist` scope), `GIST_ID` (hex `/\A[a-f0-9]{1,64}\z/i`; blank `""` normalized via `.presence`).
+- Web/orchestration exports require `GIST_ID` (`InterviewsGistExporter` accepts/ignores legacy `gist_id` kwargs); CLI `--gist_id` overrides it and creates a new private Gist if unset.
+- Update path sends `GET /gists/:id` first and refuses `public: true` before `PATCH`.
+- CSV (`Interviews::CsvExportService`, shared by web and CLI): no `id` column, ordered by `applied_at DESC`, prefixes cells matching `/\A[=+\-@\t\r]/` with `'` (nil, `Date`, and header row untouched).

@@ -39,7 +39,6 @@ RSpec.describe Emails::GmailAuth::CallbackReceiver do
   end
 
   context "when the browser hangs up before the reply is written" do
-    # A connection whose writes fail the way a closed peer's do (EPIPE on Linux).
     let(:closed_peer) do
       stub_const("ClosedPeer", Class.new do
         def initialize(request_line) = @request_line = request_line

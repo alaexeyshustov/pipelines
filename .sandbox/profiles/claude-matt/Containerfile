@@ -30,17 +30,16 @@ RUN apt-get update \
   && gh --version \
   && npm install --global "pnpm@${PNPM_VERSION}"
 
-# Boxes run without SETUID/SETGID (ADR 0003), so apt cannot drop to its _apt
-# user: an agent's `apt-get update` fails with "setgroups 0 failed".
+# Boxes run without SETUID/SETGID (sandbox ADR 0003), so apt cannot drop to its
+# _apt user: an agent's `apt-get update` fails with "setgroups 0 failed".
 RUN printf 'APT::Sandbox::User "root";\n' > /etc/apt/apt.conf.d/99-sandbox-no-apt-user
 
 RUN npm install --global "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
 RUN gem install rubydex --version "${RUBYDEX_VERSION}" --no-document
 
-# rtk (token-optimizing CLI proxy) from its pinned upstream release. The
-# checksums are pinned here rather than read from the release's own
-# checksums.txt, so a replaced release asset fails the build.
+# Checksums are pinned here rather than read from upstream checksums.txt so a
+# replaced release asset fails the build.
 ARG RTK_VERSION=0.44.2
 ARG RTK_SHA256_ARM64=5cd3f7fa2697faf9e5b77a10ce4e699006e02d4752d792f06550697eb4b8e8a9
 ARG RTK_SHA256_AMD64=d94cc2a3e57fa534892b5235a726e7eeb7523f205a5f8f48f853bfcae7be7e33

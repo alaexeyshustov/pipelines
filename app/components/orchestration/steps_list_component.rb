@@ -12,7 +12,6 @@ module Orchestration
 
     private
 
-    # Asked once for the whole list; none while a run is in progress, as a new run would be refused.
     def startable_step_ids
       @pipeline.run_in_progress? ? [] : @pipeline.startable_step_ids
     end

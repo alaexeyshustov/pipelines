@@ -1,22 +1,12 @@
 module Orchestration
-  # Tokens and cost of the LLM calls made by pipeline runs (ruby_llm_usages rows of the run's workflow, see
-  # UsageWorkflow). One grouped query per map, any number of runs.
-  #
-  #   Orchestration::PipelineRunUsageQuery.call(run_ids: [1, 2]).by_run[1].cost  # => BigDecimal
-  #
-  # +by_run+ is keyed by run id, +by_step+ by [run id, UsageWorkflow.step_id(step)] (a step id repeats in every run
-  # of a pipeline). Rows without a step count toward the run only. Only succeeded attempts are summed; attempts
-  # whose model has no pricing contribute tokens but no cost. Runs and steps without usage map to EMPTY.
   class PipelineRunUsageQuery
     PLACEHOLDER = "—".freeze
 
     class Usage < Data.define(:input_tokens, :output_tokens, :total_tokens, :cost, :calls)
-      # "—" when nothing was called, otherwise dollars to four decimals ("$0.0000" for an unpriced model).
       def cost_label
         calls.zero? ? PLACEHOLDER : format("$%.4f", cost)
       end
 
-      # "2,000 in / 500 out"
       def tokens_label
         return PLACEHOLDER if calls.zero?
 

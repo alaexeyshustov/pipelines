@@ -1,14 +1,4 @@
 #!/usr/bin/env ruby
-# Runs one evaluation improvement cycle against a local Ollama model (docs/local_models.md):
-#
-#   baseline experiment -> PromptImprover -> auto-eval of the new prompt version -> score comparison
-#
-# Jobs run inline in this process, so no bin/jobs worker is needed. The agent under test, the improver and the
-# evaluation chats use ollama/<model>; evaluation fallbacks are disabled. Grading needs a model with RubyLLM's
-# `judgment` capability: unless a synced local model has it, the judge is hosted and the script refuses to run
-# without --allow-hosted-judge.
-#
-#   bin/eval-local --agent Orchestration::Agents::EmailsClassifier --model qwen3:8b
 require "optparse"
 require "net/http"
 require "json"
@@ -33,8 +23,7 @@ end.parse!
 
 def abort_with(message) = abort("eval-local: #{message}")
 
-# == Preflight (before Rails boots: agent classes read their model when they load) ==
-
+# Set model ENV vars before Rails boots: agent classes read their model when they load.
 api_base = ENV.fetch("OLLAMA_API_BASE", "http://localhost:11434/v1")
 native   = URI(api_base.delete_suffix("/").delete_suffix("/v1"))
 model    = options[:model]
@@ -68,8 +57,7 @@ ENV["EVALUATION_FALLBACK_MODELS"] = ""
 
 require_relative "../config/environment"
 
-# == Configuration checks (Setting rows override ENV) ==
-
+# Setting rows override the ENV vars set above.
 overridden = %w[emails_agent_model records_agent_model evaluation_llm_model evaluation_fallback_models]
   .select { |key| Setting.fetch(key).present? }
 abort_with("Settings override the local model: #{overridden.join(', ')}. Clear them on the Settings page.") if overridden.any?
@@ -96,8 +84,7 @@ unless LlmModels.ref(judge_choice).local? || options[:allow_hosted_judge]
              "Pass --allow-hosted-judge to grade with it anyway.")
 end
 
-# == Run jobs inline, honouring retry waits (the inline adapter cannot schedule) ==
-
+# ActiveJob's InlineAdapter cannot schedule retry waits.
 class InlineWithWaits < ActiveJob::QueueAdapters::InlineAdapter
   def enqueue_at(job, timestamp)
     sleep([ timestamp - Time.now.to_f, 0 ].max)

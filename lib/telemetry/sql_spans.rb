@@ -1,8 +1,6 @@
 module Telemetry
-  # One client span per SQL statement, made from `sql.active_record` (U1/U5). Only the operation and Rails' query
-  # name are recorded, never the statement: SQLite runs through prepared statements, which the sqlite3 gem
-  # instrumentation misses, and `select_value("... 'literal'")` carries literals even without binds.
-  # Queries outside a trace (boot, console, factories) get no span.
+  # Subscribes to sql.active_record because the sqlite3 gem instrumentation misses prepared statements,
+  # and omits the SQL text because select_value can carry raw literals even without binds.
   module SqlSpans
     EVENT = "sql.active_record".freeze
 

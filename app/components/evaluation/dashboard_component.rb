@@ -1,6 +1,5 @@
 module Evaluation
   class DashboardComponent < ViewComponent::Base
-    # pass_rate / usage describe the latest experiment (Evaluation::PassRateQuery, Evaluation::ExperimentUsageQuery).
     def initialize(summary:, pass_rate: nil, usage: nil)
       @summary = summary
       @pass_rate = pass_rate

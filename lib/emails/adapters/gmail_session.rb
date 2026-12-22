@@ -46,7 +46,6 @@ module Emails
         adapter
       end
 
-      # The OAuth flow over the configured paths; the web setup uses it for the authorization URL and code exchange.
       def self.auth_from_env
         new(**paths_from_env).auth
       end
@@ -71,12 +70,10 @@ module Emails
         @token_path       = token_path
       end
 
-      # Stored credentials; raises Emails::NotConfigured without a token. Only the CLI setup passes interactive: true.
       def authorize(interactive: false)
         auth.credentials(interactive:)
       end
 
-      # The OAuth flow for these paths and SCOPE; the web setup uses it for the authorization URL and code exchange.
       def auth
         GmailAuth.new(credentials_path: @credentials_path, token_path: @token_path, scope: SCOPE)
       end

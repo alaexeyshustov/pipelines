@@ -1,6 +1,5 @@
 module Orchestration
   class PipelineImporter
-    # Shape checks for untrusted parsed JSON; each raises ImportError on mismatch.
     module Shape
       private
 

@@ -1,9 +1,5 @@
 module Orchestration
   module Executors
-    # Step 3 of the Email Ingestion pipeline (ADR 0018): embeds the tagged emails among the ids that have no embedding
-    # for the current model yet, one Embeddings::Embed call per email. Emails that are not tagged are listed as
-    # skipped (only tagged emails are embedded), and so are tagged ones without embeddable text. An email that already
-    # has an embedding appears in no list.
     class EmailsEmbed
       include Orchestration::Executable
       include PerRecord

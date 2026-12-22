@@ -43,7 +43,6 @@ RSpec.describe Orchestration::StepsRunListComponent, type: :component do
     end
   end
 
-  # GH #179
   describe "a single-step run" do
     subject(:rendered) { render_inline(described_class.new(pipeline:, run:, action_runs_by_step:)) }
 

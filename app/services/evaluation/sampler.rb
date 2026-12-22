@@ -1,8 +1,4 @@
 module Evaluation
-  # Runs the agent under test through a native RubyLLM::Evaluation (evaluator disabled:
-  # sampling only) and persists the captured evidence as an Evaluation::Sample.
-  # Write tools are replaced by a sentinel so sampling never mutates data. A failed trial (the agent run raised) is
-  # returned as the Result's error, with no sample stored.
   class Sampler
     WRITE_BLOCKED_SENTINEL = "[write tool blocked during sampling]".freeze
 
@@ -65,17 +61,13 @@ module Evaluation
       )
     end
 
-    # What the agent itself cost: its time, non-cached tokens and price. The judge's usage is not included; it is in
-    # the experiment's usage rows (ExperimentUsageQuery).
     def measurements_from(trial)
       tokens = trial.task_tokens
       { duration_ms: (trial.duration * 1000).round, input_tokens: tokens.input, output_tokens: tokens.output,
         cost: succeeded_cost(trial) }
     end
 
-    # Sums the succeeded provider attempts of the trial, which include LLM calls made by the agent's tools on
-    # their own chats (the evaluator is disabled, so none are the judge's). Failed attempts (a retried dropped
-    # connection) are skipped, as ExperimentUsageQuery does; nil when there are none or one has no registry price.
+    # Return nil when any attempt lacks registry pricing rather than understating sample cost.
     def succeeded_cost(trial)
       entries = trial.ruby_llm_usage_entries.select(&:succeeded?)
       totals = entries.map { |entry| entry.cost.total }
@@ -84,8 +76,6 @@ module Evaluation
       totals.sum(BigDecimal("0")) { |total| BigDecimal(total.to_s) }
     end
 
-    # Pairs each tool call (assistant messages) with its result (tool messages)
-    # from the native evidence, in call order.
     def tool_calls_from(evidence) # steep:ignore:start
       messages = Array(evidence && evidence["messages"])
       calls = index_calls(messages)

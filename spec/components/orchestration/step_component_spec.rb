@@ -291,7 +291,6 @@ RSpec.describe Orchestration::StepComponent, type: :component do
     end
   end
 
-  # GH #179: "Run this step".
   describe "the Run this step button" do
     include Rails.application.routes.url_helpers
 

@@ -1,9 +1,5 @@
 module Evaluation
-  # Evaluation-owned adapter for Orchestration's PromptResolver port. Returns the
-  # activated version's system prompt, or nil so the agent's own prompt applies.
-  # Instantiated once per pipeline run; the instance memoizes lookups (including nil results)
-  # for the lifetime of that run. Fresh instance per run means no stale cross-run
-  # caching.
+  # Instantiated once per pipeline run so memoized lookups (including nil) never go stale across runs.
   class ActivePromptResolver
     def initialize
       @cache = {}

@@ -7,9 +7,9 @@ RSpec.describe Email::InboxSync do
   let(:today) { Date.new(2026, 4, 1) }
   let(:account) { EmailAdapterHelpers::GMAIL_ACCOUNT }
   let(:max) { Email::SyncCursor::MAX_FAILED_RUNS }
-  let(:synced_at) { Time.zone.local(2026, 3, 20, 10) } # the window start W is the day before: 2026-03-19
+  let(:synced_at) { Time.zone.local(2026, 3, 20, 10) }
   let(:window_start) { Date.new(2026, 3, 19) }
-  let(:backfill_start) { today - 90 } # 2026-01-01
+  let(:backfill_start) { today - 90 }
 
   before do
     travel_to Time.zone.local(2026, 4, 1, 12)

@@ -1,4 +1,3 @@
-# Flags near-duplicates of one embedded Document for review (GH #227); enqueued by Document::EmbedJob.
 class Document::DetectDuplicatesJob < ApplicationJob
   queue_as :default
 

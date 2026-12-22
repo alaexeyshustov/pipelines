@@ -16,7 +16,6 @@ RSpec.describe "Orchestration::AllPipelineRuns" do
     end
   end
 
-  # GH #179
   describe "GET /orchestration/pipeline_runs scope and delete" do
     it "shows the scope and a Delete button for a failed single-step run", :aggregate_failures do
       pipeline = create(:orchestration_pipeline)

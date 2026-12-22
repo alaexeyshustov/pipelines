@@ -1,14 +1,10 @@
 require "rails_helper"
 
-# GH #269 step 1 spike, kept as regression specs. Each example names the claim (U1-U12 in
-# docs/plans/gh-269-integrate-telemetry-dashboard.md) it depends on.
-#
 # Several examples run the same query once per Async child on purpose (that is what is being traced), so the N+1
 # gate is off for them.
 RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # rubocop:disable RSpec/DescribeClass
   let(:tracer) { otel_tracer }
 
-  # Opens a span, runs a query and optionally fans out again: the shape of an action and of EmailsFetcher.
   def traced_work(label, nested: [])
     tracer.in_span("work #{label}") do
       Orchestration::Pipeline.where(name: "needle-#{label}").to_a
@@ -18,8 +14,8 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
   end
 
   describe "Async::Helpers" do
-    # U2/U3: OpenTelemetry::Context lives in a fiber-local ivar (Fiber#opentelemetry_context in api 1.12), which
-    # Async children do not inherit (the `traces` backend, U3, carries it across).
+    # OpenTelemetry::Context lives in a fiber-local ivar (Fiber#opentelemetry_context), which Async children
+    # do not inherit unless the `traces` backend carries it across.
     it "parents spans made in with_semaphore children under the caller's span" do
       tracer.in_span("parent") { Async::Helpers.with_semaphore(items: [ 1, 2, 3 ]) { |i| traced_work(i) } }
 
@@ -59,8 +55,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
   end
 
   describe "a PipelineRunner with a test executor" do
-    # A real run (no doubles for the runner, repositories or Async); only the service registry gets one extra
-    # executor, which opens a span, runs a query and fans out like EmailsFetcher.
     let(:pipeline) { create(:orchestration_pipeline) }
     let(:step)     { create(:orchestration_step, pipeline:, position: 1) }
     let(:run)      { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
@@ -89,7 +83,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       expect(run.reload.status).to eq("completed")
     end
 
-    # Item 1.
     it "puts every parallel action span, and its nested fan-out, in the job's trace", :aggregate_failures do
       run_in_job_span
 
@@ -104,8 +97,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       expect(otel_spans.map(&:trace_id).uniq).to eq([ job.trace_id ])
     end
 
-    # Item 2. U1/U5: Telemetry::SqlSpans makes a SQL span per statement, without the statement text. The attribute
-    # key is not checked; any "db."-prefixed one counts.
     it "gives each query a SQL span under its action span, without the literal value" do
       run_in_job_span
 
@@ -137,7 +128,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       end
     end
 
-    # Item 3, first half: RubyLLM::OpenTelemetry (ruby_llm 2.2.3) chat spans, made in Async children.
     it "nests chat spans under the action span" do
       ask_in_children
 
@@ -146,8 +136,7 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       expect(chats.map(&:parent_span_id).uniq).to eq([ otel_span_named("action").span_id ])
     end
 
-    # Item 3, second half. U4: the Faraday instrumentation gives a client span per request; its attribute names
-    # (http.method vs http.request.method) differ by version, so any "http."-prefixed key counts.
+    # Faraday attribute names (http.method vs http.request.method) differ by version, so any "http."-prefixed key counts.
     it "nests the HTTP client span under the chat span, with no API key in it" do
       ask_in_children
 
@@ -198,7 +187,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       end)
     end
 
-    # Item 4, U6: Active Job spans record no arguments by default.
     it "records no job arguments on the job span" do
       SpikeProbeJob.perform_now("secret-token", { fail: false })
 
@@ -207,7 +195,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       expect(job_spans.map { |span| otel_span_text(span) }.join).not_to include("secret-token")
     end
 
-    # Item 4a, U12: exception messages (the StatementInvalid message carries SQL literals) stay out of the spans.
     it "leaves a StatementInvalid message out of every span event and attribute" do
       expect { SpikeProbeJob.perform_now("token", { fail: true }) }.to raise_error(ActiveRecord::StatementInvalid)
 
@@ -215,7 +202,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       expect(otel_spans.select { |span| span.name.include?("SpikeProbeJob") }).not_to be_empty
     end
 
-    # Item 4, U7: Rack/ActionPack spans leave the query string out.
     it "records no query string on the request span" do
       get oauth_callback_settings_email_connectors_path, params: { q: "secret-query" }
 
@@ -225,9 +211,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
     end
   end
 
-  # Item 5. The real middleware and around_perform (step 4) do not exist yet, so a subscriber made here stands in
-  # for Telemetry::NPlusOneReporter. This proves the span is still current when Prosopite finishes inside it; that
-  # the request and job spans wrap the step 4 scan is DEFERRED to step 4 (spec/lib/telemetry/n_plus_one_scan_spec.rb).
   describe "Prosopite's n_plus_one_queries.prosopite" do
     around do |example|
       Prosopite.raise = false # spec/support/prosopite.rb sets it to true for every example
@@ -259,8 +242,6 @@ RSpec.describe "OpenTelemetry across Async fibers", prosopite: false do # ruboco
       expect(events.first.attributes).to include("context" => "GET /steps")
     end
 
-    # Item 5a: Falcon runs request tasks as sibling fibers on one thread; each keeps its own scan and span context.
-    # A request fiber: its own span and scan, yielding to the other fiber mid-scan. Only A runs an N+1.
     def request_fiber(name, seen)
       tracer.in_span("request #{name}") do |span|
         seen[name] = { scan_before: Prosopite.scan? }

@@ -83,17 +83,9 @@ db_helper="${db_helper:-$repo_root/.sandbox/bin/db_helper}"
 
 [[ -x "$db_helper" ]] || fail "Database helper is not executable: $db_helper"
 
-# .sandbox itself is tracked, so clones get it from their checkout and the
-# helpers always run from the primary copy. What a worktree lacks are the
-# untracked local files the app needs, mainly the dev databases, listed in
-# .worktreeinclude -- the same list Claude Code uses for its own worktrees.
-# Secrets (.env*, credentials.json, *token.yaml) are skipped even when listed
-# (they reach the container through SANDBOX_OP_ENVIRONMENT) and existing
-# files are never overwritten. Only for a fresh clone, and never through a
-# symlink: when the branch already exists its files are agent-authored.
-# True when no existing component of the path, from the clone down, is a
-# symlink (dangling ones included) and every existing parent is a directory:
-# nothing written there leaves the clone, and mkdir -p cannot fail on it.
+# An existing branch carries agent-authored files, so host writes must never
+# follow a symlink out of the clone or fail mid-init on a file where a directory
+# belongs.
 clone_path_is_plain() {
   local path="$1" current="$worktree_path" part index=0
   local -a parts
@@ -113,6 +105,8 @@ refuse_symlink() {
   printf 'Warning: refusing to write %s: a symlink or a file where a directory belongs.\n' "$1" >&2
 }
 
+# Secrets listed in .worktreeinclude are skipped because they reach the
+# container through SANDBOX_OP_ENVIRONMENT instead.
 install_sandbox_files() {
   local include_list="$repo_root/.worktreeinclude"
   local entry source destination

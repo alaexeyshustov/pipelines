@@ -1,7 +1,5 @@
 module Emails
   module Adapters
-    # Attachment metadata and bytes of IMAP (Yahoo) INBOX messages, fetched part by part (GH #304): the structure
-    # lists them, only the requested part's bytes are downloaded. Attachments inside a message/rfc822 part are not listed.
     class ImapAttachmentReader
       PART_PATH = /\A\d+(?:\.\d+)*\z/
 
@@ -9,8 +7,6 @@ module Emails
         @session = session
       end
 
-      # Attachment metadata of a message: [{ id: "<part path>", filename:, mime_type:, size: }] (size is the encoded
-      # octet count). Inline parts (signature logos) are left out, as for Gmail.
       def list(message_id)
         validity, uid = ImapInboxReader.split_message_id(message_id)
         @session.with_lock do
@@ -20,7 +16,6 @@ module Emails
         end
       end
 
-      # Decoded bytes of one attachment part. +attachment_id+ must be a listed attachment's part path.
       def data(message_id, attachment_id)
         validity, uid = ImapInboxReader.split_message_id(message_id)
         raise "Attachment not found: #{attachment_id}" unless attachment_id.match?(PART_PATH)

@@ -6,10 +6,6 @@ Pagy::OPTIONS[:limit] = 20
 
 class Pagy
   module NumericHelpers
-    # Tailwind-styled pagination bar.
-    # Uses page_url (lazy-loaded via HelperLoader) instead of a_lambda so no
-    # extra requires are needed — a_lambda is only available after series_nav.rb
-    # is required, which this override intentionally bypasses.
     def series_nav(style = nil, **)
       return send(:"#{style}_series_nav", **) if style && style.to_s != "pagy"
       return "" if last == 1

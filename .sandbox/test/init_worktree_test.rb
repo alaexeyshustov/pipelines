@@ -6,10 +6,6 @@ require "open3"
 require "shellwords"
 require "tmpdir"
 
-# init-worktree creates one standalone clone per sandbox (GH #340): its own
-# .git and the GitHub remote, never a linked worktree of the primary, and the
-# host runs nothing inside the clone once it exists. The tests play the host
-# (and, where they say so, the container) on real temporary repositories.
 class InitWorktreeTest < Minitest::Test
   SANDBOX = File.expand_path("..", __dir__)
   STUB_BIN = File.expand_path("support", __dir__)
@@ -126,10 +122,6 @@ class InitWorktreeTest < Minitest::Test
     assert_empty git(@root, "ls-remote", "--heads", @origin, BRANCH).strip, "seeding must not publish the branch"
   end
 
-  # Plays the container: no global identity and a plain `git push`, so the
-  # test exercises only what the clone itself carries. The commit needs the
-  # identity copied from the primary (B1), and the push must create the
-  # issue branch on origin, never update main (B2).
   def test_commit_and_push_from_the_clone_reach_origin
     clone = create_clone("42", "STUB_GH_ISSUES" => ISSUES)
     main_before = git(@origin, "rev-parse", "refs/heads/main").strip
@@ -192,8 +184,6 @@ class InitWorktreeTest < Minitest::Test
     assert_reuse_leaves_the_clone_alone
   end
 
-  # With --zed the Zed setup and window are still only for a fresh clone, and
-  # starting the agent stays with the user.
   def test_reuse_with_zed_runs_nothing_in_the_clone_and_writes_nothing_into_it
     assert_reuse_leaves_the_clone_alone("--zed")
 
@@ -293,9 +283,8 @@ class InitWorktreeTest < Minitest::Test
     end
   end
 
-  # Finding 1: a branch already on GitHub (or only in the primary) arrives with
-  # agent-authored files, so the fresh clone is not trusted. Symlinks it
-  # carries must not lead the host's writes out of the clone.
+  # An existing branch carries agent-authored files, so symlinks in it must not
+  # redirect host writes out of the clone.
   def test_symlinks_in_an_existing_remote_branch_do_not_redirect_host_writes
     zed_target, storage_target = outside_targets
     publish_branch(BRANCH, ".zed" => { link: zed_target }, "storage" => { link: storage_target })
@@ -333,8 +322,8 @@ class InitWorktreeTest < Minitest::Test
     assert_match(/symlink/i, stdout + stderr)
   end
 
-  # N3: a plain file where the host wants the .zed directory must not leave
-  # init half-done after the clone is registered.
+  # A plain file where .zed belongs must not leave init half-done after the
+  # clone is registered.
   def test_a_file_named_zed_in_the_branch_is_skipped_with_a_warning
     publish_branch(BRANCH, ".zed" => "not a directory\n")
 
@@ -349,8 +338,8 @@ class InitWorktreeTest < Minitest::Test
     assert registered?("GH-42"), "the clone must stay registered"
   end
 
-  # S1a: the destination appearing after this run's own existence check is
-  # another run's, and a failed clone must not delete it.
+  # A destination appearing after this run's existence check belongs to another
+  # run, so a failed clone must not delete it.
   def test_a_failed_clone_leaves_a_directory_another_run_created
     path = File.join(@repo, ".sandbox/worktrees/gh-42-fix-thing")
 
@@ -360,7 +349,6 @@ class InitWorktreeTest < Minitest::Test
     assert_path_exists File.join(path, "marker"), "init-worktree deleted a directory it did not create"
   end
 
-  # S1b: registration is part of making the clone.
   def test_a_failed_registration_removes_the_clone_and_the_retry_works
     worktrees = File.join(@repo, ".sandbox/worktrees")
 
@@ -384,7 +372,6 @@ class InitWorktreeTest < Minitest::Test
     assert_empty mise_in_clone, "mise ran in or against the fresh clone: #{mise_in_clone}"
   end
 
-  # Finding M3: a clone that fails partway must not block the retry.
   def test_a_clone_that_fails_partway_is_removed_so_the_retry_works
     publish_branch(BRANCH, "remote.txt" => "from github\n")
     clone = File.join(@repo, ".sandbox/worktrees/gh-42-fix-thing")
@@ -492,7 +479,6 @@ class InitWorktreeTest < Minitest::Test
     git(@repo, "commit", "-m", "init")
     git(@repo, "push", "origin", "main")
 
-    # Untracked local files, listed the way the real .worktreeinclude lists them.
     File.write(File.join(@repo, ".worktreeinclude"), <<~LIST)
       .env
       .env.local
@@ -505,7 +491,6 @@ class InitWorktreeTest < Minitest::Test
     File.write(File.join(@repo, "storage/development.sqlite3"), "sqlite")
   end
 
-  # run_init_worktree("42", "STUB_GH_ISSUES" => json, chdir: dir)
   def run_init_worktree(*arguments, **environment)
     chdir = environment.delete(:chdir) || @repo
     Open3.capture3(
@@ -523,8 +508,6 @@ class InitWorktreeTest < Minitest::Test
     )
   end
 
-  # Reuses a clone whose storage/ the agent replaced with a symlink out of it:
-  # nothing may run in the clone, follow the symlink, or change the clone.
   def assert_reuse_leaves_the_clone_alone(*options)
     clone = create_clone("42", "STUB_GH_ISSUES" => ISSUES)
     escape = File.join(@root, "escape")
@@ -542,7 +525,6 @@ class InitWorktreeTest < Minitest::Test
     assert_equal before, tree_checksums(clone), "reuse wrote into the clone"
   end
 
-  # The stubs and the system PATH, minus every zed.
   def path_without_zed
     stubs = File.join(@root, "stubs-without-zed")
     FileUtils.mkdir_p(stubs)
@@ -551,13 +533,10 @@ class InitWorktreeTest < Minitest::Test
     [ stubs, *system_dirs ].join(File::PATH_SEPARATOR)
   end
 
-  # Two empty directories outside the clone, for symlinks to aim at.
   def outside_targets
     [ "zed", "storage" ].map { File.join(@root, "outside-#{_1}").tap { |dir| FileUtils.mkdir_p(dir) } }
   end
 
-  # When the Zed setup is refused, the window is not opened on the clone and
-  # the output says Zed was skipped.
   def assert_zed_skipped(clone, output)
     opened = tool_calls.select { |tool, _, arguments| tool == "zed" && arguments.include?(clone) }
     assert_empty opened, "zed -n ran on a clone whose .zed setup was refused"
@@ -576,7 +555,6 @@ class InitWorktreeTest < Minitest::Test
     targets.each { |target| assert_empty Dir.children(target), "the host wrote through a symlink into #{target}" }
   end
 
-  # Runs init-worktree and returns the clone's path.
   def create_clone(*arguments, **environment)
     stdout, stderr, status = run_init_worktree(*arguments, **environment)
     assert status.success?, "init-worktree failed: #{stderr}"
@@ -596,9 +574,8 @@ class InitWorktreeTest < Minitest::Test
     File.read(head)[%r{ref: refs/heads/(.+)}, 1]
   end
 
-  # Pushes a branch with the given files to origin from a separate checkout,
-  # so neither the primary nor a clone sees it before init-worktree fetches.
-  # A value of { link: target } commits a symlink to target instead of a file.
+  # Pushes from a separate checkout so neither the primary nor a clone sees the
+  # branch before init-worktree fetches.
   def publish_branch(branch, files)
     other = File.join(@root, "other")
     git(@root, "clone", "-q", @origin, other) unless File.directory?(other)
@@ -612,8 +589,7 @@ class InitWorktreeTest < Minitest::Test
     git(other, "push", "-q", "origin", branch)
   end
 
-  # A value from the clone's own .git/config, read as a file (git does not
-  # run in the clone), or nil when it is not set.
+  # Reads .git/config via --file so git never runs inside the clone.
   def clone_config(clone, key)
     config = File.join(clone, ".git/config")
     assert File.file?(config), "#{clone} is not a standalone clone: no .git/config"
@@ -621,7 +597,6 @@ class InitWorktreeTest < Minitest::Test
     status.success? ? output.strip : nil
   end
 
-  # Plants what an agent could leave behind, without running any of it.
   def plant_in_clone(clone, markers)
     hooks = File.expand_path(git(clone, "rev-parse", "--git-path", "hooks").strip, clone)
     write_hook(hooks, "#{markers}/hook")
@@ -644,13 +619,11 @@ class InitWorktreeTest < Minitest::Test
     File.chmod(0o755, path)
   end
 
-  # sha256 of the primary's .git/config and every file under .git/hooks.
   def primary_checksums
     files = [ File.join(@repo, ".git/config"), *Dir.glob(File.join(@repo, ".git/hooks/**/*")).select { File.file?(_1) } ]
     files.sort.to_h { [ _1, Digest::SHA256.file(_1).hexdigest ] }
   end
 
-  # Every entry under the directory, symlinks not followed: type and content.
   def tree_checksums(directory)
     Dir.glob("**/*", File::FNM_DOTMATCH, base: directory).reject { _1 == "." || _1.end_with?("/.") }.sort.to_h do |entry|
       path = File.join(directory, entry)
@@ -661,20 +634,16 @@ class InitWorktreeTest < Minitest::Test
     end
   end
 
-  # [tool, cwd, arguments] for each attach-worktree run.
   def attach_calls
     tool_calls.select { |tool, _, _| tool == "attach-worktree" }
   end
 
-  # [tool, cwd, arguments] calls the shims logged.
   def tool_calls
     return [] unless File.exist?(@tool_log)
 
     File.readlines(@tool_log, chomp: true).map { _1.split("\t", 3) }
   end
 
-  # The logged calls that ran in, or were pointed at, the directory: by
-  # working directory, `git -C`, `mise --cd`, or any argument naming it.
   def tool_calls_in(directory)
     tool_calls.select do |_tool, cwd, arguments|
       words = Shellwords.split(arguments) rescue arguments.split
@@ -683,7 +652,6 @@ class InitWorktreeTest < Minitest::Test
     end
   end
 
-  # Real git on a temporary repository; returns stdout and fails loudly.
   def git(directory, *arguments)
     output, status = Open3.capture2e({ "GIT_CONFIG_GLOBAL" => File::NULL }, "git", *IDENTITY, *arguments, chdir: directory)
     raise "git #{arguments.join(" ")} failed: #{output}" unless status.success?

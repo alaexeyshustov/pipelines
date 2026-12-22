@@ -1,9 +1,4 @@
-# Registers fake mail adapters (real BaseAdapter subclasses with canned answers) behind the Emails facade, so specs
-# exercise the real Emails module (and its keyword plumbing) without HTTP or IMAP. Pair with `after { Emails.configure }`.
-# Stub several providers in one example by calling the helpers one after another.
 module EmailAdapterHelpers
-  # Answers the adapter reader methods with the canned values it was built with; anything else raises
-  # NotImplementedError like BaseAdapter. Specs can still `allow(fake).to receive(...)` to override a reader.
   class FakeAdapter < Emails::Adapters::BaseAdapter
     READERS = %i[profile account inbox_status inbox_message_ids_since inbox_message_ids_after inbox_uids_after
                  inbox_uids_since fetch_message attachments attachment].freeze
@@ -41,14 +36,12 @@ module EmailAdapterHelpers
     register_adapter(Emails::YAHOO, Emails::Adapters::YahooAdapter, account: YAHOO_ACCOUNT, inbox_status: status, **stubs)
   end
 
-  # A provider whose credentials are missing: the registry raises Emails::NotConfigured when it is first used.
   def stub_unconfigured_adapter(provider)
     klass = Emails::PROVIDERS.fetch(provider)
     allow(klass).to receive(:from_env).and_raise(Emails::NotConfigured, "#{provider} is not configured")
     configure_emails
   end
 
-  # The hash Adapter#fetch_message returns.
   def adapter_message(id, provider: Emails::GMAIL, date: Time.utc(2026, 3, 1, 12), **overrides)
     { id: id, provider: provider, from: "hr@acme.com", to: "me@example.com", subject: "Subject #{id}", date: date,
       body: "Body #{id}", html_body: nil, source_url: nil, **overrides }

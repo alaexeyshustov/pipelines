@@ -1,12 +1,3 @@
-# Full-text search over subject, body and sender (FTS5), best match first.
-#
-#   Email::SearchQuery.call("interview acme").hits.first.snippet  # => "... [[interview]] at ..."
-#
-# User input is turned into quoted terms (implicitly ANDed), so operators and stray quotes are plain text.
-#
-# With +mode: :semantic+ the query is embedded and the nearest vectors win (see Embeddable.ranked_search); the
-# rank is then the cosine distance (lower is better) and there is no snippet. +mode: :hybrid+ fuses both rankings
-# (reciprocal rank fusion); its rank is the negated fused score, so lower is still better.
 class Email::SearchQuery
   Hit = Data.define(:email, :rank, :snippet)
   Result = Data.define(:hits)

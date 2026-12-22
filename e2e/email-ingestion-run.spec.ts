@@ -1,9 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { execSync } from 'node:child_process';
 
-// Runs "Email Ingestion" end to end from the UI: the fixture mailbox (e2e/fixtures/mailbox.json) stands in for
-// Gmail and Yahoo, and classification and embeddings go to a local Ollama. Skips when Ollama or its models are
-// missing.
 const PIPELINE = 'Email Ingestion';
 const STEPS = [
   'List emails',

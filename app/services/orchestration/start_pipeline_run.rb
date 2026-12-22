@@ -1,6 +1,4 @@
 module Orchestration
-  # Creates a manual PipelineRun (the run dialog, `bin/pipeline run`) and, unless +enqueue+ is false, hands it to
-  # PipelineRunJob. A refusal comes back as a Refused error carrying the form's messages, and nothing is enqueued.
   class StartPipelineRun
     Result = Data.define(:pipeline_run, :error) { include ServiceResult }
 
