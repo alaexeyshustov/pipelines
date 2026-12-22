@@ -23,6 +23,6 @@
                         variant: :ghost) %>
 <% end %>
 
-<%= render Orchestration::RunDetailCardComponent.new(run: @run) %>
+<%= render Orchestration::RunDetailCardComponent.new(run: @run, usage: @run_usage) %>
 
-<%= render Orchestration::StepsRunListComponent.new(pipeline: @pipeline, run: @run, action_runs_by_step: @action_runs_by_step) %>
+<%= render Orchestration::StepsRunListComponent.new(pipeline: @pipeline, run: @run, action_runs_by_step: @action_runs_by_step, usage_by_step: @usage_by_step) %>

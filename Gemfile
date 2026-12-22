@@ -46,6 +46,14 @@ gem "mission_control-jobs"
 gem "dotenv-rails"
 gem "dry-cli"
 
+# Telemetry (GH #269): spans only; config/initializers/opentelemetry.rb, docs/telemetry.md
+gem "opentelemetry-sdk"
+gem "opentelemetry-exporter-otlp"
+gem "opentelemetry-instrumentation-rack"
+gem "opentelemetry-instrumentation-action_pack"
+gem "opentelemetry-instrumentation-active_job"
+gem "opentelemetry-instrumentation-faraday"
+
 # Authentication
 gem "bcrypt", "~> 3.1"
 

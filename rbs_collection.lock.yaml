@@ -357,6 +357,14 @@ gems:
     revision: 1f276d7ca6cead020e16c93eb0f03072455f53bb
     remote: https://github.com/ruby/gem_rbs_collection.git
     repo_dir: gems
+- name: google-protobuf
+  version: '3.22'
+  source:
+    type: git
+    name: ruby/gem_rbs_collection
+    revision: 1f276d7ca6cead020e16c93eb0f03072455f53bb
+    remote: https://github.com/ruby/gem_rbs_collection.git
+    repo_dir: gems
 - name: googleauth
   version: '1.11'
   source:
@@ -545,6 +553,22 @@ gems:
   version: '0'
   source:
     type: stdlib
+- name: opentelemetry-api
+  version: '1.11'
+  source:
+    type: git
+    name: ruby/gem_rbs_collection
+    revision: 1f276d7ca6cead020e16c93eb0f03072455f53bb
+    remote: https://github.com/ruby/gem_rbs_collection.git
+    repo_dir: gems
+- name: opentelemetry-sdk
+  version: '1.13'
+  source:
+    type: git
+    name: ruby/gem_rbs_collection
+    revision: 1f276d7ca6cead020e16c93eb0f03072455f53bb
+    remote: https://github.com/ruby/gem_rbs_collection.git
+    repo_dir: gems
 - name: os
   version: '1.1'
   source:

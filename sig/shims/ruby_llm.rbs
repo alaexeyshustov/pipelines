@@ -1,4 +1,12 @@
 module RubyLLM
+  def self.workflow: [T] (String name, ?id: String?) { (Workflow workflow) -> T } -> T
+
+  class Workflow
+    def id: () -> String
+    def name: () -> String
+    def step: [T] (String name, ?id: String?) { () -> T } -> T
+  end
+
   class Error < StandardError
     def response: () -> (String | _ToS)
   end

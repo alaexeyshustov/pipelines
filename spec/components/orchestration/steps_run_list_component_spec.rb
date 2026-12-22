@@ -77,4 +77,43 @@ RSpec.describe Orchestration::StepsRunListComponent, type: :component do
       expect(rendered.css("[data-testid='step-run']").last.text).to include("fetched", "from the source run")
     end
   end
+
+  # GH #269: usage_by_step maps a step's id to its usage; the controller queries once, the component never does.
+  describe "step usage" do
+    subject(:rendered) { render_inline(described_class.new(pipeline:, run:, action_runs_by_step: {}, usage_by_step:)) }
+
+    let(:pipeline) { create(:orchestration_pipeline) }
+    let(:first_step) { create(:orchestration_step, pipeline:, position: 1, name: "Fetch") }
+    let(:second_step) { create(:orchestration_step, pipeline:, position: 2, name: "Classify") }
+    let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "completed") }
+    let(:by_step) { Orchestration::PipelineRunUsageQuery.call(run_ids: [ run.id ]).by_step }
+    let(:usage_by_step) do
+      { first_step.id => by_step[[ run.id, "step-#{first_step.id}" ]], second_step.id => by_step[[ run.id, "step-#{second_step.id}" ]] }
+    end
+
+    before do
+      allow(pipeline).to receive(:steps).and_call_original # the outer before stubs it with a single step
+      first_step
+      second_step
+      RubyLLM::ActiveRecord::Usage.create!(operation: "chat", provider: "openai", model: "gpt-5.4", status: "succeeded",
+                                           input_tokens: 100, output_tokens: 50, total_cost: 0.0123,
+                                           workflow_id: "pipeline-run-#{run.id}", workflow_step_id: "step-#{second_step.id}")
+    end
+
+    it "gives each step its own cost", :aggregate_failures do
+      costs = rendered.css("[data-testid='step-run']").map { |node| node.css("[data-testid='step-cost']").text.strip }
+
+      expect(costs.first).to eq("—")
+      expect(costs.last).to include("$0.0123")
+    end
+
+    context "when a step is missing from the usage map" do
+      let(:usage_by_step) { {} }
+
+      it "renders without a cost amount", :aggregate_failures do
+        expect { rendered }.not_to raise_error
+        expect(rendered.css("[data-testid='step-cost']").text).not_to include("$")
+      end
+    end
+  end
 end

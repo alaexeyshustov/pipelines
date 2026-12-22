@@ -16,7 +16,7 @@ Dependency direction was convention only. Violations crept in (a model callback 
 3. `tools`: `app/tools`
 4. `persistence`: `app/repositories` (added by [ADR 0020](0020-persistence-layer-and-service-results.md), GH #230)
 5. `domain`: models
-6. `infra`: `lib/emails`, `lib/embeddings`
+6. `infra`: `lib/emails`, `lib/embeddings`, `lib/async`, `lib/telemetry` (the last two added by [ADR 0022](0022-opentelemetry-telemetry.md), GH #269)
 
 `app/tools` is its own layer between application and domain: tools are invoked by agents (application) and call into models and `Emails`, but must not reach back into services or orchestration.
 

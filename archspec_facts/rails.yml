@@ -14,8 +14,8 @@ sources:
 - "**/app/models/**/*.rb"
 snapshot:
   ".ruby-version": 5e6d0de69c342ec48070e2bdd9c68fe4c7ae9d59a01d1e3d5ddbff022da32828
-  Gemfile: 5ed693dfe4c9a03bb617a7df6b9a4c7fb8396e1634bebe3c4aadbeaed45a5ec5
-  Gemfile.lock: 1f1e6096c0e133b88425e05ffc2f04d43efb313ecc11fe5d6bccd65164d24141
+  Gemfile: 9f12bd7993f49135cd8b67fe58edb1355544df435d1e09a35e5816ace1df46a4
+  Gemfile.lock: d5adddb2fe0cb837fc91538a974edaba966775c1b085b78bed1c1ff077884b26
   app/models/application_record.rb: 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1
   app/models/chat.rb: 4ebd698bb3b02213e2cf22af062db0ebbf8fe774cc13b038d5ce21c7ee975485
   app/models/concerns/batchable.rb: 1f2d8efb2eb497ece07f3cb43363c396e3a42dd4ad76ff2be01b2cf8604fec01
@@ -79,10 +79,11 @@ snapshot:
   config/initializers/llm_models.rb: eb6da2613ac5d86eff800a3395f9a909ca730fd670caa9503dc55682b7c868b9
   config/initializers/mission_control.rb: 78eb0af3699733f31686f38ff8d3da24749bbbdc038f644991e516cc41836055
   config/initializers/neighbor.rb: e77ae41d00ee61a9c0ef90965e67163954cc11e31186d14f425d936acbd5b650
+  config/initializers/opentelemetry.rb: f80f359482309c0b0991d08fedacfea828bdf4418c586a1bd8138d10156f8913
   config/initializers/orchestration.rb: 2280ac6ccc1c5b35f15b7cbcda0a4bc46765f6300a3ebb619ef22e91a9979996
   config/initializers/pagy.rb: 2b3d4a0077429dffa539888a583c2a9878307c0ded59e50d93acb7ed195f9e53
   config/initializers/ruby_llm.rb: df8c2a7681dc51aedd78a3243db16b94933acea4f60d4676e5b18666ce2b85c6
-  config/initializers/ruby_llm_monitoring.rb: 2d9fbc825fc665767500600c051a85ad2b4d568f50516c79737ebf573dddb33d
+  config/initializers/ruby_llm_monitoring.rb: b31e3f3c7d467eca5b3c3227d2c34b5d7d967e39ad11cd40c35b3761f211b162
   config/initializers/view_component.rb: 5be366bfbc2294b04ac0489093fd02bc91f8348b622ed3a1aad91996d6768335
   config/locales/en.yml: ad72af216ad0a67a1155c685535698fdd2a7138810c7e6dcb5eab7f0cc1c5922
   config/puma.rb: d1f67568aa22ac7404904351aa738829623d45312a32dc560a4640bcf9eceb3d

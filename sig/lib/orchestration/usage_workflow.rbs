@@ -1,0 +1,16 @@
+module Orchestration
+  module UsageWorkflow
+    FIBER_KEY: Symbol
+
+    def self?.run: [T] (PipelineRun pipeline_run) { () -> T } -> T
+    def self?.step: [T] (Step step) { () -> T } -> T
+    def self?.run_id: (PipelineRun pipeline_run) -> String
+    def self?.step_id: (Step step) -> String
+    def self?.run_id_for: (Integer pipeline_run_id) -> String
+    def self?.step_id_for: (Integer step_id) -> String
+
+    private
+
+    def self?.remember: [T] (RubyLLM::Workflow workflow) { () -> T } -> T
+  end
+end

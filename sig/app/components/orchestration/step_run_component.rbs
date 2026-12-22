@@ -5,8 +5,9 @@ module Orchestration
     @derived_status: String
     @available_outputs: Hash[String, json_object]?
     @in_run: bool
+    @usage: PipelineRunUsageQuery::Usage?
 
-    def initialize: (entry: { step: Step, action_runs: Array[ActionRun], derived_status: String, ?in_run: bool, ?available_outputs: Hash[String, json_object] }) -> void
+    def initialize: (entry: { step: Step, action_runs: Array[ActionRun], derived_status: String, ?in_run: bool, ?available_outputs: Hash[String, json_object], ?usage: PipelineRunUsageQuery::Usage? }) -> void
     def before_render: () -> void
     def status_badge: () -> RunStatusBadgeComponent?
     def action_run_items: () -> Array[ActionRunComponent]
