@@ -136,8 +136,9 @@ RSpec.describe Document::TextExtractor do
     xml = %(<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>#{'<w:p/>' * 2000}</w:body></w:document>)
     data = Zip::OutputStream.write_buffer { |zip| zip.put_next_entry("word/document.xml"); zip.write(xml) }.string
 
+    # rubyzip >= 3.9 stops inflating at the header's size (GHSA-fmhr-2h97-2qjq), before our own limit is reached.
     expect(unsupported(data: with_forged_docx_size(data, 10), mime_type: described_class::DOCX, filename: "a.docx").message)
-      .to eq("docx text too large (over 1000 bytes)")
+      .to eq("Unreadable docx: Entry 'word/document.xml' should be 10B, but is larger when inflated.")
   end
 
   it "separates text across line breaks, tabs and paragraphs in docx" do

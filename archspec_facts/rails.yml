@@ -2,7 +2,7 @@
 version: 2
 producer: rails
 env:
-  RAILS_ENV: development
+  RAILS_ENV: test
 inputs:
 - config/**/*.{rb,yml,yaml}
 - Gemfile
@@ -15,7 +15,7 @@ sources:
 snapshot:
   ".ruby-version": 5e6d0de69c342ec48070e2bdd9c68fe4c7ae9d59a01d1e3d5ddbff022da32828
   Gemfile: 9f12bd7993f49135cd8b67fe58edb1355544df435d1e09a35e5816ace1df46a4
-  Gemfile.lock: 441ee1fd420b127716fd9e181fa345950124c323b3f47076ca80dff2510d08dc
+  Gemfile.lock: d5adddb2fe0cb837fc91538a974edaba966775c1b085b78bed1c1ff077884b26
   app/models/application_record.rb: 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1
   app/models/chat.rb: 4ebd698bb3b02213e2cf22af062db0ebbf8fe774cc13b038d5ce21c7ee975485
   app/models/concerns/batchable.rb: 1f2d8efb2eb497ece07f3cb43363c396e3a42dd4ad76ff2be01b2cf8604fec01
