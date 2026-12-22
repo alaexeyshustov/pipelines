@@ -2,6 +2,7 @@ module Orchestration
   class AllPipelineRunsController < ApplicationController
     @pagy: Pagy
     @runs: PipelineRun::relation
+    @usage_by_run: Hash[Integer, PipelineRunUsageQuery::Usage]
 
     def index: () -> void
   end

@@ -16,6 +16,14 @@
       <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Duration</dt>
       <dd class="mt-1 text-gray-900"><%= duration %></dd>
     </div>
+    <div>
+      <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Cost</dt>
+      <dd class="mt-1 text-gray-900 tabular-nums" data-testid="run-cost"><%= @usage.cost_label %></dd>
+    </div>
+    <div>
+      <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Tokens</dt>
+      <dd class="mt-1 text-gray-900 tabular-nums" data-testid="run-tokens"><%= @usage.tokens_label %></dd>
+    </div>
     <% if @run.single_step? %>
       <div>
         <dt class="text-xs font-medium text-gray-500 uppercase tracking-wider">Target step</dt>

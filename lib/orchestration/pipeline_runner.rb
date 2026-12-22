@@ -33,7 +33,7 @@ module Orchestration
     # An error that escapes the claimed run would leave it looking alive until the sweep; fail it now and re-raise.
     def run_claimed
       PipelineRunRepository.reload(@pipeline_run)
-      process_steps(build_initial_outputs)
+      UsageWorkflow.run(@pipeline_run) { process_steps(build_initial_outputs) }
     rescue Superseded
       raise
     rescue StandardError => e
@@ -83,6 +83,10 @@ module Orchestration
     # False when the step failed. A step finished by an earlier attempt is not executed again; its outputs still
     # feed the later steps.
     def process_step(step, previous_outputs)
+      UsageWorkflow.step(step) { run_step_once(step, previous_outputs) }
+    end
+
+    def run_step_once(step, previous_outputs)
       action_runs = @step_action_runs.prepare(step)
       unless action_runs.all? { |ar| ar.status == "completed" }
         beat

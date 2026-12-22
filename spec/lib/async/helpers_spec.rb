@@ -90,4 +90,40 @@ RSpec.describe Async::Helpers do
       expect { described_class.with_barrier { |n| n } }.not_to raise_error
     end
   end
+
+  describe "OpenTelemetry context (GH #269)" do
+    let(:key) { OpenTelemetry::Context.create_key("async-helpers-spec") }
+
+    def seen_in_children(helper, items)
+      seen = []
+      described_class.public_send(helper, items:) { |_item| seen << OpenTelemetry::Context.current.value(key) }
+      seen
+    end
+
+    %i[with_semaphore with_barrier].each do |helper|
+      it "#{helper} hands the caller's context to every child" do
+        seen = OpenTelemetry::Context.with_value(key, "caller") { seen_in_children(helper, [ 1, 2 ]) }
+
+        expect(seen).to eq(%w[caller caller])
+      end
+
+      it "#{helper} gives children the root context when none is active" do
+        expect(seen_in_children(helper, [ 1, 2 ])).to eq([ nil, nil ])
+      end
+
+      it "#{helper} does not leak the context into the caller afterwards" do
+        OpenTelemetry::Context.with_value(key, "caller") { seen_in_children(helper, [ 1 ]) }
+
+        expect(OpenTelemetry::Context.current.value(key)).to be_nil
+      end
+    end
+
+    it "with_semaphore returns the block results with a context active" do
+      result = OpenTelemetry::Context.with_value(key, "caller") do
+        described_class.with_semaphore(items: [ 1, 2 ]) { |n| [ n ] }
+      end
+
+      expect(result).to contain_exactly(1, 2)
+    end
+  end
 end

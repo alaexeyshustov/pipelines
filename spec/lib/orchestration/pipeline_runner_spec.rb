@@ -2142,4 +2142,152 @@ RSpec.describe Orchestration::PipelineRunner do
       end
     end
   end
+
+  # GH #269: every LLM call of a run is attributed to a RubyLLM workflow (ruby_llm_usages.workflow_id /
+  # workflow_step_id) so cost can be summed per run and per step, see Orchestration::UsageWorkflow.
+  describe 'usage workflow (GH #269)' do
+    include_context 'with recording service steps'
+
+    let(:step_one) { add_step(1) }
+    let(:step_two) { add_step(2) }
+    let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
+
+    def stub_openai
+      stub_request(:post, "https://api.openai.com/v1/chat/completions").to_return(
+        status: 200, headers: { "Content-Type" => "application/json" },
+        body: { id: "c", object: "chat.completion", model: "gpt-4o-mini",
+                choices: [ { index: 0, message: { role: "assistant", content: "hi" }, finish_reason: "stop" } ],
+                usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }.to_json
+      )
+    end
+
+    # The executor makes one real (stubbed over HTTP) chat call, as an agent action does.
+    def ask_in_executor
+      allow(sync).to receive(:call) do |**input|
+        calls << input
+        raise "boom #{input[:tag]}" if failing.include?(input[:tag])
+
+        RubyLLM.chat(model: "gpt-4o-mini", provider: :openai, assume_model_exists: true).ask("hello")
+        { "tag" => input[:tag] }
+      end
+    end
+
+    def rows = RubyLLM::ActiveRecord::Usage.order(:id)
+
+    before do
+      stub_openai
+      ask_in_executor
+    end
+
+    context 'with two parallel actions in one step' do
+      before do
+        add_step_action(step_one, "a", position: 1)
+        add_step_action(step_one, "b", position: 2)
+      end
+
+      it 'stamps both usage rows with the run workflow and the step id', :aggregate_failures do
+        described_class.new(run).run
+
+        expect(rows.count).to eq(2)
+        expect(rows.pluck(:workflow_id, :workflow_step_id)).to all(eq([ "pipeline-run-#{run.id}", "step-#{step_one.id}" ]))
+      end
+
+      it 'names the workflow after the pipeline and the step after the step' do
+        described_class.new(run).run
+
+        expect(rows.pluck(:workflow_name, :workflow_step_name)).to all(eq([ "Pipeline #{pipeline.name}", step_one.name ]))
+      end
+    end
+
+    context 'with two steps' do
+      before do
+        add_step_action(step_one, "s1")
+        add_step_action(step_two, "s2")
+      end
+
+      it 'gives each step its own step id inside the one workflow' do
+        described_class.new(run).run
+
+        expect(rows.pluck(:workflow_id, :workflow_step_id)).to eq(
+          [ [ "pipeline-run-#{run.id}", "step-#{step_one.id}" ], [ "pipeline-run-#{run.id}", "step-#{step_two.id}" ] ]
+        )
+      end
+
+      it 'gives a second run of the pipeline its own workflow id and the same step ids', :aggregate_failures do
+        described_class.new(run).run
+        other = create(:orchestration_pipeline_run, pipeline:, status: "pending")
+        described_class.new(other).run
+
+        expect(rows.pluck(:workflow_id).uniq).to eq([ "pipeline-run-#{run.id}", "pipeline-run-#{other.id}" ])
+        expect(rows.pluck(:workflow_step_id).uniq).to eq([ "step-#{step_one.id}", "step-#{step_two.id}" ])
+      end
+
+      it 'does not leak the workflow into LLM calls made after the run' do
+        described_class.new(run).run
+        RubyLLM.chat(model: "gpt-4o-mini", provider: :openai, assume_model_exists: true).ask("later")
+
+        expect(rows.last).to have_attributes(workflow_id: nil, workflow_step_id: nil)
+      end
+
+      it 'passes Superseded through unchanged and keeps the rows written before it', :aggregate_failures do
+        allow(sync).to receive(:call) do |**input|
+          calls << input
+          RubyLLM.chat(model: "gpt-4o-mini", provider: :openai, assume_model_exists: true).ask("hello")
+          Orchestration::PipelineRun.where(id: run.id).update_all(claim_token: "someone-else", status: "running")
+          { "tag" => input[:tag] }
+        end
+
+        expect { described_class.new(run).run }
+          .to raise_error(described_class::Superseded, "pipeline run #{run.id} was taken over")
+
+        expect(stored(run)).to have_attributes(status: "running", claim_token: "someone-else", error: nil)
+        expect(rows.pluck(:workflow_id)).to eq([ "pipeline-run-#{run.id}" ])
+      end
+
+      it 'passes Busy through unchanged and writes no usage', :aggregate_failures do
+        busy_run = fresh_run
+
+        expect { described_class.new(busy_run).run }
+          .to raise_error(described_class::Busy, "pipeline run #{busy_run.id} is being processed")
+
+        expect(rows).to be_empty
+      end
+    end
+
+    context 'when a failed run is resumed' do
+      let(:failing) { [ "s2" ] }
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
+
+      before do
+        add_step_action(step_one, "s1")
+        add_step_action(step_two, "s2")
+      end
+
+      it 'keeps one workflow id across attempts, and each step its own id', :aggregate_failures do
+        described_class.new(run).run
+        failing.clear
+        expect(stored(run).resume).to be(true)
+
+        described_class.new(stored(run)).run
+
+        expect(rows.pluck(:workflow_id).uniq).to eq([ "pipeline-run-#{run.id}" ])
+        expect(rows.pluck(:workflow_step_id)).to eq([ "step-#{step_one.id}", "step-#{step_two.id}" ])
+      end
+    end
+
+    context 'with a single-step run' do
+      before do
+        add_step_action(step_one, "s1")
+        add_step_action(step_two, "s2")
+      end
+
+      it 'is its own workflow, carrying only the target step' do
+        single = create(:orchestration_pipeline_run, pipeline:, status: "pending", target_step: step_two)
+
+        described_class.new(single).run
+
+        expect(rows.pluck(:workflow_id, :workflow_step_id)).to eq([ [ "pipeline-run-#{single.id}", "step-#{step_two.id}" ] ])
+      end
+    end
+  end
 end

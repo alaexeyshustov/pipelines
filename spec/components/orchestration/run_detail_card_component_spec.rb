@@ -195,4 +195,66 @@ RSpec.describe Orchestration::RunDetailCardComponent, type: :component do
       expect(rendered.css("a")).to be_empty
     end
   end
+
+  # GH #269: the cost of the run, from Orchestration::PipelineRunUsageQuery (the controller queries; the component does not)
+  describe "usage" do
+    subject(:rendered) { render_inline(described_class.new(run:, usage:)) }
+
+    let(:run) { create(:orchestration_pipeline_run, status: "completed", initial_input: nil, error: nil) }
+    let(:usage) { Orchestration::PipelineRunUsageQuery.call(run_ids: [ run.id ]).by_run[run.id] }
+
+    def add_usage(**attrs)
+      RubyLLM::ActiveRecord::Usage.create!(
+        { operation: "chat", provider: "openai", model: "gpt-5.4", status: "succeeded", input_tokens: 1200, output_tokens: 300,
+          total_cost: 0.0123, workflow_id: "pipeline-run-#{run.id}" }.merge(attrs)
+      )
+    end
+
+    context "when the run has usage" do
+      before do
+        add_usage
+        add_usage(input_tokens: 800, output_tokens: 200, total_cost: 0.01)
+      end
+
+      it "shows the run's total cost", :aggregate_failures do
+        expect(rendered.css("[data-testid='run-cost']").text).to include("$0.0223")
+        expect(rendered.css("[data-testid='run-cost']").text).not_to include("—")
+      end
+
+      it "shows the input and output tokens", :aggregate_failures do
+        tokens = rendered.css("[data-testid='run-tokens']").text
+
+        expect(tokens).to include("2,000")
+        expect(tokens).to include("500")
+      end
+
+      it "formats the tokens as 'in / out'" do
+        expect(rendered.css("[data-testid='run-tokens']").text.strip).to eq("2,000 in / 500 out")
+      end
+    end
+
+    context "when the run has no usage" do
+      it "shows a placeholder instead of a cost", :aggregate_failures do
+        expect(rendered.css("[data-testid='run-cost']").text.strip).to eq("—")
+        expect(rendered.text).not_to include("$0.0000")
+      end
+
+      it "shows a placeholder instead of the tokens", :aggregate_failures do
+        expect(rendered.css("[data-testid='run-tokens']").text.strip).to eq("—")
+        expect(rendered.css("[data-testid='run-tokens']").text).not_to include("0 in")
+      end
+    end
+
+    context "when the usage is the empty usage" do
+      let(:usage) { Orchestration::PipelineRunUsageQuery::EMPTY }
+
+      it "shows the placeholder" do
+        expect(rendered.css("[data-testid='run-cost']").text.strip).to eq("—")
+      end
+
+      it "shows the placeholder for the tokens" do
+        expect(rendered.css("[data-testid='run-tokens']").text.strip).to eq("—")
+      end
+    end
+  end
 end

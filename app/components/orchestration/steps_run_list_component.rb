@@ -2,10 +2,11 @@ module Orchestration
   class StepsRunListComponent < ViewComponent::Base
     include SteepHacks
 
-    def initialize(pipeline:, run:, action_runs_by_step:)
+    def initialize(pipeline:, run:, action_runs_by_step:, usage_by_step: {})
       @pipeline            = pipeline
       @run                 = run
       @action_runs_by_step = action_runs_by_step
+      @usage_by_step       = usage_by_step
       @steps_with_action_runs = compute_steps_with_action_runs
     end
 
@@ -27,14 +28,19 @@ module Orchestration
         available_outputs = accumulated_outputs.dup
         action_runs       = @action_runs_by_step.fetch(step.id, [])
         action_runs.each { |ar| accumulated_outputs[ar.step_action.output_key] = ar.output || empty_object }
-        {
-          step:           step,
-          action_runs:    action_runs,
-          derived_status: Orchestration::Step.derive_status(action_runs),
-          in_run:         in_run?(step),
-          available_outputs: available_outputs
-        }
+        step_entry(step, action_runs, available_outputs)
       end
+    end
+
+    def step_entry(step, action_runs, available_outputs)
+      {
+        step:           step,
+        action_runs:    action_runs,
+        derived_status: Orchestration::Step.derive_status(action_runs),
+        in_run:         in_run?(step),
+        available_outputs: available_outputs,
+        usage:          @usage_by_step[step.id]
+      }
     end
   end
 end

@@ -5,15 +5,17 @@ module Orchestration
     @pipeline: Pipeline
     @run: PipelineRun
     @action_runs_by_step: Hash[Integer, Array[ActionRun]]
-    @steps_with_action_runs: Array[{ step: Step, action_runs: Array[ActionRun], derived_status: String, in_run: bool, available_outputs: Hash[String, json_object] }]
+    @usage_by_step: Hash[Integer, PipelineRunUsageQuery::Usage]
+    @steps_with_action_runs: Array[{ step: Step, action_runs: Array[ActionRun], derived_status: String, in_run: bool, available_outputs: Hash[String, json_object], usage: PipelineRunUsageQuery::Usage? }]
 
-    def initialize: (pipeline: Pipeline, run: PipelineRun, action_runs_by_step: Hash[Integer, Array[ActionRun]]) -> void
+    def initialize: (pipeline: Pipeline, run: PipelineRun, action_runs_by_step: Hash[Integer, Array[ActionRun]], ?usage_by_step: Hash[Integer, PipelineRunUsageQuery::Usage]) -> void
 
     private
 
     def seed_outputs: () -> Hash[String, json_object]
     def in_run?: (Step step) -> bool
 
-    def compute_steps_with_action_runs: () -> Array[{ step: Step, action_runs: Array[ActionRun], derived_status: String, in_run: bool, available_outputs: Hash[String, json_object] }]
+    def compute_steps_with_action_runs: () -> Array[{ step: Step, action_runs: Array[ActionRun], derived_status: String, in_run: bool, available_outputs: Hash[String, json_object], usage: PipelineRunUsageQuery::Usage? }]
+    def step_entry: (Step step, Array[ActionRun] action_runs, Hash[String, json_object] available_outputs) -> { step: Step, action_runs: Array[ActionRun], derived_status: String, in_run: bool, available_outputs: Hash[String, json_object], usage: PipelineRunUsageQuery::Usage? }
   end
 end

@@ -2,8 +2,9 @@ module Orchestration
   class RunDetailCardComponent < ViewComponent::Base
     include ActionView::Helpers::DateHelper
 
-    def initialize(run:)
+    def initialize(run:, usage: Orchestration::PipelineRunUsageQuery::EMPTY)
       @run = run
+      @usage = usage
     end
 
     def formatted_started_at

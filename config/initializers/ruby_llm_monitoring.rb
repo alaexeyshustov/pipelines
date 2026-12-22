@@ -15,6 +15,17 @@ Rails.application.config.to_prepare do
     subscriber.const_set(:FILTERED_PAYLOAD_KEYS, keys)
   end
 
+  # Orchestration::UsageWorkflow's workflow events are bookkeeping, and a failed step's exception message would
+  # land in the payload (GH #269). Skip them; the gem has no hook for it.
+  skip_workflow_events = Module.new do
+    def call(event)
+      return if %w[workflow.ruby_llm workflow_step.ruby_llm].include?(event.name)
+
+      super
+    end
+  end
+  subscriber.prepend(skip_workflow_events) unless subscriber < skip_workflow_events
+
   # The engine's importmap pins scripts from ga.jspm.io. Allow that host for
   # /monitoring only, never application-wide (docs/adr/0016-content-security-policy.md).
   RubyLLM::Monitoring::ApplicationController.content_security_policy do |policy|

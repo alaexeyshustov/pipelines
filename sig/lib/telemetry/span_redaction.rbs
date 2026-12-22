@@ -1,0 +1,20 @@
+module Telemetry
+  module SpanRedaction
+    FILTERED: String
+    URL_KEYS: Array[String]
+
+    def self.scrub: (OpenTelemetry::Trace::attributes attributes) -> OpenTelemetry::Trace::attributes
+    def self.scrub_value: (String key, OpenTelemetry::Trace::attribute_value value) -> OpenTelemetry::Trace::attribute_value
+
+    module Span : OpenTelemetry::Trace::Span
+      def record_exception: (Exception exception, ?attributes: OpenTelemetry::Trace::attributes?) -> void
+      def []=: (String key, OpenTelemetry::Trace::attribute_value value) -> self
+      def set_attribute: (String key, OpenTelemetry::Trace::attribute_value value) -> self
+      def add_attributes: (OpenTelemetry::Trace::attributes attributes) -> self
+    end
+
+    module Tracer : OpenTelemetry::Trace::Tracer
+      def start_span: (String name, ?attributes: OpenTelemetry::Trace::attributes?, ?with_parent: OpenTelemetry::Context?, ?links: Array[OpenTelemetry::Trace::Link]?, ?start_timestamp: (Time | Integer)?, ?kind: OpenTelemetry::Trace::SpanKind::kind?) -> OpenTelemetry::Trace::Span
+    end
+  end
+end

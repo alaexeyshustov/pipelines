@@ -11,6 +11,7 @@ module Orchestration
       @derived_status = entry[:derived_status]
       @available_outputs = entry[:available_outputs]
       @in_run = entry.fetch(:in_run, true)
+      @usage = entry[:usage]
     end
 
     def before_render

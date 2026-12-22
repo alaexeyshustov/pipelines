@@ -325,4 +325,94 @@ RSpec.describe "Orchestration::PipelineRuns" do
       expect(response).to have_http_status(:not_found)
     end
   end
+
+  # GH #269: cost per run and per step, from ruby_llm_usages rows carrying the run's workflow id
+  describe "cost (GH #269)" do
+    let(:pipeline) { create(:orchestration_pipeline, name: "Costly") }
+    let(:page) { Nokogiri::HTML(response.body) }
+
+    def add_usage(run, step: nil, cost: 0.0123, **attrs)
+      RubyLLM::ActiveRecord::Usage.create!(
+        { operation: "chat", provider: "openai", model: "gpt-5.4", status: "succeeded", input_tokens: 100, output_tokens: 50,
+          total_cost: cost, workflow_id: "pipeline-run-#{run.id}", workflow_step_id: step && "step-#{step.id}" }.merge(attrs)
+      )
+    end
+
+    def usage_queries
+      statements = []
+      callback = ->(*, payload) { statements << payload[:sql] if payload[:sql].include?("ruby_llm_usages") }
+      ActiveSupport::Notifications.subscribed(callback, "sql.active_record") { yield }
+      statements
+    end
+
+    describe "GET .../pipeline_runs/:id" do
+      let(:steps) { Array.new(3) { |i| create(:orchestration_step, pipeline:, name: "Step #{i + 1}", position: i + 1) } }
+      let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "completed") }
+
+      before do
+        steps.each do |step|
+          create(:orchestration_action_run, pipeline_run: run, step_action: create(:orchestration_step_action, step:, position: 1),
+                                            status: "completed")
+        end
+        2.times { add_usage(run, step: steps[0]) } # two parallel actions of one step
+        add_usage(run, step: steps[1], cost: 0.5)
+        add_usage(create(:orchestration_pipeline_run, pipeline:, status: "completed"), step: steps[0], cost: 7) # another run
+      end
+
+      it "shows the total cost of the run", :aggregate_failures do
+        get orchestration_pipeline_pipeline_run_path(pipeline, run)
+
+        expect(response).to have_http_status(:ok)
+        expect(page.css("[data-testid='run-cost']").text).to include("$0.5246")
+      end
+
+      it "shows each step's own cost, and a placeholder for a step without usage", :aggregate_failures do
+        get orchestration_pipeline_pipeline_run_path(pipeline, run)
+
+        costs = page.css("[data-testid='step-run']").map { |node| node.css("[data-testid='step-cost']").text.strip }
+        expect(costs).to eq([ "$0.0246", "$0.5000", "—" ])
+      end
+    end
+
+    describe "GET .../pipeline_runs/:id for a run without usage" do
+      it "renders with a placeholder cost", :aggregate_failures do
+        run = create(:orchestration_pipeline_run, pipeline:, status: "pending")
+
+        get orchestration_pipeline_pipeline_run_path(pipeline, run)
+
+        expect(response).to have_http_status(:ok)
+        expect(page.css("[data-testid='run-cost']").text.strip).to eq("—")
+      end
+    end
+
+    describe "GET .../pipeline_runs" do
+      it "shows a cost per run in the history", :aggregate_failures do # rubocop:disable RSpec/ExampleLength
+        days = { cheap: "2026-03-01", dear: "2026-03-02", free: "2026-03-03" }
+        runs = days.transform_values do |day|
+          create(:orchestration_pipeline_run, pipeline:, status: "completed", started_at: Time.zone.parse("#{day} 10:00:00"))
+        end
+        add_usage(runs[:cheap])
+        2.times { add_usage(runs[:dear], cost: 0.5) }
+
+        get orchestration_pipeline_pipeline_runs_path(pipeline)
+
+        rows = days.transform_values { |day| page.css("tbody tr").find { |row| row.text.include?(day) }&.text }
+        expect(response).to have_http_status(:ok)
+        expect(rows[:cheap]).to include("$0.0123")
+        expect(rows[:dear]).to include("$1.0000")
+        expect(rows[:free]).not_to include("$")
+      end
+
+      it "queries ruby_llm_usages the same number of times however many runs are on the page", :aggregate_failures do
+        add_usage(create(:orchestration_pipeline_run, pipeline:, status: "completed"))
+        few = usage_queries { get orchestration_pipeline_pipeline_runs_path(pipeline) }
+
+        3.times { add_usage(create(:orchestration_pipeline_run, pipeline:, status: "completed")) }
+        many = usage_queries { get orchestration_pipeline_pipeline_runs_path(pipeline) }
+
+        expect(few).not_to be_empty
+        expect(many.size).to eq(few.size)
+      end
+    end
+  end
 end

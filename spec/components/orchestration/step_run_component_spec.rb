@@ -64,4 +64,48 @@ RSpec.describe Orchestration::StepRunComponent, type: :component do
       expect(rendered.text).to include("Failed")
     end
   end
+
+  # GH #269: the cost of the step; StepsRunListComponent adds usage: to the entry.
+  describe "usage" do
+    let(:pipeline) { create(:orchestration_pipeline) }
+    let(:step) { create(:orchestration_step, pipeline:, name: "Parse Emails", position: 1) }
+    let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "completed") }
+    let(:entry) { { step:, action_runs: [], derived_status: "completed", usage: } }
+    let(:usage) { Orchestration::PipelineRunUsageQuery.call(run_ids: [ run.id ]).by_step[[ run.id, "step-#{step.id}" ]] }
+
+    context "when the step has usage" do
+      before do
+        2.times do
+          RubyLLM::ActiveRecord::Usage.create!(operation: "chat", provider: "openai", model: "gpt-5.4", status: "succeeded",
+                                               input_tokens: 100, output_tokens: 50, total_cost: 0.0123,
+                                               workflow_id: "pipeline-run-#{run.id}", workflow_step_id: "step-#{step.id}")
+        end
+      end
+
+      it "shows the step cost, summed over its parallel actions" do
+        expect(rendered.css("[data-testid='step-cost']").text).to include("$0.0246")
+      end
+
+      it "labels the cost for assistive technology" do
+        cost = rendered.css("[data-testid='step-cost']")
+        label = [ cost.text, cost.attr("aria-label")&.value, cost.css("*").pluck("aria-label") ].flatten.join(" ")
+
+        expect(label).to match(/\bCost\b/i)
+      end
+    end
+
+    context "when the step has no usage" do
+      it "shows a placeholder" do
+        expect(rendered.css("[data-testid='step-cost']").text.strip).to eq("—")
+      end
+    end
+
+    context "when the entry carries no usage at all" do
+      let(:entry) { { step:, action_runs: [], derived_status: "pending" } }
+
+      it "shows no cost" do
+        expect(rendered.css("[data-testid='step-cost']")).to be_empty
+      end
+    end
+  end
 end
