@@ -19,8 +19,8 @@ This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines f
 | PR | Scope | State |
 |---|---|---|
 | 1 | Per-sample measurements: `duration_ms`, `input_tokens`, `output_tokens`, `cost` on `Evaluation::Sample`; latency and cost in the experiment views; per-case gate report line | merged, #408 |
-| 2 | Content-addressed gate cassettes and the orphan sweep (design §3) | open, #420 |
-| 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard | not planned |
+| 2 | Content-addressed gate cassettes and the orphan sweep (design §3) | merged, #420 |
+| 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard, remove Resync | planned (below) |
 | 4 | Schema inference and generation-time validity | not planned |
 | 5 | Quality report v1 (validity, exact duplicates, discriminative power) | not planned |
 | 6 | Later work | not planned |
@@ -47,11 +47,29 @@ This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines f
 
 **Recording.** `source .env && EVALS=1 op run --env-file <(op environment secret list "$OP_ENV" --reveal --format=dotenv) -- bundle exec rspec spec/evals` (needs `MISTRAL_API_KEY` and `OPENAI_API_KEY`). Never with `COVERAGE=true`.
 
-## Open questions for PR 3 (unanswered)
+## PR 3 (dataset files)
 
-1. Should a synthetic dataset built from production few-shot examples be exportable at all?
-2. Should the exporter reject or rewrite local DB ids in inputs?
-3. Should an experiment record which samples it ran on?
+**Answers (user, 2026-12-22).**
+1. A synthetic dataset built from production few-shots is exportable, behind the PII guard.
+2. The exporter rejects local DB ids in inputs; it never rewrites.
+3. An experiment records the samples it ran on (`evaluation_experiments.dataset_sample_ids`, json, set at start).
+4. Resync is removed entirely (route, controller action, wizard button and dialog, `resync` JS controller, specs, sigs). Synthetic datasets come from files and generated code; production-based datasets come from existing runs via `rake evaluation:seed_dataset`. The rake task and `DatasetSeeder` stay.
+
+**Design.** Files at `evals/datasets/<agent_slug>/<name_slug>.jsonl`: a header line, then `{expected_tool_calls, input, key}` lines sorted by `key`, deep-sorted compact JSON. `key` is `ContentKey` (optional on read, always written). New code in `lib/evaluation/`: `DatasetFile` (pure), `DatasetFileImporter`, `DatasetFileExporter`, `DatasetExportGuard`, rake `evaluation:import_datasets[path]` and `evaluation:export_dataset[id]`. Migrations: `source`, `source_path` (unique where not null), `metadata` on datasets; `content_key` (unique with `dataset_id`, retired rows included) and `retired_at` on dataset samples; `dataset_sample_ids` on experiments. `DatasetSample.active` is used to pick samples. `DatasetSeeder` and `SyntheticDatasetJob` few-shots use `source: db` only. The importer never destroys. No real dataset file is committed; moving the gate cases is PR 6.
+
+**Architect changes (required before the tester).**
+1. Pin every experiment to its recorded samples, not `active`: `Experiment#run_dataset_samples` is used by `ExperimentJob` start and recovery, `run_finished_above_threshold?` and `ExperimentDetailComponent`. The migration backfills old experiments from their current sample ids, so there is no nil branch.
+2. The exporter refuses datasets with any `source_run_id` sample (seeded `expected_tool_calls` carry real tool results).
+3. Guard rules. Pure `call(inputs:, production_inputs:)`; production inputs come from a new `Orchestration::AgentRunsQuery` method. A string leaf of 20+ chars (squish, downcase) that is a substring of any production input string of the agent, any run status, is a violation. Keys `id`, `*_id`, `*_ids` at any depth with Integer, all-digit string, or array of those are violations. Messages never echo production text.
+4. Path safety. `source_path` = `<agent.demodulize.underscore>/<name.parameterize(separator: "_")>.jsonl`, validated on the model (`\A[a-z0-9_]+/[a-z0-9_-]+\.jsonl\z`). The exporter resolves under the real root and refuses an existing file or a taken path. The importer rejects files outside the root and checks the header agent against the directory slug.
+5. Exporter ordering. `root:` injectable. In the transaction: update the DB, write a temp file in the target directory, `File.rename` as the last statement; on any raise delete the temp file. A file left by a failed commit is accepted.
+6. Importer. A matching retired key is unretired; an edited line retires the old row and creates a new one; an empty or missing file is refused.
+7. `with_record_counts` puts `retired_at IS NULL` in the JOIN condition. The count shown for a dataset counts active samples.
+8. `SyntheticDatasetJob` few-shot pick: `source: db`, active samples, `source_run_id` filter kept, and `metadata` (`generator`, `few_shot_run_ids`) recorded.
+9. `DatasetCases.call` (no non-spec callers) returns active samples.
+10. Docs: `docs/evals.md`, `docs/schemas.md`, ADR `docs/adr/0022-tracked-dataset-files.md`. Regenerate `archspec_facts/`.
+
+**Steps.** 1 migrations and scopes; 2 `DatasetFile`; 3 importer, `import_datasets`, seeder scoping; 4 guard, exporter, `export_dataset`, synthetic job provenance; 5 experiments use recorded samples; 6 remove Resync; 7 docs and ADR.
 
 ## Housekeeping
 
