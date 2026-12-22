@@ -1,5 +1,7 @@
 require "minitest/autorun"
+require "base64"
 require "fileutils"
+require "rbconfig"
 require "json"
 require "open3"
 require "shellwords"
@@ -14,6 +16,15 @@ module DbHelperTestSupport
   SANDBOX_NETWORK = File.expand_path("../bin/sandbox-network", __dir__)
   STUB_BIN = File.expand_path("support", __dir__)
 
+  # Fake values. The pipelines 1Password Environment holds the gateway's three credentials, which only
+  # `sandbox-network load-credentials` pushes to the gateway, and other secrets that must reach nobody (GH #268).
+  GATEWAY_SECRETS = {
+    "GH_TOKEN" => "github_pat_test_real_gateway_value", "OPENAI_API_KEY" => "sk-test-real-gateway-openai",
+    "MISTRAL_API_KEY" => "test-real-gateway-mistral"
+  }.freeze
+  OTHER_SECRETS = { "YAHOO_API_KEY" => "test-yahoo-api-key", "RAILS_MASTER_KEY" => "test-rails-master-key-value" }.freeze
+  PHANTOM_VALUES = { "GH_TOKEN" => "github_pat_sandbox_phantom", "OPENAI_API_KEY" => "sk-sandbox-phantom", "MISTRAL_API_KEY" => "sandbox-phantom" }.freeze
+
   GIT_ENVIRONMENT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_SYSTEM" => File::NULL }.freeze
   FIXTURE_IDENTITY = %w[-c user.name=fixture -c user.email=fixture@example.com].freeze
 
@@ -23,7 +34,7 @@ module DbHelperTestSupport
     @home_directory = File.join(@temporary_directory, "home")
     FileUtils.mkdir_p(File.join(@home_directory, ".claude-container"))
     File.write(File.join(@home_directory, ".claude-container", "oauth-token"), "token")
-    # What the user supplies once: the egress CA and the 1Password service-account token.
+    # What the user supplies once: the egress CA. The gateway's credentials come from op at every attach.
     @sandbox_state = SandboxFixtures.install(@home_directory)
     @podman_state = File.join(@temporary_directory, "podman-state")
     # The primary checkout: DB_HELPER_REPO_ROOT points here, and clones live
@@ -166,8 +177,11 @@ module DbHelperTestSupport
       "PATH" => "#{STUB_BIN}:#{ENV.fetch("PATH")}",
       "STUB_PODMAN_STATE_DIR" => @podman_state,
       "STUB_PODMAN_NFT_LOG" => File.join(@temporary_directory, "nft.log"),
-      "STUB_GATEWAY_FINGERPRINT" => gateway_fingerprint
-    }
+      "STUB_GATEWAY_FINGERPRINT" => gateway_fingerprint,
+      # attach reads the pipelines Environment by default (load-credentials); the host's own setting never leaks in.
+      "STUB_OP_ENVIRONMENTS" => JSON.generate("pipelines" => GATEWAY_SECRETS),
+      "SANDBOX_OP_ENVIRONMENT" => nil
+    }.merge(ENV.keys.grep(/\AOP_/).to_h { [ _1, nil ] })
   end
 
   # The fingerprint of the gateway the helper would build, so the stub's
@@ -292,7 +306,7 @@ class DbHelperIssueToBranchTest < Minitest::Test
     commands = stderr.lines.filter_map { |line| line[/^  db_helper (\w+)/, 1] }
     assert_equal %w[
       cleanup_finished container_port get_container_status get_worktree
-      issue_to_branch register_container register_worktree scrub_database update_container_status
+      issue_to_branch register_container register_worktree update_container_status
     ], commands.sort
   end
 end
@@ -684,170 +698,172 @@ class DbHelperAttachTest < Minitest::Test
   end
 end
 
-class DbHelperAttachOnePasswordTest < Minitest::Test
+# attach never signs in and never hands an agent a 1Password value (GH #268, R1-R3): `sandbox-network
+# load-credentials` reads the Environment on the host, pushes the gateway's three credentials to the gateway
+# and checks them. The agent holds only the phantoms.
+class DbHelperAttachCredentialsTest < Minitest::Test
   include DbHelperTestSupport
 
-  # The host has no 1Password desktop app to mount a .env, so attach reads the
-  # Environment with the CLI and passes each secret by name, never by value.
-  def test_attach_passes_1password_environment_secrets_by_name
-    attached, calls = attach_with_secrets("GH-134", "YAHOO_APP_PASSWORD" => "pw-'se cret'$HOME")
+  ENVIRONMENT_SECRETS = GATEWAY_SECRETS.merge(OTHER_SECRETS).freeze
+
+  # R1 (rewrites the by-name passing test): the Environment holds the three credentials and two more secrets;
+  # none of them reaches the agent, by name, by value or through the environment podman is given.
+  def test_attach_gives_the_agent_no_environment_value
+    attached, calls = attach_with_environment("GH-134", ENVIRONMENT_SECRETS)
     run = agent_run(calls)
+    environment = podman_environment.to_h { _1.split("=", 2) }
 
     assert attached.fetch(2).success?, attached.fetch(1)
-    assert_includes run, "--env YAHOO_APP_PASSWORD "
-    refute_includes run, "se cret"
-    assert_includes podman_environment, "YAHOO_APP_PASSWORD=pw-'se cret'$HOME"
-  end
-
-  # PEM keys and JSON credentials span lines and often end with a newline.
-  def test_attach_passes_a_multi_line_1password_secret_intact
-    private_key = "-----BEGIN KEY-----\nline2=foo 'bar'\n-----END KEY-----\n"
-    attached, = attach_with_secrets("GH-137", "PRIVATE_KEY" => private_key)
-
-    assert attached.fetch(2).success?, attached.fetch(1)
-    assert_includes podman_environment, "PRIVATE_KEY=#{private_key}"
-  end
-
-  def test_attach_stops_when_the_1password_environment_cannot_be_read
-    attached, calls = attach_with_secrets("GH-135", {}, "STUB_OP_FAILURE" => "true")
-
-    refute attached.fetch(2).success?
-    assert_includes attached.fetch(1), "op signin"
-    assert_nil(agent_run(calls))
-  end
-
-  def test_attach_refuses_an_invalid_1password_secret_name
-    attached, calls = attach_with_secrets("GH-138", "BAD-NAME" => "value")
-
-    refute attached.fetch(2).success?
-    assert_includes attached.fetch(1), "Invalid 1Password secret name: BAD-NAME"
-    assert_nil(agent_run(calls))
-  end
-
-  # A secret named like a host variable (PATH, HOME) would change how podman
-  # runs once exported.
-  def test_attach_refuses_a_1password_secret_that_shadows_a_host_variable
-    attached, calls = attach_with_secrets("GH-136", "HOME" => "/tmp/elsewhere")
-
-    refute attached.fetch(2).success?
-    assert_includes attached.fetch(1), "HOME"
-    assert_nil(agent_run(calls))
-  end
-
-  # Unset on the host, BASH_ENV would still make every bash script attach runs
-  # -- db_helper among them -- source a file of the secret's choosing.
-  def test_attach_refuses_a_1password_secret_that_configures_host_tools
-    marker = File.join(@temporary_directory, "bash-env-sourced")
-    File.write(bash_env = File.join(@temporary_directory, "bash-env"), "touch #{marker}\n")
-    attached, calls = attach_with_secrets("GH-139", "BASH_ENV" => bash_env)
-
-    refute attached.fetch(2).success?
-    assert_includes attached.fetch(1), "BASH_ENV"
-    refute_path_exists marker
-    assert_nil(agent_run(calls))
-  end
-
-  # These would override the gateway proxy or the CA bundle that run-agent sets for the agent.
-  def test_attach_refuses_a_1password_secret_that_overrides_the_egress_configuration
-    %w[HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY OLLAMA_API_BASE SSL_CERT_FILE NODE_EXTRA_CA_CERTS
-       CURL_CA_BUNDLE REQUESTS_CA_BUNDLE BUNDLE_SSL_CA_CERT GIT_SSL_CAINFO NODE_USE_ENV_PROXY].each_with_index do |name, index|
-      attached, calls = attach_with_secrets("GH-#{200 + index}", name => "override")
-
-      refute attached.fetch(2).success?, "#{name} must be refused"
-      assert_includes attached.fetch(1), name
-      assert_includes attached.fetch(1), "egress configuration", name
-      assert_nil agent_run(calls), name
+    assert run, "the agent was not launched: #{calls}"
+    refute_match(/--env (?:YAHOO_API_KEY|RAILS_MASTER_KEY)\b/, run)
+    assert_equal PHANTOM_VALUES, environment.slice(*GATEWAY_SECRETS.keys)
+    assert_empty environment.keys & OTHER_SECRETS.keys
+    ENVIRONMENT_SECRETS.each_value do |value|
+      [ value, Base64.strict_encode64(value) ].each do |form|
+        [ calls.join("\n"), File.read(podman_environment_log), attached.fetch(0), attached.fetch(1), File.read(op_log) ].each do |text|
+          refute_includes text, form
+        end
+      end
     end
   end
 
-  GATEWAY_SECRETS = {
-    "GH_TOKEN" => "github_pat_real_gateway_value", "OPENAI_API_KEY" => "sk-real-gateway-openai",
-    "MISTRAL_API_KEY" => "real-gateway-mistral"
-  }.freeze
-
-  # The gateway injects these from the same Environment; the agent keeps run-agent's phantoms.
-  def test_attach_skips_the_gateway_credentials_from_the_environment_and_passes_the_rest
-    attached, calls = attach_with_secrets("GH-250", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "yahoo-real-password"))
+  # R1 (rewrites the invalid-name refusal): names that used to be refused are now just ignored, since nothing
+  # but the three capture names is ever read.
+  def test_attach_ignores_secrets_with_unusual_names_instead_of_refusing_or_passing_them
+    marker = File.join(@temporary_directory, "bash-env-sourced")
+    File.write(bash_env = File.join(@temporary_directory, "bash-env"), "touch #{marker}\n")
+    secrets = GATEWAY_SECRETS.merge("BAD-NAME" => "test-bad", "BASH_ENV" => bash_env, "HOME" => "/tmp/elsewhere", "OP_SERVICE_ACCOUNT_TOKEN" => "ops_test_leak",
+                                    "HTTPS_PROXY" => "http://override.invalid", "https_proxy" => "override")
+    attached, calls = attach_with_environment("GH-138", secrets)
     run = agent_run(calls)
 
     assert attached.fetch(2).success?, attached.fetch(1)
     assert run, "the agent was not launched: #{calls}"
+    refute_path_exists marker
+    refute_match(/--env (?:BAD-NAME|BASH_ENV|HOME|OP_SERVICE_ACCOUNT_TOKEN)\b/, run)
     environment = podman_environment.to_h { _1.split("=", 2) }
-    assert_equal "yahoo-real-password", environment["YAHOO_APP_PASSWORD"]
-    assert_includes run, "--env YAHOO_APP_PASSWORD "
-    assert_equal(
-      { "GH_TOKEN" => "github_pat_sandbox_phantom", "OPENAI_API_KEY" => "sk-sandbox-phantom", "MISTRAL_API_KEY" => "sandbox-phantom" },
-      environment.slice(*GATEWAY_SECRETS.keys)
-    )
-    GATEWAY_SECRETS.each_value do |value|
-      refute_includes File.read(podman_environment_log), value
-      refute_includes calls.join("\n"), value
-      refute_includes attached.fetch(0) + attached.fetch(1), value
+    refute_includes environment.values.join, "override"
+    assert_empty environment.keys.grep(/\AOP_/)
+  end
+
+  # R1 (rewrites the skip-the-gateway-credentials test): the real values reach the gateway's store, never the agent.
+  def test_attach_gives_the_real_gateway_credentials_to_the_gateway_only
+    attached, calls = attach_with_environment("GH-250", ENVIRONMENT_SECRETS)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert_equal GATEWAY_SECRETS, pushed_values
+    assert_equal PHANTOM_VALUES, podman_environment.to_h { _1.split("=", 2) }.slice(*GATEWAY_SECRETS.keys)
+    GATEWAY_SECRETS.each_value { refute_includes calls.join("\n"), _1 }
+    assert_equal 1, calls.count { _1.start_with?("exec -i pipelines-sandbox-gateway gateway-cred-store ") }
+  end
+
+  def test_attach_pushes_the_credentials_on_the_launch_restart_and_running_paths
+    attach_with_environment("GH-140", ENVIRONMENT_SECRETS)
+    assert_equal GATEWAY_SECRETS, pushed_values, "launch"
+
+    { "exited" => "restart", "running" => "attach" }.each do |status, path|
+      set_agent_status(status)
+      FileUtils.rm_f(stdin_log)
+      again = run_attach("GH-140", environment_for(ENVIRONMENT_SECRETS))
+
+      assert again.fetch(2).success?, "#{path}: #{again.fetch(1)}"
+      assert_equal GATEWAY_SECRETS, pushed_values, path
     end
   end
 
-  # Rotating the gateway's copies in the Environment must not replace running agents.
-  def test_changing_only_the_gateway_credentials_keeps_the_agent_launch_config
-    first = launch_config_for("GH-251", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "same"))
-    second = launch_config_for("GH-251", GATEWAY_SECRETS.transform_values { "rotated-#{_1}" }.merge("YAHOO_APP_PASSWORD" => "same"))
+  # The Environment is not part of the agent's launch config: rotating any secret replaces no agent.
+  def test_changing_any_environment_secret_keeps_the_agent_launch_config
+    first = launch_config_for("GH-251", ENVIRONMENT_SECRETS)
+    second = launch_config_for("GH-252", ENVIRONMENT_SECRETS.transform_values { "rotated-#{_1}" })
+    third = launch_config_for("GH-253", ENVIRONMENT_SECRETS.merge("YAHOO_API_KEY" => "changed"))
 
     assert_equal first, second
+    assert_equal first, third
+    assert_match(/\Aio\.pipelines\.sandbox\.launch-config=\d+-\d+-\h{16}\z/, first, "the tag has no 1Password part")
   end
 
-  def test_changing_another_secret_still_changes_the_agent_launch_config
-    first = launch_config_for("GH-252", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "old"))
-    second = launch_config_for("GH-253", GATEWAY_SECRETS.merge("YAHOO_APP_PASSWORD" => "new"))
-
-    refute_equal first, second
-  end
-
-  # Any OP_* secret would give the agent 1Password access.
-  def test_attach_refuses_a_1password_secret_that_would_give_the_agent_1password_access
-    %w[OP_SERVICE_ACCOUNT_TOKEN OP_CONNECT_TOKEN].each_with_index do |name, index|
-      attached, calls = attach_with_secrets("GH-#{240 + index}", name => "ops_leak")
-
-      refute attached.fetch(2).success?, "#{name} must be refused"
-      assert_includes attached.fetch(1), name
-      assert_includes attached.fetch(1), "1Password access", name
-      assert_nil agent_run(calls), name
-    end
-  end
-
-  def test_attach_refuses_a_lowercase_proxy_secret_as_an_invalid_name
-    attached, calls = attach_with_secrets("GH-230", "https_proxy" => "override")
+  # D2 (rewrites the unreadable-environment test): attach stops before it touches anything.
+  def test_attach_stops_before_touching_anything_when_op_cannot_be_read
+    attached, calls = attach_with_environment("GH-135", {}, "STUB_OP_FAILURE" => "true")
 
     refute attached.fetch(2).success?
-    assert_includes attached.fetch(1), "Invalid 1Password secret name"
-    assert_nil agent_run(calls)
+    assert_includes attached.fetch(1), 'eval "$(op signin)"'
+    assert_empty calls, "podman ran: #{calls}"
+    refute run_helper("get_container_status", "GH-135", "--profile=claude-matt").fetch(2).success?, "the container was registered"
+    refute_path_exists File.join(@temporary_directory, "nft.log")
+    refute_path_exists File.join(@sandbox_state, "lock")
   end
 
-  def test_attach_relaunches_the_container_when_a_1password_secret_changes
-    launch_configs = { "GH-140" => "old", "GH-141" => "new" }.map do |identifier, value|
-      attached, calls = attach_with_secrets(identifier, "API_KEY" => value)
-      assert attached.fetch(2).success?, attached.fetch(1)
-      calls.reverse.find { _1.start_with?("run ") && _1.include?("--interactive") }[/io\.pipelines\.sandbox\.launch-config=\S+/]
-    end
+  def test_attach_stops_before_touching_anything_when_op_is_not_installed
+    bin = File.join(@temporary_directory, "no-op-bin")
+    FileUtils.mkdir_p(bin)
+    File.symlink(File.join(STUB_BIN, "podman"), File.join(bin, "podman"))
+    File.symlink(RbConfig.ruby, File.join(bin, "ruby"))
+    attached, calls = attach_with_environment("GH-139", {}, "PATH" => "#{bin}:/usr/bin:/bin")
 
-    refute_equal(*launch_configs)
+    refute attached.fetch(2).success?
+    assert_includes attached.fetch(1), "op is not installed"
+    assert_empty calls
+    refute run_helper("get_container_status", "GH-139", "--profile=claude-matt").fetch(2).success?
+  end
+
+  def test_attach_reconciles_the_gateway_before_the_image_check_and_the_build
+    attached, calls = attach_with_environment("GH-141", ENVIRONMENT_SECRETS, "STUB_PODMAN_IMAGE_MISSING" => "true")
+    firewall = calls.index { _1.start_with?("machine ssh") }
+    image = calls.index { _1.start_with?("image exists") }
+    build = calls.index { _1.start_with?("build ") }
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert firewall, "the firewall was never applied: #{calls}"
+    assert_operator firewall, :<, image, "the image was checked before the gateway was reconciled"
+    assert_operator firewall, :<, build
+    assert_operator calls.index { _1.start_with?("exec -i") }, :<, image
+  end
+
+  # A leftover session in the caller's environment reaches op only; attach's own podman calls drop it too.
+  def test_attach_hands_podman_no_op_variables
+    op_env_log = File.join(@temporary_directory, "podman-op-env.log")
+    attached, = attach_with_environment("GH-142", GATEWAY_SECRETS, "OP_SESSION_stub" => "session-sentinel", "STUB_PODMAN_OP_ENV_LOG" => op_env_log)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert_equal [], File.readlines(op_env_log, chomp: true), "podman saw OP_* variables"
+  end
+
+  # The boundary: nothing after `--` can be read as a podman flag.
+  def test_attach_passes_the_boundary_just_before_the_image
+    attached, calls = attach_with_environment("GH-143", GATEWAY_SECRETS)
+    run = agent_run(calls)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert_match(/ -- pipelines-claude-matt-agent-amd64:\h{64}(?: GH-143)?\z/, run)
+    assert_equal 1, run.scan(" -- ").size
   end
 
   private
 
-  def launch_config_for(identifier, secrets)
-    attached, calls = attach_with_secrets(identifier, secrets)
-    assert attached.fetch(2).success?, attached.fetch(1)
-    calls.reverse.find { _1.start_with?("run ") && _1.include?("--interactive") }[/io\.pipelines\.sandbox\.launch-config=\S+/]
+  def stdin_log = File.join(@temporary_directory, "podman-stdin.log")
+  def op_log = File.join(@temporary_directory, "op.log")
+
+  def environment_for(secrets, extra = {})
+    {
+      "SANDBOX_OP_ENVIRONMENT" => "pipelines",
+      "STUB_OP_ENVIRONMENTS" => JSON.generate("pipelines" => secrets),
+      "STUB_OP_LOG" => op_log,
+      "STUB_PODMAN_ENV_LOG" => podman_environment_log,
+      "STUB_PODMAN_STDIN_LOG" => stdin_log,
+      "STUB_PODMAN_LOG" => File.join(@temporary_directory, "podman.log")
+    }.merge(extra)
   end
 
-  def attach_with_secrets(identifier, secrets, environment = {})
-    attach_logging_podman(
-      identifier,
-      {
-        "SANDBOX_OP_ENVIRONMENT" => "pipelines-dev",
-        "STUB_OP_ENVIRONMENTS" => JSON.generate("pipelines-dev" => secrets),
-        "STUB_PODMAN_ENV_LOG" => podman_environment_log
-      }.merge(environment)
-    )
+  # Registers the worktree and attaches with the Environment set explicitly, as a user's shell would.
+  def attach_with_environment(identifier, secrets, extra = {})
+    attach_logging_podman(identifier, environment_for(secrets, extra))
+  end
+
+  def launch_config_for(identifier, secrets)
+    attached, calls = attach_with_environment(identifier, secrets)
+    assert attached.fetch(2).success?, attached.fetch(1)
+    calls.reverse.find { _1.start_with?("run ") && _1.include?("--interactive") }[/io\.pipelines\.sandbox\.launch-config=\S+/]
   end
 
   def podman_environment_log
@@ -857,6 +873,12 @@ class DbHelperAttachOnePasswordTest < Minitest::Test
   # NAME=value for each variable the podman stub saw passed by name.
   def podman_environment
     File.read(podman_environment_log).split("\0")
+  end
+
+  # NAME => decoded value for each "NAME BASE64" line the gateway received.
+  def pushed_values
+    lines = File.exist?(stdin_log) ? File.readlines(stdin_log, chomp: true) : []
+    lines.reject { _1.start_with?("END ") }.to_h { |line| line.split(" ", 2).then { |name, encoded| [ name, Base64.strict_decode64(encoded) ] } }
   end
 end
 
@@ -976,8 +998,6 @@ class DbHelperAttachGatewayTest < Minitest::Test
     {
       "missing CA" => -> { FileUtils.rm_rf(File.join(@sandbox_state, "ca")) },
       "CA key readable by others" => -> { File.chmod(0o644, File.join(@sandbox_state, "ca", "ca-key.pem")) },
-      "op-token not a service-account token" => -> { File.write(File.join(@sandbox_state, "op-token"), "github_pat_x\n") },
-      "missing op-token" => -> { FileUtils.rm_f(File.join(@sandbox_state, "op-token")) },
       "rootless podman" => { "STUB_PODMAN_ROOTLESS" => "true" },
       "mismatched remote engine" => { "STUB_PODMAN_CONNECTION_URI" => "ssh://root@127.0.0.1:1/run/podman/podman.sock" },
       "unmanaged gateway container" => { "STUB_PODMAN_GATEWAY" => "unmanaged" },
@@ -993,7 +1013,7 @@ class DbHelperAttachGatewayTest < Minitest::Test
 
       refute attached.fetch(2).success?, "#{description}: attach must refuse"
       assert_nil agent_run(calls), "#{description}: nothing may be launched"
-      assert_equal "created\n", run_helper("get_container_status", identifier, "--profile=claude-matt").first, description
+      refute run_helper("get_container_status", identifier, "--profile=claude-matt").fetch(2).success?, "#{description}: a refused attach must leave the registry unchanged"
       File.delete(File.join(@temporary_directory, "podman.log")) if File.exist?(File.join(@temporary_directory, "podman.log"))
     end
   end
@@ -1377,194 +1397,4 @@ class DbHelperCleanupFinishedTest < Minitest::Test
   def worktree_registered?(identifier)
     run_helper("get_worktree", identifier).fetch(2).success?
   end
-end
-
-# scrub_database empties the listed tables of a copied dev database and rebuilds the file, so neither a live row, an
-# overwritten upsert version nor a deleted row survives anywhere in its bytes (GH #268).
-class DbHelperScrubDatabaseTest < Minitest::Test
-  include DbHelperTestSupport
-
-  MARKER_A = "TOKEN-MARKER-AAAA-7f3a9c".freeze
-  MARKER_B = "TOKEN-MARKER-BBBB-51d2e8".freeze
-  MARKER_C = "TOKEN-MARKER-CCCC-90bb14".freeze
-
-  def setup
-    super
-    @scrub_directory = File.join(@temporary_directory, "scrub")
-    FileUtils.mkdir_p(@scrub_directory)
-    @copy_path = File.join(@scrub_directory, "development.sqlite3")
-    @tables_file = File.join(@scrub_directory, "scrubbed_tables")
-    File.write(@tables_file, "# tables emptied in clones\n\ngoogle_oauth_tokens\n")
-  end
-
-  def test_scrub_database_empties_the_listed_table_and_leaves_no_marker_in_the_file
-    build_wal_database
-
-    stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    assert status.success?, "scrub_database failed: #{stderr}"
-    assert_equal 0, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
-    assert_no_marker_in_database_files
-    refute_includes stdout + stderr, MARKER_A
-    refute_includes stdout + stderr, MARKER_B
-  end
-
-  def test_scrub_database_leaves_no_wal_or_shm_file
-    build_wal_database
-
-    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    assert status.success?, "scrub_database failed: #{stderr}"
-    refute_path_exists "#{@copy_path}-wal"
-    refute_path_exists "#{@copy_path}-shm"
-  end
-
-  def test_scrub_database_leaves_unlisted_tables_untouched
-    build_wal_database
-
-    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    assert status.success?, "scrub_database failed: #{stderr}"
-    assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
-  end
-
-  def test_scrub_database_ignores_a_listed_table_that_does_not_exist
-    build_wal_database
-    File.write(@tables_file, "no_such_table\n")
-
-    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    assert status.success?, "scrub_database failed: #{stderr}"
-    assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens"), "an unlisted table must keep its rows"
-    assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
-  end
-
-  def test_scrub_database_rejects_an_invalid_table_name_without_touching_the_database_or_echoing_it
-    build_wal_database
-    ["notes; DROP TABLE google_oauth_tokens", 'notes"', "1notes", "no-dash", "two words"].each do |invalid|
-      File.write(@tables_file, "google_oauth_tokens\n#{invalid}\n")
-
-      stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-      refute status.success?, "#{invalid.inspect} must be rejected"
-      assert_includes stderr, @tables_file, "the error must name the tables file"
-      refute_includes stdout + stderr, invalid, "the invalid name must not be echoed"
-      assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens"), "nothing may be deleted when a name is invalid"
-      assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
-    end
-  end
-
-  def test_scrub_database_skips_comments_trailing_comments_and_blank_lines_in_the_tables_file
-    build_wal_database
-    File.write(@tables_file, "# header\n\n   \n  google_oauth_tokens  # trailing comment, not a table\n\t# indented comment\n")
-
-    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    assert status.success?, "scrub_database failed: #{stderr}"
-    assert_equal 0, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
-    assert_equal [ [ 1, "keep me" ] ], rows("SELECT id, body FROM notes ORDER BY id")
-  end
-
-  def test_scrub_database_with_an_empty_tables_file_deletes_nothing
-    build_wal_database
-    File.write(@tables_file, "# nothing listed\n\n")
-
-    _, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    assert status.success?, "scrub_database failed: #{stderr}"
-    assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
-  end
-
-  def test_scrub_database_fails_when_the_tables_file_is_missing
-    build_wal_database
-
-    _, stderr, status = run_helper("scrub_database", @copy_path, File.join(@scrub_directory, "absent"))
-
-    refute status.success?
-    assert_includes stderr, "No such tables file"
-    assert_equal 1, scalar("SELECT COUNT(*) FROM google_oauth_tokens")
-  end
-
-  def test_scrub_database_fails_when_the_database_file_is_missing
-    missing = File.join(@scrub_directory, "absent.sqlite3")
-
-    _, stderr, status = run_helper("scrub_database", missing, @tables_file)
-
-    refute status.success?
-    assert_includes stderr, "No such database file: #{missing}"
-    refute_path_exists missing, "scrubbing must not create a database"
-  end
-
-  def test_scrub_database_names_the_table_but_not_the_error_text_when_a_delete_fails
-    build_wal_database
-    database = SQLite3::Database.new(@copy_path)
-    database.execute("CREATE TRIGGER block_delete BEFORE DELETE ON google_oauth_tokens " \
-                     "BEGIN SELECT RAISE(ABORT, 'trigger-detail-#{MARKER_A}'); END")
-    database.close
-
-    stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    refute status.success?, "a failed delete must fail the scrub"
-    assert_includes stderr, "Could not empty table google_oauth_tokens"
-    assert_includes stderr, @copy_path
-    refute_includes stdout + stderr, MARKER_A
-  end
-
-  def test_scrub_database_fails_on_a_corrupt_file_without_echoing_its_content
-    File.write(@copy_path, "this is not a database #{MARKER_A}")
-
-    stdout, stderr, status = run_helper("scrub_database", @copy_path, @tables_file)
-
-    refute status.success?, "a corrupt database must make scrub_database fail"
-    assert_includes stderr, @copy_path, "the error must name the file"
-    refute_includes stdout + stderr, MARKER_A
-  end
-
-  private
-
-  # WAL mode: the markers sit in the main file, its freelist and the -wal file. The copy is taken while the writer is
-  # still open, so the -wal holds frames that were never checkpointed (what a clone gets from a live dev database).
-  def build_wal_database
-    source = File.join(@temporary_directory, "source.sqlite3")
-    database = SQLite3::Database.new(source)
-    database.execute("PRAGMA journal_mode = WAL")
-    database.execute("PRAGMA wal_autocheckpoint = 0")
-    database.execute("CREATE TABLE google_oauth_tokens (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, token TEXT NOT NULL)")
-    database.execute("CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT)")
-    database.execute("INSERT INTO notes (id, body) VALUES (1, 'keep me')")
-    database.execute("INSERT INTO google_oauth_tokens (key, token) VALUES ('gmail', ?)", [ MARKER_A ])
-    database.execute(
-      "INSERT INTO google_oauth_tokens (key, token) VALUES ('gmail', ?) ON CONFLICT(key) DO UPDATE SET token = excluded.token",
-      [ MARKER_B ]
-    )
-    database.execute("INSERT INTO google_oauth_tokens (key, token) VALUES ('drive', ?)", [ MARKER_C ])
-    database.execute("DELETE FROM google_oauth_tokens WHERE key = 'drive'")
-    %w[ -wal -shm ].each { |suffix| FileUtils.cp("#{source}#{suffix}", "#{@copy_path}#{suffix}") if File.exist?("#{source}#{suffix}") }
-    FileUtils.cp(source, @copy_path)
-    database.close
-    assert_markers_in_database_files
-  end
-
-  def database_bytes
-    [ @copy_path, "#{@copy_path}-wal" ].select { File.exist?(_1) }.sum("".b) { File.binread(_1) }
-  end
-
-  def assert_markers_in_database_files
-    bytes = database_bytes
-    [ MARKER_A, MARKER_B, MARKER_C ].each { |marker| assert_includes bytes, marker, "the fixture does not hold #{marker}" }
-  end
-
-  def assert_no_marker_in_database_files
-    bytes = database_bytes
-    [ MARKER_A, MARKER_B, MARKER_C ].each { |marker| refute_includes bytes, marker, "#{marker} survived the scrub" }
-  end
-
-  def rows(sql)
-    database = SQLite3::Database.new(@copy_path)
-    database.execute(sql)
-  ensure
-    database&.close
-  end
-
-  def scalar(sql) = rows(sql).dig(0, 0)
 end

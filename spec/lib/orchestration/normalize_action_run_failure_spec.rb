@@ -131,6 +131,49 @@ RSpec.describe Orchestration::NormalizeActionRunFailure do
       end
     end
 
+    # ANTHROPIC_API_KEY is gone (GH #268, R4), so building a Claude model raises RubyLLM::ConfigurationError, which is a
+    # StandardError but not a RubyLLM::Error. Its message embeds an initializer snippet that names the removed variable.
+    context "when the provider is not configured" do
+      let(:model) { "claude-haiku-4-5" }
+      let(:error) do
+        RubyLLM::ConfigurationError.new(
+          "Anthropic provider is not configured. Add this to your initialization:\n\n" \
+          "RubyLLM.configure do |config|\n  config.anthropic_api_key = ENV['ANTHROPIC_API_KEY']\nend"
+        )
+      end
+
+      it "reports a one-line summary naming the provider, without the initializer snippet" do
+        result = described_class.new(error:, action_run:, raw_content: nil).normalize
+
+        expect(result.summary).to match(/\A[^\n]*Anthropic provider is not configured(?!.*(?:RubyLLM\.configure|ANTHROPIC_API_KEY))[^\n]*\z/)
+      end
+
+      it "reports the first sentence only and no details" do
+        result = described_class.new(error:, action_run:, raw_content: nil).normalize
+
+        expect(result.summary).to eq("Anthropic provider is not configured")
+        expect(result.details).to be_nil
+      end
+    end
+
+    context "when the provider is not configured and the first line ends in a colon" do
+      let(:model) { "mistral-small-latest" }
+      let(:error) { RubyLLM::ConfigurationError.new("Mistral provider is not configured:\nRubyLLM.configure do |config|\nend") }
+
+      it "drops the colon" do
+        expect(described_class.new(error:, action_run:, raw_content: nil).normalize.summary).to eq("Mistral provider is not configured")
+      end
+    end
+
+    context "when the provider is not configured in a single sentence" do
+      let(:model) { "gpt-4o" }
+      let(:error) { RubyLLM::ConfigurationError.new("OpenAI provider is not configured.") }
+
+      it "keeps it whole" do
+        expect(described_class.new(error:, action_run:, raw_content: nil).normalize.summary).to eq("OpenAI provider is not configured.")
+      end
+    end
+
     context "when the failure is invalid model output" do
       let(:model) { "claude-haiku-4-5" }
       let(:error) do

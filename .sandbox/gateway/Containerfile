@@ -3,18 +3,14 @@ FROM debian:trixie-slim
 ARG NONO_VERSION=0.84.0
 ARG NONO_SHA256_ARM64=537361bf7d6d442e393f7879c7dd0867a451141a0f7523857c5da068fe7a5d11
 ARG NONO_SHA256_AMD64=2d113ca50d83caf8c8ce3e04a7cc563c5a7e27056f591eaf44dc0d555baf7b85
-# The 1Password CLI reads the credentials nono injects (see op-read.sh).
-ARG OP_VERSION=2.42.0
-ARG OP_SHA256_ARM64=e56c379fabafb393ce699258e484694abe464870fb41f35ce1b5c3f17868ba61
-ARG OP_SHA256_AMD64=261fe3844a43e7e83a3d85e8a9f36411729436a1d3add1dc7dd46cbbceebe9e5
 
 # socat relays the host's Ollama to the agents (see entrypoint.sh).
 RUN set -eux; \
     apt-get update; \
-    apt-get install --no-install-recommends -y bash ca-certificates curl jq socat unzip; \
+    apt-get install --no-install-recommends -y bash ca-certificates curl socat; \
     case "$(dpkg --print-architecture)" in \
-      arm64) nono_target="aarch64-unknown-linux-gnu"; nono_sha256="${NONO_SHA256_ARM64}"; op_arch="arm64"; op_sha256="${OP_SHA256_ARM64}" ;; \
-      amd64) nono_target="x86_64-unknown-linux-gnu"; nono_sha256="${NONO_SHA256_AMD64}"; op_arch="amd64"; op_sha256="${OP_SHA256_AMD64}" ;; \
+      arm64) nono_target="aarch64-unknown-linux-gnu"; nono_sha256="${NONO_SHA256_ARM64}" ;; \
+      amd64) nono_target="x86_64-unknown-linux-gnu"; nono_sha256="${NONO_SHA256_AMD64}" ;; \
       *) echo "Unsupported architecture for nono: $(dpkg --print-architecture)" >&2; exit 1 ;; \
     esac; \
     cd /tmp; \
@@ -24,14 +20,11 @@ RUN set -eux; \
     tar -xzf "${nono_asset}" nono; \
     install -m 0755 nono /usr/local/bin/nono; \
     nono --version; \
-    op_asset="op_linux_${op_arch}_v${OP_VERSION}.zip"; \
-    curl -fsSL -o "${op_asset}" "https://cache.agilebits.com/dist/1P/op2/pkg/v${OP_VERSION}/${op_asset}"; \
-    echo "${op_sha256}  ${op_asset}" | sha256sum --check; \
-    unzip -q "${op_asset}" op; \
-    install -m 0755 op /usr/local/bin/op; \
-    op --version; \
     find /var/lib/apt/lists /tmp -mindepth 1 -delete
 
-COPY --chmod=0755 op-read.sh /usr/local/bin/gateway-op-read
+# The host pushes credentials into the /run/creds tmpfs (gateway-cred-store); nono reads them through
+# gateway-cred-read. The image has no 1Password CLI and no USER line: the tmpfs is root-owned, mode 700.
+COPY --chmod=0755 cred-store.sh /usr/local/bin/gateway-cred-store
+COPY --chmod=0755 cred-read.sh /usr/local/bin/gateway-cred-read
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/gateway-entrypoint
 ENTRYPOINT ["/usr/local/bin/gateway-entrypoint"]

@@ -5,6 +5,5 @@ RubyLLM.configure do |config|
   config.openai_api_key    = 'test-key' if config.openai_api_key.blank?
   config.mistral_api_key   = 'test-key' if config.mistral_api_key.blank?
   config.gemini_api_key    = 'test-key' if config.gemini_api_key.blank?
-  config.anthropic_api_key = 'test-key' if config.anthropic_api_key.blank?
   config.ollama_api_base   = LlmTestBackend.api_base
 end

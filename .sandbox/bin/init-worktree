@@ -88,8 +88,8 @@ db_helper="${db_helper:-$repo_root/.sandbox/bin/db_helper}"
 # untracked local files the app needs, mainly the dev databases, listed in
 # .worktreeinclude -- the same list Claude Code uses for its own worktrees.
 # Secrets (.env*, credentials.json, *token.yaml) are skipped even when listed,
-# as defence: Gmail and Drive keep their tokens in the database, and the
-# container's credentials come from SANDBOX_OP_ENVIRONMENT. Existing
+# as defence: Gmail and Drive keep their tokens in the database, and agents get
+# no 1Password value (the gateway's credentials come from load-credentials). Existing
 # files are never overwritten. Only for a fresh clone, and never through a
 # symlink: when the branch already exists its files are agent-authored.
 # True when no existing component of the path, from the clone down, is a
@@ -131,11 +131,6 @@ install_sandbox_files() {
 
     source="$repo_root/$entry"
     destination="$worktree_path/$entry"
-    # A link would make the scrub open its target, i.e. empty the primary's real tables.
-    if [[ -L "$source" ]]; then
-      printf 'Warning: refusing to copy %s: it is a symlink.\n' "$source" >&2
-      continue
-    fi
     [[ -e "$source" && ! -e "$destination" ]] || continue
 
     if ! clone_path_is_plain "$destination"; then
@@ -143,66 +138,8 @@ install_sandbox_files() {
       continue
     fi
     mkdir -p "$(dirname "$destination")"
-    copy_scrubbed "$source" "$destination"
+    cp -R "$source" "$destination"
   done < "$include_list"
-}
-
-# The SQLite database files in the copy of an entry: the entry itself, or every *.sqlite3 under it.
-sqlite_files() {
-  local source="$1" temporary="$2"
-
-  if [[ -d "$source" ]]; then
-    find "$temporary" -type f ! -type l -name '*.sqlite3' -print0 | sort -z
-  elif [[ -f "$source" && ! -L "$source" && "$source" == *.sqlite3 ]]; then
-    printf '%s\0' "$temporary"
-  fi
-}
-
-# RAILS_MASTER_KEY reaches the agents, so a clone must not hold a decryptable Google token (GH #268). The entry is
-# staged in a private host directory outside the clone, every SQLite database in it is scrubbed there, and only then is
-# it moved into place: an interrupted init never leaves an unscrubbed database in the clone.
-scrub_staging_directory=""
-copy_scrubbed() {
-  local source="$1" destination="$2"
-  local temporary
-  local tables_file="$repo_root/.sandbox/scrubbed_tables"
-  local database final_path leftover
-
-  if [[ -z "$scrub_staging_directory" ]]; then
-    scrub_staging_directory="$(mktemp -d "${TMPDIR:-/tmp}/init-worktree-scrub.XXXXXX")"
-    chmod 700 "$scrub_staging_directory"
-  fi
-  temporary="$scrub_staging_directory/entry"
-  rm -rf "$temporary"
-  cp -R "$source" "$temporary"
-  # A link in a copied directory could point at a real database: the scrub must never follow it, so it is not kept.
-  if [[ -d "$temporary" ]]; then
-    while IFS= read -r -d '' database; do
-      rm -f -- "$database"
-      printf 'Warning: removed %s from the clone: a symlinked database is not copied\n' "$destination${database#"$temporary"}" >&2
-    done < <(find "$temporary" -type l -name '*.sqlite3*' -print0)
-  fi
-  while IFS= read -r -d '' database; do
-    final_path="$destination${database#"$temporary"}"
-    if "$db_helper" scrub_database "$database" "$tables_file" >/dev/null 2>&1 \
-      && [[ ! -e "$database-wal" && ! -e "$database-shm" ]]; then
-      continue
-    fi
-    for leftover in "$database" "$database-wal" "$database-shm" "$database-journal"; do
-      rm -f "$leftover"
-    done
-    printf 'Warning: removed %s from the clone: could not scrub its Google OAuth tokens\n' "$final_path" >&2
-  done < <(sqlite_files "$source" "$temporary")
-  # A scrub that failed on the entry itself removed it.
-  if [[ -e "$temporary" ]]; then mv "$temporary" "$destination"; fi
-  rm -rf "$temporary"
-}
-
-remove_scrub_staging() {
-  if [[ -n "$scrub_staging_directory" ]]; then
-    rm -rf -- "$scrub_staging_directory"
-    scrub_staging_directory=""
-  fi
 }
 
 configure_worktree_ruby() {
@@ -315,15 +252,7 @@ remove_partial_clone() {
     rm -rf -- "$worktree_path"
   fi
 }
-cleanup_on_exit() {
-  remove_scrub_staging
-  remove_partial_clone
-}
-trap cleanup_on_exit EXIT
-# A signal exits through the EXIT trap, which removes the staging directory (and a partial clone).
-trap 'exit 143' TERM
-trap 'exit 129' HUP
-trap 'exit 130' INT
+trap remove_partial_clone EXIT
 
 if [[ -e "$worktree_path" || -L "$worktree_path" ]]; then
   # The registry decides what an existing path is; nothing runs in it.
@@ -359,7 +288,6 @@ if [[ "$open_zed" == true ]]; then
 else
   # From the primary, as attach-worktree requires; the clone is done, so the
   # EXIT trap has nothing left to clean up.
-  remove_scrub_staging
-  trap - EXIT TERM HUP INT
+  trap - EXIT
   exec "$attach_worktree" "$container_identifier"
 fi

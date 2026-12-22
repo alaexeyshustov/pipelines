@@ -118,7 +118,7 @@ The Google OAuth token of one grant (ADR 0022). `GoogleOauthToken`, read and wri
 | token | TEXT | NO | googleauth's token JSON, encrypted (`encrypts :token`) |
 | created_at, updated_at | DATETIME | NO | |
 
-`store` is an atomic upsert on `key`: concurrent refreshes leave one row, and the last write wins. A grant is shared by every Gmail connector. `init-worktree` empties this table in a sandbox clone's copy of the database (`.sandbox/scrubbed_tables`).
+`store` is an atomic upsert on `key`: concurrent refreshes leave one row, and the last write wins. A grant is shared by every Gmail connector. A sandbox clone's copy of the database keeps the row, but its token is unreadable there: agents never get `RAILS_MASTER_KEY`.
 
 ---
 

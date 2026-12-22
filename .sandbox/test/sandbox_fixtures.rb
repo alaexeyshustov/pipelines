@@ -2,23 +2,22 @@ require "fileutils"
 require "openssl"
 
 # The user-supplied part of ~/.config/pipelines-sandbox: a dedicated P-256 CA
-# (PKCS#8 key) and a 1Password service-account token. Everything is fake and
-# written into a temporary HOME. Not a *_test.rb file, so the suite loop skips it.
+# (PKCS#8 key). Everything is fake and written into a temporary HOME. The
+# gateway's credentials are not on disk: `sandbox-network load-credentials`
+# pushes them from 1Password (GH #268). Not a *_test.rb file, so the suite
+# loop skips it.
 module SandboxFixtures
-  OP_TOKEN = "ops_test".freeze
-
   module_function
 
   def state_dir(home) = File.join(home, ".config", "pipelines-sandbox")
 
-  # Creates the state directory (700), ca/ca-cert.pem, ca/ca-key.pem (600) and
-  # op-token (600). Returns the state directory.
-  def install(home, token: OP_TOKEN)
+  # Creates the state directory (700), ca/ca-cert.pem and ca/ca-key.pem (600).
+  # Returns the state directory.
+  def install(home)
     dir = state_dir(home)
     FileUtils.mkdir_p(File.join(dir, "ca"))
     File.chmod(0o700, File.join(home, ".config"), dir)
     write_ca(File.join(dir, "ca"))
-    write_secret(File.join(dir, "op-token"), "#{token}\n")
     dir
   end
 

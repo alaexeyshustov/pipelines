@@ -29,6 +29,15 @@
 #   STUB_PODMAN_VOLUMES=<a,b,..>       names printed by `volume ls`
 #   STUB_PODMAN_IMAGES=<repo:tag,..>   tags printed by `image list`
 #   STUB_PODMAN_IMAGE_USERS=<repo:tag=name,..>   containers printed by `container list --filter ancestor=<repo:tag>`
+#   STUB_PODMAN_STDIN_LOG=<file>       append the stdin of each `exec -i` (the credential batch), verbatim
+#   STUB_PODMAN_OP_ENV_LOG=<file>      append "<first two arguments>\t<NAME>" for each OP_* variable a call saw
+#   STUB_PODMAN_STORE_FAILURE=true     `exec -i ... gateway-cred-store` fails with a names-only message
+#
+# The gateway's credential store (stateful, like the tmpfs it stands for; needs STUB_PODMAN_STATE_DIR):
+#   `exec -i <gateway> gateway-cred-store NAME...` reads "NAME BASE64" lines and a closing "END <count>",
+#       refuses a batch whose trailer is missing or wrong, and records the NAMES (never the values) it got.
+#   `exec <gateway> gateway-cred-read --check ... NAME` succeeds only for a recorded NAME.
+#   Creating (`run`), removing (`rm`) or starting the gateway empties the store, as it empties the tmpfs.
 
 require "json"
 require "fileutils"
@@ -44,6 +53,10 @@ NETWORK_LABEL = "io.pipelines.sandbox.network"
 
 if (log = ENV["STUB_PODMAN_LOG"])
   File.open(log, "a") { _1.puts ARGV.join(" ") }
+end
+
+if (log = ENV["STUB_PODMAN_OP_ENV_LOG"])
+  File.open(log, "a") { |file| ENV.keys.grep(/\AOP_/).sort.each { file.puts "#{ARGV.first(2).join(" ")}\t#{_1}" } }
 end
 
 abort "Cannot connect to Podman: the machine is not running" if ENV["STUB_PODMAN_DOWN"] == "true"
@@ -155,6 +168,7 @@ def container_inspect(args)
 end
 
 def run_container(args)
+  clear_credentials if option_values(args, "--name").first == GATEWAY
   if (log = ENV["STUB_PODMAN_ENV_LOG"])
     option_values(args, "--env").reject { _1.include?("=") }.each do |name|
       File.open(log, "a") { _1.write("#{name}=#{ENV[name]}\0") }
@@ -172,7 +186,49 @@ def run_container(args)
 end
 
 def remove(args)
-  args.reject { _1.start_with?("-") || _1.match?(/\A\d+\z/) }.each { remove_container(_1) }
+  args.reject { _1.start_with?("-") || _1.match?(/\A\d+\z/) }.each do |name|
+    clear_credentials if name == GATEWAY
+    remove_container(name)
+  end
+end
+
+def credentials_dir = File.join(STATE_DIR.to_s, "credentials")
+
+def clear_credentials
+  FileUtils.rm_rf(credentials_dir) if STATE_DIR
+end
+
+def credential_loaded?(name)
+  STATE_DIR.nil? || File.exist?(File.join(credentials_dir, name.to_s))
+end
+
+# exec [-i] <container> <command> [args]: only the gateway's credential commands are modelled.
+def exec_in_container(args)
+  rest = args.drop(1)
+  interactive = rest.first == "-i"
+  rest.shift if interactive
+  rest.shift
+  case rest.first
+  when "gateway-cred-store" then store_credentials(rest.drop(1), interactive)
+  when "gateway-cred-read" then exit(credential_loaded?(rest.last) ? 0 : 1)
+  end
+end
+
+def store_credentials(allowed, interactive)
+  input = interactive ? $stdin.read : ""
+  File.open(ENV["STUB_PODMAN_STDIN_LOG"], "a") { _1.write(input) } if ENV["STUB_PODMAN_STDIN_LOG"]
+  abort "gateway-cred-store: refused #{allowed.first}" if ENV["STUB_PODMAN_STORE_FAILURE"] == "true"
+
+  lines = input.lines(chomp: true)
+  trailer = lines.pop.to_s
+  abort "gateway-cred-store: the batch has no END trailer" unless trailer.match?(/\AEND \d+\z/)
+  abort "gateway-cred-store: the batch has #{lines.size} entries, not #{trailer.split.last}" unless trailer.split.last.to_i == lines.size
+  names = lines.map { _1.split(" ", 2).first }
+  abort "gateway-cred-store: #{(names - allowed).first} is not an allowed name" unless (names - allowed).empty?
+  return unless STATE_DIR
+
+  FileUtils.mkdir_p(credentials_dir)
+  names.each { FileUtils.touch(File.join(credentials_dir, _1)) }
 end
 
 def machine(args)
@@ -258,12 +314,14 @@ when "exists"
 when "rm" then remove(args.drop(1))
 when "stop" then set_status(args.last, "exited")
 when "start"
+  clear_credentials if args.last == GATEWAY
   set_status(args.last, "running")
 when "exec"
   case ENV["STUB_PODMAN_GATEWAY_UNREADY"]
   when "exited" then set_status(args[1], "exited"); exit 1
   when "true" then exit 1
   end
+  exec_in_container(args)
 when "run" then run_container(args.drop(1))
 else
   abort "Unexpected podman command: #{args.join(" ")}"

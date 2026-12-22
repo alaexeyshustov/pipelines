@@ -1,6 +1,0 @@
-# Tables init-worktree empties in the clone's copy of each SQLite database (db_helper scrub_database, GH #268).
-# RAILS_MASTER_KEY reaches the agents, so anything they could decrypt and exfiltrate must not travel with the copy.
-# spec/db/scrubbed_tables_spec.rb fails when a table with encrypted attributes is neither listed here nor allowlisted.
-google_oauth_tokens
-# ruby_llm-mcp's stored OAuth credentials for MCP servers (an encrypted table of the gem, found by the spec below)
-ruby_llm_mcp_credentials

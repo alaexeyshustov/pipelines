@@ -18,8 +18,8 @@ running Claude Code with `--dangerously-skip-permissions` against that clone.
 ```bash
 gem install dry-cli sqlite3            # once per host Ruby
 claude setup-token                     # once per host; save to ~/.claude-container/oauth-token
-# once per host: egress CA and 1Password service-account op-token in ~/.config/pipelines-sandbox
-# (commands in .sandbox/docs/sandbox-network.md)
+# once per host: the egress CA in ~/.config/pipelines-sandbox, and `eval "$(op signin)"` before attaching
+# (the gateway's credentials are pushed by `sandbox-network load-credentials`; see .sandbox/docs/sandbox-network.md)
 .sandbox/bin/init-worktree 42          # clone + branch for GitHub issue #42, then attaches
 .sandbox/bin/init-worktree --zed 42    # same, but opens Zed instead of attaching
 .sandbox/bin/attach-worktree 42        # claude-matt (default); inside Herdr it is detected as claude
@@ -56,15 +56,16 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
   volume, and the secrets (`.env`, `.env.*`, `credentials.json`,
   `*token.yaml`). A basename filter in `init-worktree` enforces this;
   `.worktreeinclude` stays as is because Claude Code's host worktrees still
-  use it. Secrets reach the container through `SANDBOX_OP_ENVIRONMENT`
-  (1Password Environment, #334). Worktrees created earlier keep their copies.
+  use it. Agents get no 1Password secrets (ADR 0004): the gateway's three
+  credentials come from `sandbox-network load-credentials`. Worktrees created
+  earlier keep their copies.
 - **Guards** are baked into the image as Claude Code managed settings
   (`/etc/claude-code/managed-settings.json`) plus the Ruby hook
   `/usr/local/lib/claude-hooks/guard-bash`, sourced from
   `profiles/lib/claude/`. `/root/.claude` is an agent-writable volume, so it
   cannot hold them. They deny Reads of `credentials.json`, `*token.yaml` and
   `config/*.key` (`.env*` and `storage/**` stay readable: worktrees get no
-  `.env*`, and keys come from the 1Password Environment); block force pushes,
+  `.env*`, and agents get no 1Password value); block force pushes,
   `reset --hard`, `clean -f`, `branch -D`, `checkout .` and `restore .`; and
   ask before any `git push` or `gh` write. Probe (2026-11-24, Claude Code
   2.1.303): managed settings load, a hook `ask` is honoured under
@@ -108,4 +109,4 @@ for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done   # every test fi
 - Old gateway images (`localhost/pipelines-sandbox-gateway:<fingerprint>`) are
   not pruned.
 - Rotating the PAT only reaches existing sandboxes through `recreate-worktree`.
-  *Superseded by ADR 0004: a rotated secret takes effect within 15 minutes, with no recreate.*
+  *Superseded by ADR 0004: agents get no 1Password secrets; a rotated gateway secret takes effect at the next `load-credentials` push (agents see it within 30 s), with no recreate.*

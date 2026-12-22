@@ -6,7 +6,7 @@ A Rails 8.1 multi-agent pipeline management system. Integration with Gmail and Y
 
 - **Ruby 4.0 / Rails 8.1**
 - **SQLite** + **sqlite-vec** via the **neighbor** gem — persistence and vector embeddings
-- **RubyLLM** — multi-provider LLM client (Mistral, OpenAI, Gemini, Anthropic)
+- **RubyLLM** — multi-provider LLM client (Mistral, OpenAI, Gemini)
 - **Async** — concurrent email fetching
 - **dry-cli** — CLI interface
 - **Falcon** — web server (replaces Puma due to Ruby 4.0 compatibility)
@@ -38,7 +38,6 @@ cp .env.example .env   # then fill in your keys
 MISTRAL_API_KEY=
 OPENAI_API_KEY=
 GEMINI_API_KEY=
-ANTHROPIC_API_KEY=
 OLLAMA_API_BASE=          # optional local models, e.g. http://localhost:11434/v1; use ids like ollama/qwen3 (docs/local_models.md)
 
 # Vector search (Ollama; `ollama pull qwen3-embedding:0.6b`). Production uses EMBEDDING_MODEL=mistral-embed (ADR 0014).

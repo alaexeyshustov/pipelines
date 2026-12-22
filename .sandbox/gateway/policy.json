@@ -245,45 +245,41 @@
   "credential_capture": {
     "github_api": {
       "command": [
-        "/usr/local/bin/gateway-op-read",
+        "/usr/local/bin/gateway-cred-read",
         "--prefix",
         "github_pat_",
-        "pipelines",
         "GH_TOKEN"
       ],
-      "timeout_secs": 15,
-      "cache_ttl_secs": 900
+      "timeout_secs": 5,
+      "cache_ttl_secs": 30
     },
     "github_git": {
       "command": [
-        "/usr/local/bin/gateway-op-read",
+        "/usr/local/bin/gateway-cred-read",
         "--prefix",
         "github_pat_",
         "--basic",
         "x-access-token",
-        "pipelines",
         "GH_TOKEN"
       ],
-      "timeout_secs": 15,
-      "cache_ttl_secs": 900
+      "timeout_secs": 5,
+      "cache_ttl_secs": 30
     },
     "openai": {
       "command": [
-        "/usr/local/bin/gateway-op-read",
-        "pipelines",
+        "/usr/local/bin/gateway-cred-read",
         "OPENAI_API_KEY"
       ],
-      "timeout_secs": 15,
-      "cache_ttl_secs": 900
+      "timeout_secs": 5,
+      "cache_ttl_secs": 30
     },
     "mistral": {
       "command": [
-        "/usr/local/bin/gateway-op-read",
-        "pipelines",
+        "/usr/local/bin/gateway-cred-read",
         "MISTRAL_API_KEY"
       ],
-      "timeout_secs": 15,
-      "cache_ttl_secs": 900
+      "timeout_secs": 5,
+      "cache_ttl_secs": 30
     }
   }
 }

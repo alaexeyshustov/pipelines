@@ -1,11 +1,13 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Manual end-to-end check of the egress gateway (GH #267) on the rootful Podman
-# machine. Not part of the *_test.rb suite: it needs the real CA and the 1Password
-# service-account op-token in ~/.config/pipelines-sandbox, builds/reconciles the
-# real gateway, and runs one disposable agent.
+# Manual end-to-end check of the egress gateway (GH #267, #268) on the rootful Podman
+# machine. Not part of the *_test.rb suite: it needs the real CA in ~/.config/pipelines-sandbox
+# and a signed-in 1Password CLI in this shell (`eval "$(op signin)"`), builds/reconciles the
+# real gateway, pushes its credentials with `sandbox-network load-credentials`, and runs one
+# disposable agent. The gateway never talks to 1Password.
 #
+#   eval "$(op signin)"
 #   ruby .sandbox/test/integration/sandbox_network_integration.rb <agent-image-tag>
 #
 # Run it from the primary checkout. Prints PASS/FAIL per check; exits 1 on any FAIL.
@@ -23,6 +25,9 @@ GATEWAY = "pipelines-sandbox-gateway"
 LABEL = "io.pipelines.sandbox.egress=gateway"
 AGENT = "pipelines-nettest-#{Process.pid}"
 TABLE = "inet pipelines_sandbox"
+CREDENTIALS_DIR = SandboxNetwork::CREDENTIALS_DIR
+ENVIRONMENT = ENV.fetch("SANDBOX_OP_ENVIRONMENT", "pipelines")
+STARTED_AT = Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 IMAGE = ARGV.fetch(0) { abort "Usage: ruby #{$PROGRAM_NAME} <agent-image-tag>" }
 
@@ -45,7 +50,37 @@ def credential_references
 end
 
 # The real value, read inside the gateway; it never touches argv on the host.
-def gateway_value(arguments) = podman("exec", GATEWAY, "gateway-op-read", *arguments).first
+def gateway_value(arguments) = podman("exec", GATEWAY, "gateway-cred-read", *arguments).first
+
+# Reads 1Password on the host and pushes the gateway's three credentials into /run/creds. A started
+# or recreated gateway holds nothing, so this runs before the first agent and after every gateway restart.
+def push_credentials
+  _, stderr, ok = run(HELPER, "load-credentials")
+  abort "load-credentials failed (run `eval \"$(op signin)\"` first?): #{stderr}" unless ok
+end
+
+# Secret NAMES in the Environment, read on the host without --reveal: no value is ever printed.
+def environment_names
+  names, _, ok = run("op", "environment", "secret", "list", ENVIRONMENT, "--format=json")
+  ok ? JSON.parse(names).map { _1.fetch("name") } : nil
+end
+
+# true when any of the values appears in the text (fixed-string match, no value in argv).
+def leaks?(text, values) = values.any? { !_1.empty? && text.include?(_1) }
+
+# Requests api.github.com/user with the phantom every `step` seconds until it is injected (200) or `limit`
+# passes. Returns [seconds waited, last status]; seconds is nil when it never worked.
+def poll_until_injected(limit: 40, step: 5)
+  waited = 0
+  loop do
+    code = http_code("-H", "Authorization: Bearer #{PHANTOMS.fetch("GH_TOKEN")}", "https://api.github.com/user")
+    return [ waited, code ] if code == "200"
+    return [ nil, code ] if waited >= limit
+
+    sleep step
+    waited += step
+  end
+end
 
 # true when the shell pipeline succeeds (grep found a match).
 def shell(command) = run("sh", "-c", command).last
@@ -89,7 +124,7 @@ def machine_name = JSON.parse(podman("machine", "inspect").first).first.fetch("N
 
 def start_agent
   _, stderr, ok = run(HELPER, "run-agent", AGENT, "--detach", "--platform", "linux/amd64",
-                      "--publish", "127.0.0.1::3000", "--entrypoint", "bash", IMAGE, "-c", AGENT_SCRIPT)
+                      "--publish", "127.0.0.1::3000", "--entrypoint", "bash", "--", IMAGE, "-c", AGENT_SCRIPT)
   abort "run-agent failed: #{stderr}" unless ok
   wait_for_server
 end
@@ -110,6 +145,7 @@ agents = running.split - [GATEWAY]
 abort "Refusing to run while agents are running: #{agents.join(", ")}" unless agents.empty?
 
 begin
+  push_credentials
   start_agent
   puts "Agent #{AGENT} (#{IMAGE}) is up"
 
@@ -184,13 +220,20 @@ begin
     [body == "sandbox-ok", mapping]
   end
 
-  # Credential injection (GH #268). Needs the real service account in op-token
-  # and GH_TOKEN, OPENAI_API_KEY and MISTRAL_API_KEY in the pipelines Environment; the agent holds only phantoms.
+  # Credential injection (GH #268). Needs GH_TOKEN, OPENAI_API_KEY and MISTRAL_API_KEY in the pipelines
+  # Environment and an `op` signed in on this host; the agent holds only phantoms.
   check("the agent's environment holds each phantom, no OP_ variable and no op binary") do
     environment = agent("env").first.lines(chomp: true).to_h { _1.split("=", 2) }
     phantoms_ok = PHANTOMS.all? { |name, value| environment[name] == value }
     _, has_op = agent("bash", "-c", "command -v op")
     [phantoms_ok && environment.keys.grep(/\AOP_/).empty? && !has_op, environment.keys.grep(/\AOP_/).join(",")]
+  end
+
+  # R1: the agent holds no 1Password value. The names come from op on the host, without --reveal.
+  check("the agent's environment holds no Environment secret except the three phantom names") do
+    names = environment_names
+    present = names && ((agent("env").first.lines.map { _1.split("=", 2).first } & names) - PHANTOMS.keys)
+    [names && present.empty?, names ? "unexpected #{present.join(",")}" : "op environment secret list failed; run `eval \"$(op signin)\"`"]
   end
 
   check("no real credential value is in the agent's environment, filesystem, or the gateway's logs") do
@@ -215,13 +258,51 @@ begin
     [found.empty?, found.join(", ")]
   end
 
-  # run-agent already reconciled the gateway, so ensure would find it running and
-  # unchanged and skip the credential checks; a stopped gateway makes it start
-  # the gateway and run them. A restart keeps the container Id.
-  check("ensure against the real service account prints no credential warning") do
+  check("the gateway's logs and podman events carry no credential value") do
+    values = credential_references.values.map { gateway_value(_1) }.reject(&:empty?)
+    logs = podman("logs", GATEWAY).then { _1[0] + _1[1] }
+    events = podman("events", "--since", STARTED_AT, "--until", "now", "--filter", "container=#{GATEWAY}", "--format", "json").first
+    [!values.empty? && !leaks?(logs, values) && !leaks?(events, values), "values #{values.size}"]
+  end
+
+  check("/run/creds is mode 700 and a tmpfs with nosuid, nodev and noexec, and is absent in the agent") do
+    mode, = podman("exec", GATEWAY, "stat", "-c", "%a", CREDENTIALS_DIR)
+    mounts, = podman("exec", GATEWAY, "cat", "/proc/mounts")
+    mount = mounts.lines.find { _1.split[1] == CREDENTIALS_DIR }.to_s.split
+    options = mount[3].to_s.split(",")
+    _, in_agent = agent("test", "-e", CREDENTIALS_DIR)
+    ok = mode.strip == "700" && mount[2] == "tmpfs" && %w[nosuid nodev noexec].all? { options.include?(_1) } && !in_agent
+    [ok, "mode #{mode.strip}, #{mount[2]}, #{options.join(",")}, in agent #{in_agent}"]
+  end
+
+  check("the gateway has no op and no jq") do
+    _, _, has_op = podman("exec", GATEWAY, "bash", "-c", "command -v op")
+    _, _, has_jq = podman("exec", GATEWAY, "bash", "-c", "command -v jq")
+    [!has_op && !has_jq, "op #{has_op}, jq #{has_jq}"]
+  end
+
+  # A started gateway holds nothing (tmpfs): ensure says so and does not read or check a credential, requests get
+  # 503 with managed_credential_unavailable, and the next push makes them work. The stop empties /run/creds, so
+  # every injection check below needs the push at the end of this block. A restart keeps the container Id.
+  check("a gateway started by ensure warns that it holds no credentials, and requests get 503 until the next push") do
     podman("stop", "--time", "2", GATEWAY)
     _, stderr, ok = run(HELPER, "ensure")
-    [ok && !stderr.match?(/^Warning: credential \S+ is unavailable/), stderr.strip]
+    _, _, readable = podman("exec", GATEWAY, "gateway-cred-read", "--check", "GH_TOKEN")
+    code = http_code("-H", "Authorization: Bearer #{PHANTOMS.fetch("GH_TOKEN")}", "https://api.github.com/user")
+    logs = podman("logs", GATEWAY).then { _1[0] + _1[1] }
+    unavailable = logs.include?("managed_credential_unavailable")
+    warned = stderr.include?("the gateway holds no credentials") && !stderr.match?(/^Warning: credential \S+ is unavailable/)
+    [ok && warned && !readable && code == "503" && unavailable, "ensure #{ok}, warned #{warned}, readable #{readable}, status #{code}, logged #{unavailable}"]
+  end
+
+  # nono 0.84 may retry a failed capture at once or cache the failure for up to the TTL (30 s). Reported either
+  # way; if failures are cached, shorten the TTL and update the docs (D9).
+  check("after load-credentials the request is injected (200); reports whether nono retried at once or cached the failure") do
+    push_credentials
+    waited, code = poll_until_injected
+    behaviour = waited.nil? ? "never injected within 40s" : (waited.zero? ? "retried at once" : "cached the failure for about #{waited}s")
+    puts "      nono: #{behaviour}"
+    [!waited.nil?, "status #{code}, #{behaviour}"]
   end
 
   check("GET api.github.com/user with the phantom is injected (200), also through gh") do
@@ -266,33 +347,6 @@ begin
     logs = podman("logs", GATEWAY).then { _1[0] + _1[1] }
     denied = logs.lines.grep(/proxy request denied/).any? { _1.include?("host_denied") && _1.include?("example.com") }
     [code == "403" && denied, "status #{code}, logged #{denied}"]
-  end
-
-  # `op` runs in the gateway with the mounted token, as the capture wrapper does. Without --reveal
-  # the list carries no values, and only names are printed here.
-  op_in_gateway = lambda do |*arguments|
-    podman("exec", GATEWAY, "bash", "-c",
-           'OP_SERVICE_ACCOUNT_TOKEN="$(< /run/gateway/op-token)" OP_CACHE=false OP_CONFIG_DIR="$(mktemp -d)" op "$@"',
-           "op", *arguments)
-  end
-
-  check("the service-account token is mounted in the gateway and absent in the agent") do
-    _, _, mounted = podman("exec", GATEWAY, "test", "-e", "/run/gateway/op-token")
-    _, in_agent = agent("test", "-e", "/run/gateway/op-token")
-    [mounted && !in_agent, "mounted #{mounted}, in agent #{in_agent}"]
-  end
-
-  check("the service account sees no vault") do
-    vaults, _, listed = op_in_gateway.call("vault", "list", "--format=json")
-    count = listed ? JSON.parse(vaults).size : nil
-    [count&.zero?, "vaults #{count.inspect}"]
-  end
-
-  check("the service account reads the pipelines Environment (names only)") do
-    secrets, _, listed = op_in_gateway.call("environment", "secret", "list", "pipelines", "--format=json")
-    names = listed ? JSON.parse(secrets).map { _1.fetch("name") } : nil
-    missing = names ? credential_references.values.map(&:last).uniq - names : nil
-    [names && missing.empty?, names ? "names #{names.sort.join(",")}" : "list failed"]
   end
 
   check("ensure keeps the gateway Id") do

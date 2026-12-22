@@ -22,7 +22,8 @@ removed or kept for you.
 The egress gateway (pipelines-sandbox-gateway) and its network
 (pipelines-sandbox-net) are shared by every sandbox and are never touched;
 attach-worktree reconciles them. Rotating a secret in 1Password needs no
-recreate: the gateway re-reads it within 15 minutes.
+recreate: the next attach, or sandbox-network load-credentials, pushes it to the
+gateway, and agents see the new value within 30 seconds.
 
 Agent session history does not survive: the Claude home is a per-box volume
 and is removed with the box, so nothing an agent planted there carries over.

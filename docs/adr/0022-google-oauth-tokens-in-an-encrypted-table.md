@@ -14,7 +14,7 @@ Gmail and Drive read an OAuth client from `credentials.json` and kept their toke
 - **The store is `GoogleOauthTokenRepository`** (persistence layer): `load`, `store` (an atomic upsert, last write wins) and `delete`. A token that can't be decrypted raises `Emails::NotConfigured`, so the mail sync skips as it did with no `token.yaml`.
 - **It is injected from `config/`**: `config/initializers/emails.rb` sets `Emails::GmailAuth.token_store` inside `to_prepare`, the second case of ADR 0011's pattern (`Orchestration.prompt_resolver` is the first). A nil store is a wiring bug and raises a plain error, never `NotConfigured`.
 - **`GmailAuth.forget(key)`** deletes one key through the store, so Drive setup can replace a dead token.
-- **Sandboxes never get a usable token.** `RAILS_MASTER_KEY` reaches agents, so `init-worktree` empties `google_oauth_tokens` in the copy of the dev database (sandbox ADR 0003).
+- **Sandboxes never get a usable token.** The copy of the dev database keeps the encrypted row, which is unreadable without `RAILS_MASTER_KEY`, and agents never receive it (sandbox ADR 0003 and 0004).
 
 ## Consequences
 - The existing token is not imported: re-authorize once (Gmail, then Drive).

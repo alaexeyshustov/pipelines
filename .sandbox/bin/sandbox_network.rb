@@ -7,7 +7,9 @@
 # reaching anything else.
 #
 #   sandbox-network ensure                         reconcile network, gateway and firewall
-#   sandbox-network run-agent NAME PODMAN_ARGS...  ensure, then `podman run` an agent through the gateway
+#   sandbox-network load-credentials               read 1Password on the host, push the gateway's credentials (GH #268)
+#   sandbox-network run-agent NAME PODMAN_ARGS... -- IMAGE [COMMAND...]
+#                                                  ensure, then `podman run` an agent through the gateway
 #   sandbox-network fingerprint [--gateway]        print the agent (default) or gateway fingerprint
 #
 # Pure functions live in SandboxNetwork; the CLI only runs when this file is
@@ -60,11 +62,18 @@ module SandboxNetwork
     "MISTRAL_API_KEY" => "sandbox-phantom"
   }.freeze
   # run-agent refuses callers' environment names that are a PHANTOMS key (it would be overridden), start with OP_
-  # (1Password access, matched by this pattern) or contain * (could match either).
+  # (1Password access, matched by this pattern), are a Rails secret or contain * (could match any of them).
   OP_VARIABLE_PATTERN = /\AOP_/
-  # Seconds a credential check may take inside the gateway; macOS hosts have no timeout(1).
-  CHECK_TIMEOUT = "15"
-  OP_TOKEN_MOUNT = "/run/gateway/op-token"
+  # Agents never get these, and run-agent unsets them for podman: with the master key a copied database's
+  # encrypted columns would be readable (see ADR 0004).
+  RAILS_SECRET_VARIABLES = %w[RAILS_MASTER_KEY SECRET_KEY_BASE].freeze
+  ENVIRONMENT_NAME_PATTERN = /\A[A-Za-z_][A-Za-z0-9_]*\z/
+  # Boolean flags that may sit right before the `--` boundary: any other flag there could take `--` as its value.
+  BOUNDARY_SAFE_FLAGS = %w[-i -t -d -it -ti --interactive --tty --detach --rm].freeze
+  # The tmpfs the host pushes credentials into; gateway-cred-store writes it and gateway-cred-read reads it.
+  CREDENTIALS_DIR = "/run/creds"
+  CREDENTIAL_TMPFS = "#{CREDENTIALS_DIR}:rw,mode=0700,nosuid,nodev,noexec,size=1m"
+  MAX_CREDENTIAL_BYTES = 8192
   READY_SCRIPT = "exec 3<>/dev/tcp/127.0.0.1/3128 && exec 4<>/dev/tcp/127.0.0.1/11434"
   READY_ATTEMPTS = 30
   READY_INTERVAL = 0.2
@@ -175,7 +184,7 @@ module SandboxNetwork
     raise Error, "Invalid agent container name: #{name}"
   end
 
-  # CA and token
+  # CA and proxy token
 
   def validate_ca!(ca_dir)
     cert_path = File.join(ca_dir, "ca-cert.pem")
@@ -203,21 +212,6 @@ module SandboxNetwork
         chmod 600 #{ca_dir}/ca-key.pem
         openssl req -x509 -new -key #{ca_dir}/ca-key.pem -days 3650 -subj "/CN=pipelines-sandbox CA" -addext basicConstraints=critical,CA:TRUE -out #{ca_dir}/ca-cert.pem
     MESSAGE
-  end
-
-  # The 1Password service-account token the gateway's capture wrapper reads. It
-  # is the only secret the gateway holds; agents never see it.
-  def read_op_token!(path)
-    unless File.file?(path)
-      raise Error, "1Password service-account token not found: #{path}. Create a read-only service account for the pipelines Environment " \
-                   "(see .sandbox/docs/sandbox-network.md) and save its token there with mode 600; it must start with ops_"
-    end
-
-    require_private!(path, "1Password service-account token")
-    token = File.read(path).strip
-    return token if token.start_with?("ops_")
-
-    raise Error, "#{path} must hold a 1Password service-account token (ops_...)"
   end
 
   def require_private!(path, description)
@@ -254,7 +248,6 @@ module SandboxNetwork
   # running agents, a policy edit does not.
   # The proxy token is in both fingerprints: the gateway reads it once at
   # start and agents carry it in HTTPS_PROXY, so a new token replaces both.
-  # The op-token is in the gateway's only: agents never see it.
   def agent_fingerprint(gateway_ip:, ca_cert:, proxy_token:)
     Digest::SHA256.hexdigest(
       "#{JSON.generate(agent_args(gateway_ip: gateway_ip, ca_cert: ca_cert))}\0#{File.binread(ca_cert)}\0#{proxy_token}"
@@ -262,17 +255,16 @@ module SandboxNetwork
   end
 
   # Names the gateway's identity: the helper that builds it, its image sources
-  # (including the policy), the CA it signs with and its two tokens. The op-token
-  # is a single-file bind mount, which pins the file's inode at container start,
-  # so a token replaced by rename only reaches a gateway that is recreated.
-  def gateway_fingerprint(sandbox_dir:, ca_cert:, proxy_token:, op_token:)
+  # (including the policy and the credential scripts), the CA it signs with and
+  # its proxy token. The credentials are not part of it: the host pushes them.
+  def gateway_fingerprint(sandbox_dir:, ca_cert:, proxy_token:)
     files = [File.join(sandbox_dir, "bin", "sandbox-network"), File.join(sandbox_dir, "bin", "sandbox_network.rb")]
     files += Dir.glob(File.join(sandbox_dir, "gateway", "**", "*")).select { File.file?(_1) }.sort
     digest = Digest::SHA256.new
     files.each do |file|
       digest << file.delete_prefix("#{sandbox_dir}/") << "\0" << File.binread(file) << "\0"
     end
-    digest << File.binread(ca_cert) << "\0" << proxy_token << "\0" << op_token
+    digest << File.binread(ca_cert) << "\0" << proxy_token << "\0"
     digest.hexdigest
   end
 
@@ -309,20 +301,23 @@ module SandboxNetwork
 
   # Podman
 
+  # Podman never sees the caller's 1Password session or any other OP_* variable.
+  def podman_environment = ENV.keys.grep(OP_VARIABLE_PATTERN).to_h { [_1, nil] }
+
   def podman(*args, input: nil)
-    stdout, stderr, status = Open3.capture3("podman", *args, stdin_data: input.to_s)
+    stdout, stderr, status = Open3.capture3(podman_environment, "podman", *args, stdin_data: input.to_s)
     raise Error, "podman #{args.first(2).join(" ")} failed: #{stderr.strip}" unless status.success?
 
     stdout
   end
 
   def podman?(*args)
-    _, _, status = Open3.capture3("podman", *args)
+    _, _, status = Open3.capture3(podman_environment, "podman", *args)
     status.success?
   end
 
   def inspect_json(*args)
-    stdout, _, status = Open3.capture3("podman", *args)
+    stdout, _, status = Open3.capture3(podman_environment, "podman", *args)
     status.success? ? JSON.parse(stdout).first : nil
   end
 
@@ -360,13 +355,12 @@ module SandboxNetwork
     mounts = {
       File.join(state, "proxy-token") => "/run/gateway/token",
       File.join(state, "policy.json") => "/run/gateway/policy.json",
-      File.join(state, "op-token") => OP_TOKEN_MOUNT,
       File.join(state, "ca", "ca-cert.pem") => "/run/ca/ca-cert.pem",
       File.join(state, "ca", "ca-key.pem") => "/run/ca/ca-key.pem"
     }
     [
       "run", "--detach", "--name", GATEWAY, "--init", "--http-proxy=false",
-      "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m",
+      "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m", "--tmpfs", CREDENTIAL_TMPFS,
       "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--sysctl", "net.ipv4.ip_forward=0",
       "--network", "podman", "--network", "#{NETWORK}:ip=#{address}",
       "--label", "#{EGRESS_LABEL}=gateway", "--label", "#{CONFIG_LABEL}=#{fingerprint}",
@@ -382,7 +376,7 @@ module SandboxNetwork
     return if podman?("image", "exists", image)
 
     gateway_dir = File.join(SANDBOX_DIR, "gateway")
-    _, status = Process.wait2(Process.spawn("podman", "build", "--tag", image, gateway_dir, out: $stderr))
+    _, status = Process.wait2(Process.spawn(podman_environment, "podman", "build", "--tag", image, gateway_dir, out: $stderr))
     raise Error, "podman build of the gateway image failed" unless status.success?
   end
 
@@ -422,11 +416,12 @@ module SandboxNetwork
   def check_credentials(state)
     capture = JSON.parse(File.read(File.join(state, "policy.json"))).fetch("credential_capture", {})
     capture.each do |name, entry|
-      next if podman?("exec", GATEWAY, "timeout", CHECK_TIMEOUT, "gateway-op-read", "--check", *entry.fetch("command").drop(1))
+      command = entry.fetch("command").drop(1)
+      next if podman?("exec", GATEWAY, "gateway-cred-read", "--check", *command)
 
-      warn "Warning: credential #{name} is unavailable; requests that need it will get 503. " \
-           "Check the op-token, that the service account can read the Environment #{entry.fetch("command")[-2]}, that it holds exactly one secret #{entry.fetch("command").last} and, for GitHub, that the token is a fine-grained PAT " \
-           "(see .sandbox/docs/sandbox-network.md)"
+      warn "Warning: credential #{name} (#{command.last}) is unavailable; requests that need it will get 503. " \
+           "Run sandbox-network load-credentials, and check that the 1Password Environment holds exactly one #{command.last} " \
+           "(for GitHub, a fine-grained PAT; see .sandbox/docs/sandbox-network.md)"
     end
   end
 
@@ -434,8 +429,13 @@ module SandboxNetwork
   def warn_about_leftover_pat(state)
     return unless File.exist?(File.join(state, "gh-token"))
 
-    warn "Warning: #{File.join(state, "gh-token")} is no longer used; the gateway reads GitHub from 1Password. " \
+    warn "Warning: #{File.join(state, "gh-token")} is no longer used; the gateway's GitHub credential comes from 1Password through load-credentials. " \
          "Revoke that PAT and delete the file (see Migrating from gh-token in .sandbox/docs/sandbox-network.md)"
+  end
+
+  def warn_gateway_holds_no_credentials
+    warn "Warning: the gateway holds no credentials until the host pushes them, and requests that need one get 503. " \
+         "Run sandbox-network load-credentials (or attach-worktree)"
   end
 
   def wait_until_ready!
@@ -455,25 +455,97 @@ module SandboxNetwork
   end
 
   # Reconciles everything an agent depends on and returns the network's
-  # inspect data. Must run before every launch or attach: the firewall does
-  # not survive a VM reboot.
+  # inspect data and whether it created or started the gateway (which then
+  # holds no credentials). Must run before every launch or attach: the
+  # firewall does not survive a VM reboot.
   def ensure_all(state)
     ensure_rootful!
     machine = firewall_machine
     ca_dir = File.join(state, "ca")
     validate_ca!(ca_dir)
-    op_token = read_op_token!(File.join(state, "op-token"))
     warn_about_leftover_pat(state)
     snapshot_policy(state, File.join(SANDBOX_DIR, "gateway", "policy.json"))
     token = proxy_token(state)
     network = ensure_network
-    fingerprint = gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: File.join(ca_dir, "ca-cert.pem"), proxy_token: token, op_token: op_token)
+    fingerprint = gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: File.join(ca_dir, "ca-cert.pem"), proxy_token: token)
     started = ensure_gateway(network, fingerprint, state)
     wait_until_ready!
     network = inspect_network
     apply_firewall(machine, network.fetch("network_interface"))
-    check_credentials(state) if started
-    network
+    [network, started]
+  end
+
+  # Credentials (GH #268)
+
+  # The host's 1Password session reaches op only; op is read before the state directory,
+  # the lock or any podman call, so a failed read leaves everything as it was.
+  def read_environment_secrets(environment)
+    stdout, _, status = Open3.capture3("op", "environment", "secret", "list", environment, "--reveal", "--format=json")
+    raise Error, %(Could not read the 1Password Environment #{environment}. Run `eval "$(op signin)"` in this terminal and check that the 1Password Environment #{environment} exists, then run this again) unless status.success?
+
+    parse_secrets(stdout, environment)
+  rescue Errno::ENOENT
+    raise Error, "op is not installed; install the 1Password CLI and run `eval \"$(op signin)\"`"
+  end
+
+  # The json gem quotes the bad input in its messages, so none of them is passed on.
+  def parse_secrets(output, environment)
+    secrets = JSON.parse(output)
+    valid = secrets.is_a?(Array) && secrets.all? { _1.is_a?(Hash) && _1["name"].is_a?(String) }
+    return secrets if valid
+
+    raise Error, "op returned unreadable output for #{environment}"
+  rescue JSON::ParserError
+    raise Error, "op returned unreadable output for #{environment}"
+  end
+
+  # One secret per name: returns [{name => value}, warnings]. A missing or duplicated name,
+  # an empty value or one over 8 KiB is skipped with a warning that names it and never shows a value.
+  def select_credentials(secrets, names)
+    batch = {}
+    warnings = []
+    names.each do |name|
+      entries = secrets.select { _1["name"] == name }
+      value = entries.first&.dig("value")
+      problem =
+        if entries.empty? then "is missing from the 1Password Environment"
+        elsif entries.size > 1 then "appears #{entries.size} times in the 1Password Environment"
+        elsif value.nil? || value == "" then "is empty"
+        elsif !value.is_a?(String) then "is not text"
+        elsif value.match?(/[\r\n\0]/) then "contains a carriage return, line feed or NUL"
+        elsif value.bytesize > MAX_CREDENTIAL_BYTES then "is larger than #{MAX_CREDENTIAL_BYTES} bytes"
+        end
+      problem ? warnings << "#{name} #{problem}; it is not pushed" : batch[name] = value
+    end
+    [batch, warnings]
+  end
+
+  # What gateway-cred-store reads: "NAME BASE64" lines, then "END <count>".
+  def store_input(batch)
+    "#{batch.map { |name, value| "#{name} #{[value].pack("m0")}\n" }.join}END #{batch.size}\n"
+  end
+
+  def push_credentials(batch)
+    return if batch.empty?
+
+    podman("exec", "-i", GATEWAY, "gateway-cred-store", *PHANTOMS.keys.sort, input: store_input(batch))
+  end
+
+  # Reads the Environment on the host (unless SANDBOX_OP_ENVIRONMENT is empty), reconciles the gateway,
+  # pushes the three credentials and checks them. No agent is touched.
+  def load_credentials
+    environment = ENV.fetch("SANDBOX_OP_ENVIRONMENT", "pipelines")
+    secrets = read_environment_secrets(environment) unless environment.empty?
+    state = prepare_state_dir(state_dir)
+    with_lock(state) do
+      ensure_all(state)
+      if secrets
+        batch, warnings = select_credentials(secrets, PHANTOMS.keys)
+        warnings.each { warn "Warning: #{_1}" }
+        push_credentials(batch)
+      end
+      check_credentials(state)
+    end
   end
 
   # CLI
@@ -499,6 +571,24 @@ module SandboxNetwork
     end
   end
 
+  # The arguments run-agent scans: everything before the first `--`, or all of them when there is none
+  # (fail closed). What follows `--` is the image and the agent's own command.
+  def scanned_arguments(podman_args)
+    boundary = podman_args.index("--")
+    boundary ? podman_args.first(boundary) : podman_args
+  end
+
+  # pflag takes the next argument as a flag's value even when it is `--`, so a flag right before the boundary
+  # could turn it into a value and let the image's first argument parse as a flag.
+  def refuse_swallowed_boundary!(podman_args)
+    boundary = podman_args.index("--")
+    last = boundary&.positive? ? podman_args[boundary - 1] : nil
+    return unless last&.start_with?("-") && !last.include?("=") && !BOUNDARY_SAFE_FLAGS.include?(last)
+
+    raise Error, "#{last} sits right before --, where podman could take -- as its value; write it as --flag=value " \
+                 "(or use one of #{BOUNDARY_SAFE_FLAGS.join(" ")}) in the podman arguments"
+  end
+
   # agent_args owns the agent's privileges; callers' arguments come after it
   # and would otherwise override them.
   def refuse_hardening_flags!(podman_args)
@@ -507,20 +597,25 @@ module SandboxNetwork
   end
 
   # A caller's --env after agent_args would replace a phantom, or hand the agent
-  # 1Password access; --env-host, --env-file and --env-merge import whatever the
-  # host holds, and --secret with type=env injects a named variable.
+  # 1Password access or a Rails secret; --env-host, --env-file and --env-merge import whatever the
+  # host holds, and --secret with type=env injects a named variable. A newline is refused, never stripped.
   def refuse_credential_environment!(podman_args)
     podman_args.each_with_index do |argument, index|
       flag, inline = argument.split("=", 2)
       raise Error, "run-agent owns the container's environment; drop #{flag} from the podman arguments" if %w[--env-host --env-file --env-merge].include?(flag)
-      if flag == "--secret" && (inline || podman_args[index + 1]).to_s.split(",").include?("type=env")
-        raise Error, "run-agent owns the container's environment; drop --secret with type=env from the podman arguments"
+      if flag == "--secret"
+        secret = (inline || podman_args[index + 1]).to_s
+        raise Error, "run-agent refuses a newline in a --secret value" if secret.match?(/[\r\n]/)
+        raise Error, "run-agent owns the container's environment; drop --secret with type=env from the podman arguments" if secret.split(",").include?("type=env")
       end
 
       name = environment_name(argument, inline, podman_args[index + 1])
-      next unless name && (PHANTOMS.key?(name) || name.match?(OP_VARIABLE_PATTERN) || name.include?("*"))
+      next unless name
 
-      raise Error, "run-agent owns #{name}: it is a phantom credential, would give the agent 1Password access or matches such names; drop it from the podman arguments"
+      if PHANTOMS.key?(name) || RAILS_SECRET_VARIABLES.include?(name) || name.match?(OP_VARIABLE_PATTERN) || name.include?("*")
+        raise Error, "run-agent owns #{name}: it is a phantom credential, a Rails secret, would give the agent 1Password access or matches such names; drop it from the podman arguments"
+      end
+      raise Error, "run-agent refuses the environment name #{name.inspect}: it is not a whole identifier" unless name.match?(ENVIRONMENT_NAME_PATTERN)
     end
   end
 
@@ -528,7 +623,7 @@ module SandboxNetwork
   def environment_name(argument, inline, following)
     if %w[--env -e].include?(argument.split("=", 2).first)
       value = inline || following
-    elsif (cluster = argument.match(/\A-[a-zA-Z]*?e(=?)(.*)\z/))
+    elsif (cluster = argument.match(/\A-[a-zA-Z]*?e(=?)(.*)\z/m))
       value = cluster[2].empty? ? following : cluster[2]
     end
     value&.split("=", 2)&.first
@@ -536,20 +631,23 @@ module SandboxNetwork
 
   def run_agent(container, podman_args)
     validate_container_name!(container)
+    scanned = scanned_arguments(podman_args)
     # The validated name is the one that runs; a caller --name would bypass it.
-    if podman_args.any? { _1 == "--name" || _1.start_with?("--name=") }
+    if scanned.any? { _1 == "--name" || _1.start_with?("--name=") }
       raise Error, "run-agent names the container itself; drop --name from the podman arguments"
     end
-    refuse_hardening_flags!(podman_args)
-    refuse_credential_environment!(podman_args)
+    refuse_swallowed_boundary!(podman_args)
+    refuse_hardening_flags!(scanned)
+    refuse_credential_environment!(scanned)
     state = prepare_state_dir(state_dir)
-    network = with_lock(state) { ensure_all(state) }
+    network, started = with_lock(state) { ensure_all(state) }
+    warn_gateway_holds_no_credentials if started
     proxy = "http://nono:#{proxy_token(state)}@#{GATEWAY_HOST}:3128"
     environment = PROXY_VARIABLES.to_h { [_1, proxy] }
     environment.merge!("NO_PROXY" => NO_PROXY, "no_proxy" => NO_PROXY, **PHANTOMS)
     arguments = agent_args(gateway_ip: gateway_address(network), ca_cert: File.join(state, "ca", "ca-cert.pem"))
-    # The agent never gets 1Password access, even from the caller's environment.
-    ENV.keys.grep(OP_VARIABLE_PATTERN).each { environment[_1] = nil }
+    # The agent never gets 1Password access or a Rails secret, even from the caller's environment.
+    (ENV.keys.grep(OP_VARIABLE_PATTERN) + RAILS_SECRET_VARIABLES).each { environment[_1] = nil }
     exec(environment, "podman", "run", "--name", container, *arguments, *podman_args)
   end
 
@@ -560,8 +658,7 @@ module SandboxNetwork
     # Creates the token if it's missing, so this agrees with the next ensure.
     token = proxy_token(prepare_state_dir(state_dir))
     if gateway
-      op_token = File.read(File.join(state_dir, "op-token")).strip
-      puts gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: ca_cert, proxy_token: token, op_token: op_token)
+      puts gateway_fingerprint(sandbox_dir: SANDBOX_DIR, ca_cert: ca_cert, proxy_token: token)
     else
       network = inspect_network or raise Error, "#{NETWORK} does not exist yet; run sandbox-network ensure"
       puts agent_fingerprint(gateway_ip: gateway_address(network), ca_cert: ca_cert, proxy_token: token)
@@ -574,11 +671,13 @@ module SandboxNetwork
     case [command, arguments.first]
     in ["ensure", nil]
       state = prepare_state_dir(state_dir)
-      with_lock(state) { ensure_all(state) }
+      _, started = with_lock(state) { ensure_all(state) }
+      warn_gateway_holds_no_credentials if started
+    in ["load-credentials", nil] then load_credentials
     in ["fingerprint", nil | "--gateway"] if arguments.size <= 1
       print_fingerprint(gateway: arguments.first == "--gateway")
     in ["run-agent", String] then run_agent(arguments.first, arguments.drop(1))
-    else raise Error, "Usage: sandbox-network ensure | fingerprint [--gateway] | run-agent CONTAINER [PODMAN_RUN_ARGS...]"
+    else raise Error, "Usage: sandbox-network ensure | load-credentials | fingerprint [--gateway] | run-agent CONTAINER [PODMAN_RUN_ARGS...] -- IMAGE [COMMAND...]"
     end
   end
 end

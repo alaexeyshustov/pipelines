@@ -75,8 +75,9 @@ container had unrestricted outbound access and the host's full-scope
   is scoped to `alaexeyshustov/pipelines`. `/graphql` is allowed but cannot be
   path-scoped, so the token's own repository scope is the real limit.
   *Superseded by [ADR 0004](0004-credential-injection-at-the-gateway.md):* the
-  PAT no longer lives in `gh-token` or reaches agents; the gateway reads it from
-  the 1Password Environment `pipelines` and injects it, and agents hold a phantom.
+  PAT no longer lives in `gh-token` or reaches agents; the host pushes it from
+  the 1Password Environment `pipelines` into the gateway with
+  `sandbox-network load-credentials`, which injects it, and agents hold a phantom.
 - **Split fingerprints.** The agent fingerprint (run-agent arguments including
   the gateway address, plus the CA certificate and the proxy token) is part of
   `launch_config_tag`. The gateway fingerprint (helper, `.sandbox/gateway/*`
@@ -107,8 +108,7 @@ container had unrestricted outbound access and the host's full-scope
 - Allowed hosts are still leak paths: the model APIs and Google APIs accept any
   caller's key, and GitHub is limited by the PAT's repository scope rather than
   by path. ADR 0004 moved the GitHub, OpenAI and Mistral credentials to the
-  gateway; the Anthropic key and the other `SANDBOX_OP_ENVIRONMENT` secrets
-  remain in the agent. npm is tunnelled, so `npm publish` isn't
+  gateway, and agents get no other 1Password value. npm is tunnelled, so `npm publish` isn't
   blocked by the gateway (it needs an npm token the agent doesn't have).
 - No agent-to-agent isolation: all agents share one bridge and can reach each
   other's dev servers. Accepted for a single-user setup.

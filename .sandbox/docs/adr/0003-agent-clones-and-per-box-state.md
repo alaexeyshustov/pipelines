@@ -100,23 +100,13 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   exclude goes into the clone's own `.git/info/exclude`. A clone that fails
   partway through creation is removed (it was made by this run, before any
   agent), so the retry starts clean.
-- **The copied dev database is scrubbed (GH #268).** `RAILS_MASTER_KEY` is in
-  the 1Password Environment, so an agent can decrypt anything encrypted in its
-  copy of `storage/development.sqlite3`. `install_sandbox_files` copies each
-  entry in a private, mode-700 `mktemp -d` staging directory under `$TMPDIR`,
-  outside the clone (so an interrupted run never leaves an unscrubbed copy in
-  the clone), runs `db_helper scrub_database` on every `*.sqlite3` in it (`DELETE` from the
-  tables listed in `.sandbox/scrubbed_tables`, then `VACUUM`, which drops
-  overwritten and deleted rows from the file), checks that no `-wal` or `-shm`
-  is left, and only then moves it into place. On any failure the database is
-  removed from the clone with a warning and init still succeeds, so an
-  interrupted or failed scrub never leaves a decryptable token at the final
-  path. The staging directory is removed on exit and on TERM, HUP and INT. A
-  symlinked source entry is refused with a warning, and a symlinked `*.sqlite3`
-  inside a copied directory is dropped from the copy with one: the scrub never
-  follows a link, which would empty the primary's real tables. `spec/db/scrubbed_tables_spec.rb` fails when a table with encrypted
-  attributes is neither listed nor allowlisted. `email_connectors` stays
-  decryptable: agents already receive the Yahoo password anyway.
+- **The copied dev database is a plain copy.** Agents never receive
+  `RAILS_MASTER_KEY` ([ADR 0004](0004-credential-injection-at-the-gateway.md)), so
+  the encrypted columns in the clone (`google_oauth_tokens.token`,
+  `ruby_llm_mcp_credentials` and `email_connectors.configuration`) are
+  ciphertext to an agent. The copy still carries plaintext application data such
+  as email bodies, as it always has. If agents ever get the key, the copy needs
+  scrubbing again (one was built and dropped in PR #434).
 - **Per-box Claude home.** `<container>-home` replaces the shared
   `pipelines-<profile>-home`; `recreate-worktree` and `cleanup_finished` remove
   it, so session history is wiped with the box. Each start seeds it from the
@@ -137,8 +127,11 @@ Egress and the token scope (finding 3) were done in ADR 0002.
   `--cap-add`, `--cap-drop`, `--privileged`, `--security-opt`, `--pids-limit`,
   `--network`, `--net`, `--userns` and `--device` from callers, in both
   `--flag value` and `--flag=value` form. [ADR 0004](0004-credential-injection-at-the-gateway.md)
-  extends this to `--env`/`-e` (any spelling) for a phantom, `OP_*` or `*` name,
-  `--env-host`, `--env-file`, `--env-merge` and `--secret` with `type=env`. A further `--cap-add` needs a live
+  extends this to `--env`/`-e` (any spelling) for a phantom, `OP_*`, `RAILS_MASTER_KEY`,
+  `SECRET_KEY_BASE` or `*` name, any name that is not a whole identifier, a
+  newline in a name or `--secret` value, `--env-host`, `--env-file`,
+  `--env-merge` and `--secret` with `type=env`; it scans only what precedes the
+  `--` before the image. A further `--cap-add` needs a live
   failure that justifies it and is recorded here. Chromium system specs that
   fail in the box are fixed there, not with `SYS_ADMIN`. apt needs
   SETUID/SETGID to drop to its `_apt` user, so each profile image sets

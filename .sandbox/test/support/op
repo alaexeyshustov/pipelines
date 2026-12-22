@@ -8,24 +8,23 @@
 #       An unknown Environment fails like the real CLI. There is no per-secret read for Environments.
 #
 # STUB_OP_FAILURE=true makes every command fail.
-# STUB_OP_LOG=<file> appends one JSON line per call: {"argv": [...], "env": {...}, "config_dir_mode": "700"|null}.
-# "env" holds the value, or null when unset, of OP_SERVICE_ACCOUNT_TOKEN, OP_CACHE, OP_CONFIG_DIR and
-# NONO_PROXY_PASS; "config_dir_mode" is the octal permission bits of OP_CONFIG_DIR at the time of the call.
+# STUB_OP_RAW_OUTPUT=<text> makes `environment secret list` print that text verbatim (malformed output, duplicates).
+# STUB_OP_LOG=<file> appends one JSON line per call: {"argv": [...], "op_env": ["OP_SESSION_x", ...]}.
+# "op_env" holds the NAMES, never the values, of the OP_* variables present in the call's environment.
 
 require "json"
 
-LOGGED_VARIABLES = %w[OP_SERVICE_ACCOUNT_TOKEN OP_CACHE OP_CONFIG_DIR NONO_PROXY_PASS].freeze
-
 if (log = ENV["STUB_OP_LOG"])
-  config_dir = ENV["OP_CONFIG_DIR"]
-  mode = config_dir && File.directory?(config_dir) ? format("%o", File.stat(config_dir).mode & 0o777) : nil
-  entry = { argv: ARGV, env: LOGGED_VARIABLES.to_h { [_1, ENV[_1]] }, config_dir_mode: mode }
-  File.open(log, "a") { _1.puts JSON.generate(entry) }
+  File.open(log, "a") { _1.puts JSON.generate(argv: ARGV, op_env: ENV.keys.grep(/\AOP_/).sort) }
 end
 
 abort "[ERROR] no active session found for account my" if ENV["STUB_OP_FAILURE"] == "true"
 
 if ARGV[0, 3] == %w[environment secret list] && ARGV[4..] == %w[--reveal --format=json]
+  if (raw = ENV["STUB_OP_RAW_OUTPUT"])
+    print raw
+    exit 0
+  end
   environments = JSON.parse(ENV.fetch("STUB_OP_ENVIRONMENTS", "{}"))
   secrets = environments.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an environment." }
 

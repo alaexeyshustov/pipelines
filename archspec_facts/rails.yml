@@ -83,7 +83,7 @@ snapshot:
   config/initializers/neighbor.rb: e77ae41d00ee61a9c0ef90965e67163954cc11e31186d14f425d936acbd5b650
   config/initializers/orchestration.rb: 2280ac6ccc1c5b35f15b7cbcda0a4bc46765f6300a3ebb619ef22e91a9979996
   config/initializers/pagy.rb: 2b3d4a0077429dffa539888a583c2a9878307c0ded59e50d93acb7ed195f9e53
-  config/initializers/ruby_llm.rb: df8c2a7681dc51aedd78a3243db16b94933acea4f60d4676e5b18666ce2b85c6
+  config/initializers/ruby_llm.rb: 7b1c5bec489ad354fec5e0728f2866bcb3020e376f1a7c827be143b9270fea92
   config/initializers/ruby_llm_monitoring.rb: 2d9fbc825fc665767500600c051a85ad2b4d568f50516c79737ebf573dddb33d
   config/initializers/view_component.rb: 5be366bfbc2294b04ac0489093fd02bc91f8348b622ed3a1aad91996d6768335
   config/locales/en.yml: ad72af216ad0a67a1155c685535698fdd2a7138810c7e6dcb5eab7f0cc1c5922
