@@ -6,8 +6,8 @@ VCR.configure do |config|
   config.hook_into :webmock
   config.configure_rspec_metadata!
 
-  config.filter_sensitive_data('<GMAIL_CLIENT_ID>')     { ENV['GMAIL_CLIENT_ID'] }
-  config.filter_sensitive_data('<GMAIL_CLIENT_SECRET>') { ENV['GMAIL_CLIENT_SECRET'] }
+  config.filter_sensitive_data('<GMAIL_CLIENT_ID>')     { ENV['GMAIL_API_CLIENT_ID'] }
+  config.filter_sensitive_data('<GMAIL_CLIENT_SECRET>') { ENV['GMAIL_API_CLIENT_SECRET'] }
   config.filter_sensitive_data('<GMAIL_ACCESS_TOKEN>')  { ENV['GMAIL_ACCESS_TOKEN'] }
   config.filter_sensitive_data('<MISTRAL_API_KEY>')     { ENV['MISTRAL_API_KEY'] }
   config.filter_sensitive_data('<GITHUB_TOKEN>')        { ENV['GITHUB_TOKEN'] }
@@ -17,7 +17,6 @@ VCR.configure do |config|
   end
   config.filter_sensitive_data('<OPENAI_API_KEY>')     { ENV['OPENAI_API_KEY'] }
   config.filter_sensitive_data('<GEMINI_API_KEY>')      { ENV['GEMINI_API_KEY'] }
-  config.filter_sensitive_data('<ANTHROPIC_API_KEY>')   { ENV['ANTHROPIC_API_KEY'] }
 
   config.ignore_localhost = true
 

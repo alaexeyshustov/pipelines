@@ -1,6 +1,5 @@
 require "google/apis/gmail_v1"
 require "googleauth"
-require "googleauth/stores/file_token_store"
 require "socket"
 require "cgi"
 require "securerandom"
@@ -12,15 +11,50 @@ module Emails
     class InvalidState < StandardError; end
     class MissingCode < StandardError; end
 
-    USER_ID = "default".freeze
     ACCEPT_TIMEOUT = 120
+    # The OAuth client is server config (ENV), never request or row input.
+    CLIENT_ENV = %w[GMAIL_API_CLIENT_ID GMAIL_API_CLIENT_SECRET].freeze
 
-    def initialize(credentials_path:, token_path:, scope:, output: $stderr, accept_timeout: ACCEPT_TIMEOUT)
-      @credentials_path = credentials_path
-      @token_path       = token_path
-      @scope            = scope
-      @output           = output
-      @accept_timeout   = accept_timeout
+    class << self
+      # The store the OAuth tokens live in (load, store, delete: googleauth's duck type). lib/emails is infra and cannot
+      # reference app/repositories, so config/initializers/emails.rb injects GoogleOauthTokenRepository (ADR 0025).
+      attr_accessor :token_store
+
+      # The flow for the OAuth client in ENV and the token stored under +token_key+ ("gmail" or "drive").
+      def from_env(token_key:, scope:)
+        new(client_id: client_id_from_env, token_store: wired_store, token_key:, scope:)
+      end
+
+      # Deletes the token stored under +token_key+, so the next interactive setup starts a fresh authorization.
+      def forget(token_key)
+        wired_store.delete(token_key)
+      end
+
+      private
+
+      # A nil store is a wiring bug, not a configuration gap: it must not read as NotConfigured, which callers skip.
+      def wired_store
+        token_store or raise "Emails::GmailAuth.token_store is not wired: config/initializers/emails.rb must set it"
+      end
+
+      # Names only the missing variables, never a value.
+      def client_id_from_env
+        missing = CLIENT_ENV.select { |name| ENV[name].blank? }
+        unless missing.empty?
+          raise Emails::NotConfigured, "Missing Google OAuth client: set #{missing.join(' and ')}"
+        end
+
+        Google::Auth::ClientId.new(ENV.fetch("GMAIL_API_CLIENT_ID"), ENV.fetch("GMAIL_API_CLIENT_SECRET"))
+      end
+    end
+
+    def initialize(client_id:, token_store:, token_key:, scope:, output: $stderr, accept_timeout: ACCEPT_TIMEOUT)
+      @client_id      = client_id
+      @token_store    = token_store
+      @token_key      = token_key
+      @scope          = scope
+      @output         = output
+      @accept_timeout = accept_timeout
     end
 
     # Defaults to non-interactive so jobs and web requests never block on a browser flow.
@@ -35,8 +69,8 @@ module Emails
     end
 
     def exchange_code(code:, callback_uri:)
-      build_authorizer(callback_uri:, writable: true).get_and_store_credentials_from_code(
-        user_id: USER_ID, code:, base_url: callback_uri
+      build_authorizer(callback_uri:).get_and_store_credentials_from_code(
+        user_id: @token_key, code:, base_url: callback_uri
       )
     end
 
@@ -44,15 +78,16 @@ module Emails
 
     def stored_credentials
       # The callback URI is only used by the authorization flow, which this path never starts.
-      build_authorizer(callback_uri: "http://localhost").get_credentials(USER_ID) ||
-        raise(Emails::NotConfigured, "No stored Google token at #{@token_path}: run `bin/pipeline setup` to authorize")
+      build_authorizer(callback_uri: "http://localhost").get_credentials(@token_key) ||
+        raise(Emails::NotConfigured,
+              "No stored Google token for #{@token_key}: run `bin/pipeline setup --providers=#{@token_key}`")
     end
 
     def interactive_credentials
       tcp_server   = TCPServer.new("localhost", 0)
       callback_uri = "http://localhost:#{tcp_server.addr[1]}"
-      authorizer   = build_authorizer(callback_uri:, writable: true)
-      authorizer.get_credentials(USER_ID) || perform_interactive_auth(authorizer, tcp_server, callback_uri)
+      authorizer   = build_authorizer(callback_uri:)
+      authorizer.get_credentials(@token_key) || perform_interactive_auth(authorizer, tcp_server, callback_uri)
     ensure
       tcp_server&.close
     end
@@ -66,7 +101,7 @@ module Emails
       open_authorization_url(url)
       announce("Waiting for authorization callback...")
       code = CallbackReceiver.new(server: tcp_server, state:, timeout: @accept_timeout).code
-      authorizer.get_and_store_credentials_from_code(user_id: USER_ID, code:, base_url: callback_uri)
+      authorizer.get_and_store_credentials_from_code(user_id: @token_key, code:, base_url: callback_uri)
     end
 
     def announce(*lines)
@@ -80,21 +115,8 @@ module Emails
             "Interactive Gmail authorization is disabled in test. Generated authorization URL: #{url}"
     end
 
-    # The token file holds refresh tokens. FileTokenStore/PStore keeps an existing file's mode, so tighten a looser
-    # one before the store touches it and, when a token is about to be written, create it owner-only.
-    def secure_token_file(writable:)
-      File.open(@token_path, File::CREAT | File::WRONLY, 0o600) { nil } if writable
-      File.chmod(0o600, @token_path) if File.exist?(@token_path)
-    end
-
-    def build_authorizer(callback_uri:, writable: false)
-      client_id = Google::Auth::ClientId.from_file(@credentials_path)
-      Google::Auth::UserAuthorizer.new(client_id, @scope, token_store(writable:), callback_uri:)
-    end
-
-    def token_store(writable:)
-      secure_token_file(writable:)
-      Google::Auth::Stores::FileTokenStore.new(file: @token_path)
+    def build_authorizer(callback_uri:)
+      Google::Auth::UserAuthorizer.new(@client_id, @scope, @token_store, callback_uri:)
     end
 
     def interactive_authorization_allowed?

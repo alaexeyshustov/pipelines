@@ -16,6 +16,7 @@ class AttachWorktreeTest < Minitest::Test
     @bin = File.join(@root, "bin")
     @podman_log = File.join(@root, "podman.log")
     @podman_state = File.join(@root, "podman-state.json")
+    @network_log = File.join(@root, "network.log")
     build_primary
     build_stubs
     register_clone
@@ -100,7 +101,64 @@ class AttachWorktreeTest < Minitest::Test
     refute mounts.any? { _1.include?("dst=/run/host-codex/auth.json") }, mounts.inspect
   end
 
+  # R2/R3: one command does the 1Password read, ensure and the push, on every path, and nothing else calls ensure.
+  def test_load_credentials_is_the_first_network_helper_call_on_the_launch_restart_and_running_paths
+    { "launch" => nil, "restart" => {}, "attach" => { "FAKE_PODMAN_STATUS_AFTER_RUN" => "running" } }.each do |path, arrangement|
+      FileUtils.rm_f([ @podman_state, @podman_log, @network_log ])
+      attach(arrangement) if arrangement
+      FileUtils.rm_f(@network_log)
+      _, stderr, status = attach
+
+      assert status.success?, "#{path}: #{stderr}"
+      assert_equal "load-credentials", network_calls.first, "#{path}: #{network_calls}"
+      refute_includes network_calls, "ensure", "#{path}: load-credentials replaces ensure"
+      assert_equal 1, network_calls.count("load-credentials"), path
+    end
+  end
+
+  def test_a_failed_load_credentials_stops_attach_before_any_podman_call_and_leaves_the_registry_alone
+    _, stderr, status = attach("STUB_LOAD_STATUS" => "1")
+
+    refute status.success?, stderr
+    assert_equal [ "load-credentials" ], network_calls
+    refute_path_exists @podman_log, "podman ran after a failed load-credentials"
+    _, _, container = Open3.capture3(db_environment, File.join(@repo, ".sandbox/bin/db_helper"), "get_container_status", IDENTIFIER, "--profile=claude-matt")
+    refute container.success?, "the container was registered before the credentials were loaded"
+  end
+
+  # The usage text is the only place the credential flow is explained at the terminal: sign in first, what is read,
+  # what is pushed, and that agents get nothing.
+  def test_help_explains_the_host_side_credential_flow_and_runs_nothing
+    stdout, stderr, status = attach({}, [ "--help" ])
+
+    assert status.success?, stderr
+    [
+      %(eval "$(op signin)"), "attach never signs in", "sandbox-network load-credentials",
+      "SANDBOX_OP_ENVIRONMENT (default: pipelines)", "GH_TOKEN, OPENAI_API_KEY, MISTRAL_API_KEY",
+      "Agents get no 1Password", "within 30 seconds", "empties its credentials until the next push"
+    ].each { assert_includes stdout, _1 }
+    refute_path_exists @network_log, "--help called sandbox-network"
+    refute_path_exists @podman_log, "--help called podman"
+  end
+
+  def test_recreate_help_says_the_next_push_not_a_re_read_rotates_a_secret
+    stdout, stderr, status = Open3.capture3(
+      { "PATH" => "#{@bin}:#{ENV.fetch("PATH")}", "FAKE_PODMAN_LOG" => @podman_log },
+      File.join(SANDBOX, "bin", "recreate-worktree"), "--help"
+    )
+
+    assert status.success?, stderr
+    assert_includes stdout, "sandbox-network load-credentials"
+    assert_includes stdout, "within 30 seconds"
+    refute_match(/15 minutes|re-reads it/, stdout)
+    refute_path_exists @podman_log, "--help called podman"
+  end
+
   private
+
+  def network_calls
+    File.exist?(@network_log) ? File.readlines(@network_log, chomp: true).map { _1.split.first } : []
+  end
 
   def build_primary
     _, status = Open3.capture2e({ "GIT_CONFIG_GLOBAL" => File::NULL }, "git", "init", "-q", "-b", "main", @repo)
@@ -121,7 +179,9 @@ class AttachWorktreeTest < Minitest::Test
     FileUtils.mkdir_p(@bin)
     write_executable(File.join(@repo, ".sandbox/bin/sandbox-network"), <<~SH)
       #!/usr/bin/env bash
+      echo "$*" >> "$FAKE_NETWORK_LOG"
       case "$1" in
+        load-credentials) exit "${STUB_LOAD_STATUS:-0}" ;;
         ensure) exit 0 ;;
         fingerprint) printf '%064d\\n' 0 ;;
         run-agent) shift 2; exec podman run "$@" ;;
@@ -170,6 +230,7 @@ class AttachWorktreeTest < Minitest::Test
       "PATH" => "#{@bin}:#{ENV.fetch("PATH")}",
       "FAKE_PODMAN_LOG" => @podman_log,
       "FAKE_PODMAN_STATE" => @podman_state,
+      "FAKE_NETWORK_LOG" => @network_log,
       "TERM" => nil, "COLORTERM" => nil,
       "HERDR_ENV" => nil, "HERDR_AGENT" => nil, "HERDR_PANE_ID" => nil, "HERDR_SOCKET_PATH" => nil,
       "SANDBOX_OP_ENVIRONMENT" => nil

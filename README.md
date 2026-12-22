@@ -13,10 +13,12 @@ cp .env.docker.example .env          # or create .env with required keys
 ```
 
 Key environment variables:
-- **LLMs:** `MISTRAL_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `OLLAMA_API_BASE` (default `http://localhost:11434/v1`), `EMBEDDING_MODEL` (default `ollama/qwen3-embedding:0.6b`; prod: `mistral-embed`, [ADR 0014](docs/adr/0014-embedding-model.md)).
-- **Email & Drive:** `MAIL_PROVIDERS=gmail,yahoo`, `EMAIL_BACKFILL_DAYS=90`, `GMAIL_CREDENTIALS_PATH`, `GMAIL_TOKEN_PATH`, `DRIVE_TOKEN_PATH`, `YAHOO_USERNAME`, `YAHOO_APP_PASSWORD`. Setup & hardening details: [docs/connectors.md](docs/connectors.md).
+- **LLMs:** `MISTRAL_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OLLAMA_API_BASE` (default `http://localhost:11434/v1`), `EMBEDDING_MODEL` (default `ollama/qwen3-embedding:0.6b`; prod: `mistral-embed`, [ADR 0014](docs/adr/0014-embedding-model.md)).
+- **Email & Drive:** `MAIL_PROVIDERS=gmail,yahoo`, `EMAIL_BACKFILL_DAYS=90`, `GMAIL_API_CLIENT_ID`, `GMAIL_API_CLIENT_SECRET` (Gmail and Drive tokens are stored encrypted in the DB), `YAHOO_USERNAME`, `YAHOO_API_KEY` (the Yahoo app password). Setup & hardening details: [docs/connectors.md](docs/connectors.md).
 - **Export:** `GITHUB_TOKEN` (`gist` scope), `GIST_ID` (hex id of an existing private Gist).
 - **Auth:** `ADMIN_EMAIL`, `ADMIN_PASSWORD` (default-deny login; run `bin/rails users:upsert` to create or reset the single user).
+
+**Upgrading from the file-based Gmail/Yahoo setup:** rename `YAHOO_APP_PASSWORD` to `YAHOO_API_KEY`; set `GMAIL_API_CLIENT_ID` and `GMAIL_API_CLIENT_SECRET`; run `bin/rails db:migrate`, then `bin/pipeline setup --providers=gmail` and `--providers=drive`; delete `credentials.json`, `token.yaml` and `drive_token.yaml` (plaintext refresh tokens) and the `*_PATH` variables; restart web and jobs.
 
 ## Running & CLI
 

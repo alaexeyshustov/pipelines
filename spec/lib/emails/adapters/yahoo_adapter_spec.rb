@@ -326,6 +326,17 @@ RSpec.describe Emails::Adapters::YahooAdapter do
     end
   end
 
+  describe '.setup' do
+    it 'tells the user to set YAHOO_USERNAME and YAHOO_API_KEY, then test with the pipeline CLI' do
+      allow(Rails.logger).to receive(:debug)
+
+      described_class.setup
+
+      expect(Rails.logger).to have_received(:debug).with(/YAHOO_USERNAME.*YAHOO_API_KEY/)
+      expect(Rails.logger).to have_received(:debug).with(/bin\/pipeline test --providers=yahoo/)
+    end
+  end
+
   describe '.from_env' do
     it 'creates an adapter from explicit credentials' do
       allow(imap).to receive(:select)
@@ -359,10 +370,57 @@ RSpec.describe Emails::Adapters::YahooAdapter do
     it 'raises when credentials are missing' do
       allow(ENV).to receive(:[]).and_call_original
       allow(ENV).to receive(:[]).with('YAHOO_USERNAME').and_return(nil)
-      allow(ENV).to receive(:[]).with('YAHOO_APP_PASSWORD').and_return(nil)
+      allow(ENV).to receive(:[]).with('YAHOO_API_KEY').and_return(nil)
 
       expect { described_class.from_env(username: nil, password: nil) }
         .to raise_error(Emails::NotConfigured, /Missing Yahoo credentials/)
+    end
+
+    context 'with the credentials in ENV' do
+      around do |example|
+        saved = ENV.values_at('YAHOO_USERNAME', 'YAHOO_API_KEY', 'YAHOO_APP_PASSWORD')
+        ENV['YAHOO_USERNAME'] = 'env@yahoo.com'
+        ENV['YAHOO_API_KEY']  = 'env-api-key'
+        ENV['YAHOO_APP_PASSWORD'] = nil
+        example.run
+      ensure
+        ENV['YAHOO_USERNAME'], ENV['YAHOO_API_KEY'], ENV['YAHOO_APP_PASSWORD'] = saved
+      end
+
+      before { allow(Emails::Adapters::ImapSession).to receive(:new).and_call_original }
+
+      it 'reads the app password from YAHOO_API_KEY' do
+        described_class.from_env
+
+        expect(Emails::Adapters::ImapSession).to have_received(:new)
+          .with(host: 'imap.mail.yahoo.com', port: 993, username: 'env@yahoo.com', password: 'env-api-key')
+      end
+
+      it 'lets options win over ENV' do
+        described_class.from_env(username: 'opt@yahoo.com', password: 'opt-password')
+
+        expect(Emails::Adapters::ImapSession).to have_received(:new)
+          .with(host: 'imap.mail.yahoo.com', port: 993, username: 'opt@yahoo.com', password: 'opt-password')
+      end
+
+      it 'no longer reads YAHOO_APP_PASSWORD and names YAHOO_API_KEY in the error' do
+        ENV['YAHOO_API_KEY'] = nil
+        ENV['YAHOO_APP_PASSWORD'] = 'legacy-password'
+
+        expect { described_class.from_env }.to raise_error(Emails::NotConfigured, /YAHOO_API_KEY/)
+      end
+
+      it 'counts a blank YAHOO_API_KEY as missing' do
+        ENV['YAHOO_API_KEY'] = '  '
+
+        expect { described_class.from_env }.to raise_error(Emails::NotConfigured, /YAHOO_API_KEY/)
+      end
+
+      it 'counts a blank YAHOO_USERNAME as missing' do
+        ENV['YAHOO_USERNAME'] = ''
+
+        expect { described_class.from_env }.to raise_error(Emails::NotConfigured, /YAHOO_USERNAME and YAHOO_API_KEY/)
+      end
     end
   end
 

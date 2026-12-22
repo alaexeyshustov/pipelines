@@ -1,11 +1,12 @@
 require "rails_helper"
 
 RSpec.describe Emails::GmailAuth do
-  include_context "with gmail paths from env"
+  include_context "with gmail client from env"
 
   let(:auth) do
     described_class.new(
-      credentials_path: gmail_credentials_path, token_path: gmail_token_path,
+      client_id: Google::Auth::ClientId.new(gmail_client_id, gmail_client_secret),
+      token_store: GoogleOauthTokenRepository, token_key: "gmail",
       scope: Emails::Adapters::GmailSession::SCOPE, output:, **options
     )
   end
@@ -15,8 +16,6 @@ RSpec.describe Emails::GmailAuth do
   let(:callback_uri) { "http://localhost:3000/settings/email_connectors/oauth_callback" }
   let(:token_url) { "https://oauth2.googleapis.com/token" }
 
-  def file_mode(path) = File.stat(path).mode & 0o777
-
   before do
     stub_request(:post, token_url).to_return(
       status: 200, headers: { "Content-Type" => "application/json" },
@@ -25,34 +24,10 @@ RSpec.describe Emails::GmailAuth do
   end
 
   describe "#exchange_code" do
-    it "creates the token file readable by the owner only" do
+    it "stores the token in the database" do
       auth.exchange_code(code: "4/abc", callback_uri:)
 
-      expect(file_mode(gmail_token_path)).to eq(0o600)
-    end
-
-    it "tightens an existing world-readable token file" do
-      File.write(gmail_token_path, "")
-      File.chmod(0o644, gmail_token_path)
-
-      auth.exchange_code(code: "4/abc", callback_uri:)
-
-      expect(file_mode(gmail_token_path)).to eq(0o600)
-    end
-
-    it "does not change the process umask" do
-      expect { auth.exchange_code(code: "4/abc", callback_uri:) }.not_to change(File, :umask)
-    end
-  end
-
-  describe "#credentials" do
-    it "tightens an existing world-readable token file before reading it" do
-      File.write(gmail_token_path, "")
-      File.chmod(0o644, gmail_token_path)
-
-      expect { auth.credentials }.to raise_error(Emails::NotConfigured)
-
-      expect(file_mode(gmail_token_path)).to eq(0o600)
+      expect(JSON.parse(GoogleOauthTokenRepository.load("gmail"))).to include("refresh_token" => "rt")
     end
   end
 
@@ -138,7 +113,7 @@ RSpec.describe Emails::GmailAuth do
 
       expect(thread.value).to be_a(Signet::OAuth2::Client)
       expect(a_request(:post, token_url).with(body: hash_including("code" => "4/abc"))).to have_been_made
-      expect(file_mode(gmail_token_path)).to eq(0o600)
+      expect(JSON.parse(GoogleOauthTokenRepository.load("gmail"))).to include("access_token" => "at", "refresh_token" => "rt")
     end
 
     it "rejects a callback with a wrong state and never exchanges the code" do
@@ -147,6 +122,14 @@ RSpec.describe Emails::GmailAuth do
 
       expect { thread.value }.to raise_error(described_class::InvalidState)
       expect(a_request(:post, token_url)).not_to have_been_made
+      expect(GoogleOauthTokenRepository.load("gmail")).to be_nil
+    end
+
+    it "closes the loopback server after a wrong state" do
+      thread, _state, port = run_flow
+      send_callback(port, "code=4%2Fabc&state=forged")
+
+      expect { thread.value }.to raise_error(described_class::InvalidState)
       expect { TCPSocket.new("localhost", port).close }.to raise_error(Errno::ECONNREFUSED)
     end
 

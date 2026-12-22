@@ -34,11 +34,11 @@ module Emails
       SCOPE: Array[String]
       BASE_URL: String
 
-      def self.credentials_path: () -> String
-      def self.token_path: () -> String
-      def self.setup: () -> String
+      TOKEN_KEY: String
+
+      def self.setup: () -> void
       def self.from_env: () -> DriveFileFetcher
-      def self.token_provider: (GmailAuth auth) -> ^() -> String
+      def self.token_provider: (Signet::OAuth2::Client credentials) -> ^() -> String
 
       @access_token: ^() -> String
 

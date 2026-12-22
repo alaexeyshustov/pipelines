@@ -24,6 +24,7 @@ module Orchestration
     def provider_http_error_result: () -> Result
     def transport_error_result: () -> Result
     def invalid_model_output_result: () -> Result
+    def configuration_error_result: () -> Result
     def build_details: (
       category: String,
       message: String,

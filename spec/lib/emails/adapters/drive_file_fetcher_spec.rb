@@ -37,19 +37,28 @@ RSpec.describe Emails::Adapters::DriveFileFetcher do
   end
 
   describe ".token_provider" do
-    it "builds the credentials once and refreshes them only when expired" do
-      creds = Struct.new(:refreshed, :access_token) do
-        def expired? = true
-        def fetch_access_token! = (self.refreshed = true)
-      end.new(false, "tok")
-      auth = Emails::GmailAuth.allocate
-      allow(auth).to receive(:credentials).and_return(creds)
+    def credentials(access_token:, expires_at:)
+      Signet::OAuth2::Client.new(
+        token_credential_uri: "https://oauth2.googleapis.com/token", client_id: "cid", client_secret: "secret",
+        refresh_token: "refresh", access_token: access_token, expires_at: expires_at
+      )
+    end
 
-      provider = described_class.token_provider(auth)
+    it "returns the access token of the given credentials without a request while they are valid" do
+      provider = described_class.token_provider(credentials(access_token: "tok", expires_at: 1.hour.from_now))
 
       expect([ provider.call, provider.call ]).to eq(%w[tok tok])
-      expect(auth).to have_received(:credentials).once
-      expect(creds.refreshed).to be(true)
+      expect(WebMock).not_to have_requested(:post, "https://oauth2.googleapis.com/token")
+    end
+
+    it "refreshes expired credentials once and returns the new token" do
+      refresh = stub_request(:post, "https://oauth2.googleapis.com/token")
+                .to_return(status: 200, body: { access_token: "fresh", expires_in: 3600 }.to_json,
+                           headers: { "Content-Type" => "application/json" })
+      provider = described_class.token_provider(credentials(access_token: "stale", expires_at: 1.minute.ago))
+
+      expect([ provider.call, provider.call ]).to eq(%w[fresh fresh])
+      expect(refresh).to have_been_requested.once
     end
   end
 
@@ -130,38 +139,110 @@ RSpec.describe Emails::Adapters::DriveFileFetcher do
     end
   end
 
-  it "raises NotConfigured without credentials" do
-    stub_const("ENV", ENV.to_h.merge("GMAIL_CREDENTIALS_PATH" => "/nonexistent.json"))
-    expect { described_class.from_env.fetch("f1") }.to raise_error(described_class::NotConfigured, /not configured/i)
+  describe ".from_env" do
+    include_context "with gmail client from env"
+
+    let(:counting_store_class) do
+      stub_const("CountingTokenStore", Class.new do
+        attr_reader :loads
+
+        def initialize = @loads = []
+        def load(key) = (@loads << key; GoogleOauthTokenRepository.load(key))
+        def store(key, token) = GoogleOauthTokenRepository.store(key, token)
+        def delete(key) = GoogleOauthTokenRepository.delete(key)
+      end)
+    end
+
+    it "builds a fetcher over the stored drive token" do
+      store_google_token("drive", access_token: "drive-access")
+      media = stub_request(:get, "https://www.googleapis.com/drive/v3/files/f1?alt=media&supportsAllDrives=true")
+              .with(headers: { "Authorization" => "Bearer drive-access" })
+              .to_return(status: 200, body: "%PDF-")
+
+      described_class.from_env.fetch("f1", name: "cv.pdf", mime_type: "application/pdf")
+
+      expect(media).to have_been_requested
+    end
+
+    it "reads the token store once for one fetch" do
+      store_google_token("drive", access_token: "drive-access")
+      stub_request(:get, "https://www.googleapis.com/drive/v3/files/f1?alt=media&supportsAllDrives=true")
+        .to_return(status: 200, body: "%PDF-")
+      store = counting_store_class.new
+      allow(Emails::GmailAuth).to receive(:token_store).and_return(store)
+
+      described_class.from_env.fetch("f1", name: "cv.pdf", mime_type: "application/pdf")
+
+      expect(store.loads).to eq(%w[drive])
+    end
+
+    it "raises NotConfigured when no drive token is stored" do
+      expect { described_class.from_env }.to raise_error(described_class::NotConfigured, /not configured/i)
+    end
+
+    it "raises NotConfigured when only the gmail token is stored" do
+      store_google_token("gmail")
+
+      expect { described_class.from_env }.to raise_error(described_class::NotConfigured)
+    end
+
+    context "without the OAuth client in ENV" do
+      let(:gmail_client_id) { nil }
+      let(:gmail_client_secret) { nil }
+
+      it "raises NotConfigured even with a stored drive token" do
+        store_google_token("drive")
+
+        expect { described_class.from_env }.to raise_error(described_class::NotConfigured)
+      end
+    end
   end
 
   describe ".setup" do
-    let(:auth) { Emails::GmailAuth.allocate }
+    include_context "with gmail client from env"
 
-    before do
-      allow(auth).to receive(:credentials)
-      allow(Emails::GmailAuth).to receive(:new).and_return(auth)
+    it "starts the interactive drive.readonly authorization even when only a gmail token is stored" do
+      store_google_token("gmail")
+
+      expect { described_class.setup }
+        .to raise_error(Emails::GmailAuth::InteractiveAuthorizationRequired, /drive\.readonly/)
     end
 
-    it "authorizes interactively with the Drive scope into the separate drive token file" do
-      stub_const("ENV", ENV.to_h.merge("GMAIL_CREDENTIALS_PATH" => GmailHelpers::CREDENTIALS_PATH,
-                                       "DRIVE_TOKEN_PATH" => "/tmp/drive_token_spec.yaml"))
+    it "starts the flow again when a drive token is stored, discarding it, and leaves the gmail token alone" do
+      store_google_token("drive")
+      store_google_token("gmail")
 
-      path = described_class.setup
+      expect { described_class.setup }.to raise_error(Emails::GmailAuth::InteractiveAuthorizationRequired)
 
-      expect(path).to eq("/tmp/drive_token_spec.yaml")
-      expect(Emails::GmailAuth).to have_received(:new)
-        .with(credentials_path: GmailHelpers::CREDENTIALS_PATH, token_path: "/tmp/drive_token_spec.yaml", scope: described_class::SCOPE)
-      expect(auth).to have_received(:credentials).with(interactive: true)
+      expect(GoogleOauthTokenRepository.load("drive")).to be_nil
+      expect(GoogleOauthTokenRepository.load("gmail")).to be_present
     end
 
-    it "keeps the token apart from the Gmail one, which shares GmailAuth::USER_ID" do
-      expect(described_class.send(:token_path)).not_to eq(Emails::Adapters::GmailSession.send(:token_path_from_env))
+    it "returns nil once the authorization completes" do
+      calls = []
+      auth = Struct.new(:calls) { def credentials(**opts) = calls << opts }.new(calls)
+      allow(Emails::GmailAuth).to receive(:from_env).and_return(auth)
+
+      expect(described_class.setup).to be_nil
+      expect(calls).to eq([ { interactive: true } ])
     end
 
-    it "raises NotConfigured without the credentials file" do
-      stub_const("ENV", ENV.to_h.merge("GMAIL_CREDENTIALS_PATH" => "/nonexistent.json"))
-      expect { described_class.setup }.to raise_error(described_class::NotConfigured, /credentials/)
+    context "without the OAuth client in ENV" do
+      let(:gmail_client_secret) { nil }
+
+      it "wraps the NotConfigured message as a Drive NotConfigured naming the variable" do
+        expect { described_class.setup }
+          .to raise_error(described_class::NotConfigured, /Google Drive is not configured: .*GMAIL_API_CLIENT_SECRET/)
+      end
+
+      it "keeps the stored drive token: the client is checked before the token is forgotten" do
+        store_google_token("drive")
+
+        expect { described_class.setup }
+          .to raise_error(described_class::NotConfigured, /GMAIL_API_CLIENT_SECRET/)
+
+        expect(GoogleOauthTokenRepository.load("drive")).to be_present
+      end
     end
   end
 end

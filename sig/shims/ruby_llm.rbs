@@ -14,6 +14,9 @@ module RubyLLM
   class ConnectionError < Error
   end
 
+  class ConfigurationError < StandardError
+  end
+
   class Message
     def content: () -> String?
     def parsed: () -> json_object_value

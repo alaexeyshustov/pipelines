@@ -2,7 +2,6 @@ RubyLLM.configure do |config|
   config.openai_api_key   = ENV.fetch("OPENAI_API_KEY", "")
   config.mistral_api_key  = ENV.fetch("MISTRAL_API_KEY", "")
   config.gemini_api_key   = ENV.fetch("GEMINI_API_KEY", "")
-  config.anthropic_api_key = ENV.fetch("ANTHROPIC_API_KEY", "")
   # Always configure ollama_api_base because local embeddings need it; ollama_api_key is for proxied setups.
   config.ollama_api_base = ENV.fetch("OLLAMA_API_BASE", "http://localhost:11434/v1")
   config.ollama_api_key  = ENV["OLLAMA_API_KEY"] if ENV["OLLAMA_API_KEY"].present?

@@ -11,10 +11,10 @@ bundle exec archspec reflect --environment test
 ## SQLite FTS5 migrations
 Never use `remove_column` or `change_column_*` on FTS-indexed tables (`emails`, `documents`): SQLite table rebuilds silently drop `*_fts_*` triggers. Use `add_column` or raw `ALTER TABLE ... DROP COLUMN` (dropping indexes on that column first).
 
-## Active Record Encryption (`EmailConnector#configuration`)
+## Active Record Encryption (`EmailConnector#configuration`, `GoogleOauthToken#token`)
 - Dev/prod read `active_record_encryption` keys from `config/credentials.yml.enc` (`RAILS_MASTER_KEY` in prod); missing keys raise on every `EmailConnector` read/write. Test uses fixed non-secret keys in `config/environments/test.rb`.
 - Recreate lost `config/master.key`: delete `config/credentials.yml.enc`, run `bin/rails db:encryption:init`, paste into `bin/rails credentials:edit`.
-- Gmail OAuth tokens live in `GMAIL_TOKEN_PATH` (`0600`), not the DB.
+- Gmail and Drive OAuth tokens live encrypted in `google_oauth_tokens` (keys `gmail`/`drive`); an undecryptable token raises `Emails::NotConfigured`. The OAuth client comes from `GMAIL_API_CLIENT_ID`/`GMAIL_API_CLIENT_SECRET`.
 
 ## Steep (`Steepfile`, `.claude/hooks/steep_check.sh`)
 - Checks `lib/`, `app/jobs`, `app/models`, `app/repositories`, `app/services`, `app/tools`. `Steepfile` `ignore` list may only shrink.

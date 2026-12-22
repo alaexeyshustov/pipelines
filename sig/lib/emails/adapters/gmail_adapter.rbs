@@ -2,7 +2,7 @@ module Emails
   module Adapters
     type gmail_options = {}
     class GmailAdapter < BaseAdapter
-      @session: GmailSession
+      @auth: GmailAuth
       @labels: Array[label]
       @service: Google::Apis::GmailV1::GmailService
       @attachment_reader: GmailAttachmentReader
@@ -14,7 +14,7 @@ module Emails
       def self.test_connection: (?gmail_options) -> String
       def self.reset: () -> void
 
-      def initialize: (credentials_path: String, token_path: String) -> void
+      def initialize: (auth: GmailAuth) -> void
       def authorize: () -> Signet::OAuth2::Client
       def modify_labels: (String message_id, ?add: Array[String], ?remove: Array[String], ?source_mailbox: String?) -> modify_result
       def profile: () -> { email_address: String, history_id: String }

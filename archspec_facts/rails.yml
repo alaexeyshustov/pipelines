@@ -32,7 +32,7 @@ snapshot:
   app/models/document_duplicate.rb: fdab0e2f10c8e1cd35b1c8b6ae22771a036be2f7b75d65e49a8d651ecb22d8d9
   app/models/email.rb: b184e38d00f714cfe009c46aec0249db37463cddbfd19d9a63bbe8cc75c61ad0
   app/models/email/sync_cursor.rb: fc22de46a9a59b173d719cbb00fe115c676a4e0b66958275a2a45d02f8325156
-  app/models/email_connector.rb: 5a8e77ee8151286e6ebe70c7837c451d4f8643f059564cbea3fb565727611b9e
+  app/models/email_connector.rb: 7c41c8156e68e6d5510a37e2e459e126e909913edfa407d5d0717aadd80682f4
   app/models/embedding.rb: 9351b402d21253f5db96057d80a8cc1ba17f1ca0d14eae90fabc4891f472aaed
   app/models/evaluation/dataset.rb: fca6b3d670efa46f296840ed9ccb8d7adad8d271324f29a31c47b5e979afb854
   app/models/evaluation/dataset_sample.rb: 17b2872be49b1767cd00836ddc3b65ace387b5c417959992eb0c3a4cf2920fe5
@@ -43,6 +43,7 @@ snapshot:
   app/models/evaluation/prompt.rb: d738475c8a16aa55dbdd1844c6216aac6646657b9d97158ab3e049c8bfdf1d30
   app/models/evaluation/sample.rb: '018ae134112114053ba1df150840095a2a17076651b233774dca842b4e6026d8'
   app/models/evaluation/wizard_draft.rb: 8de19a2c1c98216047bbc439a4655c641252507741f2b0f50b4cc2bcc8fabcc8
+  app/models/google_oauth_token.rb: d59702f9cebfcd94d44c0b72ef8ccd1645ee02d16f4d5b2a45858b02349ce340
   app/models/interview.rb: ccd6d40fe8dfeb51a32188d2d5f61a3777b4bb037a7d555a972a556f88ad64bb
   app/models/message.rb: 125371683836c173f6653a7470e5fb184324ecfa57c757e8c427b96ea952914c
   app/models/orchestration/action.rb: 18b6b1434a382d16cab9cdb5d1fb22825338a2266404dbc80d6279215842997d
@@ -72,6 +73,7 @@ snapshot:
   config/initializers/active_job_logger.rb: 6158081cf3169400f2c81f3f1a54b0bae8589aaf9e919603cf9d223aafe9b144
   config/initializers/content_security_policy.rb: dded65f2c2d909d09fc97785fbffe765dd734d16149d9f287d0cd9983af31aa9
   config/initializers/email_fixtures.rb: 9aa879ab1136997cfb2e22b446a0d42170832be9230883fb820e3f593b6c2f8a
+  config/initializers/emails.rb: 8c82723a8bfb5ca4e17ea31e7abc64a91e2f939b672b84c0b554cf9b69bc6d78
   config/initializers/falcon.rb: e1197b1710b85ef369f8f4ffd610dc50cdcb551a3d2f7b019edb8493acdaacd6
   config/initializers/filter_parameter_logging.rb: bfaddfccd6a6cb21ae7820efafa6e1c0f77cd4b271e9466a56cc310cb3bfb46a
   config/initializers/inflections.rb: 2ec961ea1c14f24f3898e3e4d795d66862e272e9aea170d78be4b8448b5b8694
@@ -81,7 +83,7 @@ snapshot:
   config/initializers/opentelemetry.rb: 232f8c154be8b96cd4bfaaa678bfe7d0c5352869d743062cf5cb1d1b2d325f8b
   config/initializers/orchestration.rb: 2280ac6ccc1c5b35f15b7cbcda0a4bc46765f6300a3ebb619ef22e91a9979996
   config/initializers/pagy.rb: c4f091480b7726cc97fed867ac3e2b75fd408b1f8be1e1d2d84e7b41448887ed
-  config/initializers/ruby_llm.rb: c68eb99e10f46803a5a7dcde2a57dfcf65c5e1ca99aa19065b2c5f89a459269e
+  config/initializers/ruby_llm.rb: 7e5ab2121c01b3cf4e3a1d8aa94ddd9c492cc1fffb6108f5be84c0143ce0a7b1
   config/initializers/ruby_llm_monitoring.rb: b31e3f3c7d467eca5b3c3227d2c34b5d7d967e39ad11cd40c35b3761f211b162
   config/initializers/view_component.rb: 5be366bfbc2294b04ac0489093fd02bc91f8348b622ed3a1aad91996d6768335
   config/locales/en.yml: e42aca9413857f423cc8c568b01d5f5dd440a686fe981fbc31fa77516b72a6fe

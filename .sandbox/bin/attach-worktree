@@ -14,15 +14,21 @@ Usage: .sandbox/bin/attach-worktree [issue-or-scratch-name] [profile] [--profile
 profile defaults to claude-matt. Available profiles live as directories under
 .sandbox/profiles/. Pass --pi as shorthand for --profile=pi.
 
-Set SANDBOX_OP_ENVIRONMENT to a 1Password Environment name or ID to pass its
-secrets into a newly launched container (needs `op signin` or
-OP_SERVICE_ACCOUNT_TOKEN on the host).
+Credentials: sign in to 1Password in your own shell first, with
+  eval "$(op signin)"
+attach never signs in. Before it touches anything it runs
+`sandbox-network load-credentials`, which reads the 1Password Environment named by
+SANDBOX_OP_ENVIRONMENT (default: pipelines) on the host and pushes the gateway's
+three credentials (GH_TOKEN, OPENAI_API_KEY, MISTRAL_API_KEY) into it. An empty
+SANDBOX_OP_ENVIRONMENT skips the read and pushes nothing. Agents get no 1Password
+value: they hold only phantoms, and the gateway injects the real credentials.
 
 Agents reach the network only through the shared egress gateway. One-time
 setup in ~/.config/pipelines-sandbox (see .sandbox/docs/sandbox-network.md):
   ca/ca-cert.pem, ca/ca-key.pem  dedicated CA (key mode 600)
-  gh-token                       fine-grained GitHub PAT (github_pat_..., mode 600)
-Rotating the PAT takes effect on the next recreate-worktree.
+Rotating a secret in 1Password takes effect within 30 seconds of the next
+`sandbox-network load-credentials` (or attach), with no recreate. A gateway
+restart empties its credentials until the next push.
 USAGE
 }
 
@@ -104,6 +110,16 @@ if [[ -n "$ticket" ]]; then
   [[ "$ticket" =~ ^GH-[0-9]+$ ]] || fail "Invalid issue metadata in the sandbox worktree registry"
 fi
 
+# Every path below -- launch, restart and attach -- may only run once the
+# gateway and its firewall are in place (the firewall does not survive a VM
+# reboot, and only this script reconciles it) and the gateway holds its
+# credentials. load-credentials reads 1Password on the host first, so a signed-out
+# op stops attach before anything is touched: no podman call, no registry write.
+# It never signs in; the user does, in their own shell. The values never reach
+# this script, and the OP_* variables stop here so no later podman call inherits them.
+"$network_helper" load-credentials
+unset ${!OP_@}
+
 "$db_helper" register_container "$identifier" "$profile"
 
 # Each sandbox gets its own forwarded host port: several containers run at
@@ -155,53 +171,6 @@ IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_help
 [[ -f "$profile_dir/Containerfile" ]] || fail "Profile image definition not found: $profile_dir/Containerfile"
 [[ -d "$lib_dir" ]] || fail "Shared profile library not found: $lib_dir"
 
-# The host has no 1Password desktop app to mount a .env file, so secrets are
-# read via the CLI and exported only to `podman run` by name (never in argv or
-# to other host commands).
-op_secret_names=()
-op_secret_values=()
-op_secret_env=()
-op_secrets_fingerprint=""
-if [[ -n "${SANDBOX_OP_ENVIRONMENT:-}" ]]; then
-  command -v op >/dev/null \
-    || fail "SANDBOX_OP_ENVIRONMENT is set but the 1Password CLI (op) is not installed"
-  op_secrets_json="$(op environment secret list "$SANDBOX_OP_ENVIRONMENT" --reveal --format=json)" \
-    || fail "Cannot read 1Password Environment $SANDBOX_OP_ENVIRONMENT. Run \`eval \"\$(op signin)\"\` or set OP_SERVICE_ACCOUNT_TOKEN."
-  # "NAME <base64 value>" lines: macOS bash 3.2 cannot read NUL-separated pairs
-  # from a command whose failure it can still detect, and Base64 keeps
-  # multi-line values on one line. Names that configure podman, the dynamic
-  # linker or bash are refused: even unset on the host, they would change how
-  # podman itself runs.
-  op_secret_lines="$(ruby -rjson -rbase64 -e '
-    JSON.parse(STDIN.read).each do |secret|
-      name = secret.fetch("name")
-      abort "Invalid 1Password secret name: #{name}" unless name.match?(/\A[A-Z_][A-Z0-9_]*\z/)
-      if name.match?(/\A(?:(?:DYLD|LD|BASH|CONTAINERS?|PODMAN|XDG|SSH|SANDBOX)_|(?:ENV|SHELLOPTS|TMPDIR)\z)/)
-        abort "1Password secret #{name} would configure host tools; rename it"
-      end
-      # run-agent owns these: the gateway proxy, the CA bundle and the GitHub token.
-      if name.match?(/\A(?:GH_TOKEN|HTTPS?_PROXY|ALL_PROXY|NO_PROXY|OLLAMA_API_BASE|SSL_CERT_FILE|NODE_EXTRA_CA_CERTS|CURL_CA_BUNDLE|REQUESTS_CA_BUNDLE|BUNDLE_SSL_CA_CERT|GIT_SSL_CAINFO|NODE_USE_ENV_PROXY)\z/)
-        abort "1Password secret #{name} would override the sandbox egress configuration; rename it"
-      end
-      puts "#{name} #{Base64.strict_encode64(secret.fetch("value").to_s)}"
-    end' <<< "$op_secrets_json")" \
-    || fail "Unexpected output from op environment secret list"
-  while read -r name encoded_value; do
-    [[ -n "$name" ]] || continue
-    # A secret named like a host variable (PATH, HOME) would change how podman runs.
-    [[ -z "${!name+set}" ]] \
-      || fail "1Password secret $name shadows a host environment variable; rename it or unset it on the host"
-    # The trailing x keeps a value's own trailing newlines from being stripped.
-    value="$(printf '%s' "$encoded_value" | base64 --decode && printf x)" \
-      || fail "Cannot decode 1Password secret $name"
-    op_secret_names+=("$name")
-    op_secret_values+=("${value%x}")
-    op_secret_env+=(--env "$name")
-  done <<< "$op_secret_lines"
-  # Part of the launch configuration, so a changed secret replaces the container.
-  op_secrets_fingerprint="$(printf '%s' "$op_secrets_json" | sha256sum | awk '{print $1}')"
-fi
-
 directory_fingerprint() {
   local dir
   for dir in "$@"; do
@@ -219,16 +188,11 @@ if ! podman image exists "$image_tag"; then
     "$profile_dir"
 fi
 
-# Every path below -- launch, restart and attach -- may only run once the
-# gateway and its firewall are in place: the firewall does not survive a VM
-# reboot, and only this script reconciles it.
-"$network_helper" ensure
-
 # The agent's own egress configuration (CA, gateway address) is part of its
 # launch config; the gateway's policy is not, so a policy edit recreates only
 # the gateway and leaves running sessions alone.
 agent_fingerprint="$("$network_helper" fingerprint)"
-launch_config_tag="$(cksum "$script_dir/attach-worktree" | awk '{print $1 "-" $2}')-${agent_fingerprint:0:16}${op_secrets_fingerprint:+-${op_secrets_fingerprint:0:16}}"
+launch_config_tag="$(cksum "$script_dir/attach-worktree" | awk '{print $1 "-" $2}')-${agent_fingerprint:0:16}"
 
 container_status="$(podman container inspect --format '{{.State.Status}}' "$container_name" 2>/dev/null || true)"
 container_image_tag="$(podman container inspect --format '{{index .Config.Labels "io.pipelines.sandbox.agent-image"}}' "$container_name" 2>/dev/null || true)"
@@ -285,14 +249,6 @@ run_agent_container() {
   return "$status"
 }
 
-with_op_secrets() (
-  local index
-  for index in "${!op_secret_names[@]}"; do
-    export "${op_secret_names[index]}=${op_secret_values[index]}"
-  done
-  "$@"
-)
-
 # Inside a Herdr pane the pane's foreground process is podman, which hides the
 # agent from Herdr's process detection. HERDR_AGENT on the host-side command
 # names the agent, so Herdr reads its screen with that agent's rules (Herdr
@@ -326,7 +282,7 @@ case "$container_status" in
     ;;
   '')
     printf 'Launching sandbox container: %s\n' "$container_name"
-    run_agent_container with_op_secrets "$network_helper" run-agent "$container_name" --interactive --tty \
+    run_agent_container "$network_helper" run-agent "$container_name" --interactive --tty \
       --platform "$sandbox_platform" \
       --label "io.pipelines.sandbox.agent-image=$image_tag" \
       --label "io.pipelines.sandbox.launch-config=$launch_config_tag" \
@@ -340,14 +296,13 @@ case "$container_status" in
       --env 'BINDING=0.0.0.0' \
       "${terminal_env[@]+"${terminal_env[@]}"}" \
       --publish "127.0.0.1:$host_port:3000" \
-      "${op_secret_env[@]+"${op_secret_env[@]}"}" \
       --mount "type=bind,src=$repo_root,dst=$repo_root" \
       --mount "type=volume,src=$bundle_volume,dst=/bundle" \
       --mount "type=volume,src=$node_modules_volume,dst=$repo_root/node_modules" \
       --mount "type=volume,src=$home_volume,dst=$SANDBOX_AGENT_HOME_CONTAINER_PATH" \
       --mount "type=bind,src=$SANDBOX_AUTH_HOST_PATH,dst=$SANDBOX_AUTH_CONTAINER_PATH,ro" \
       "${optional_auth_mounts[@]+"${optional_auth_mounts[@]}"}" \
-      "$image_tag" ${ticket:+"$ticket"} \
+      -- "$image_tag" ${ticket:+"$ticket"} \
       || container_status_code=$?
     exit "$container_status_code"
     ;;

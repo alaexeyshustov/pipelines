@@ -1,5 +1,5 @@
 class EmailConnector < ApplicationRecord
-  # Gmail keeps no DB keys: its OAuth paths come from server config.
+  # Gmail keeps no DB keys: its OAuth client comes from GMAIL_API_* and its token is a GoogleOauthToken.
   ALLOWED_CONFIGURATION = {
     Emails::GMAIL => [], #: Array[String]
     Emails::YAHOO => %w[username password]

@@ -2,10 +2,21 @@
 
 require "json"
 
+if (log = ENV["STUB_OP_LOG"])
+  File.open(log, "a") { _1.puts JSON.generate(argv: ARGV, op_env: ENV.keys.grep(/\AOP_/).sort) }
+end
+
 abort "[ERROR] no active session found for account my" if ENV["STUB_OP_FAILURE"] == "true"
-abort "Unexpected op command: #{ARGV.join(" ")}" unless ARGV[0, 3] == %w[environment secret list] && ARGV[4..] == %w[--reveal --format=json]
 
-environments = JSON.parse(ENV.fetch("STUB_OP_ENVIRONMENTS", "{}"))
-secrets = environments.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an environment." }
+if ARGV[0, 3] == %w[environment secret list] && ARGV[4..] == %w[--reveal --format=json]
+  if (raw = ENV["STUB_OP_RAW_OUTPUT"])
+    print raw
+    exit 0
+  end
+  environments = JSON.parse(ENV.fetch("STUB_OP_ENVIRONMENTS", "{}"))
+  secrets = environments.fetch(ARGV.fetch(3)) { abort "[ERROR] \"#{ARGV.fetch(3)}\" isn't an environment." }
 
-puts JSON.generate(secrets.map { |name, value| { name: name, value: value, concealed: true } })
+  puts JSON.generate(secrets.map { |name, value| { name: name, value: value, concealed: true } })
+else
+  abort "Unexpected op command: #{ARGV.join(" ")}"
+end
