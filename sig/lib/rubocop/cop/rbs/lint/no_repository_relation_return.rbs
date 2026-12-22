@@ -1,0 +1,19 @@
+module RuboCop
+  module Cop
+    module RBS
+      module Lint
+        class NoRepositoryRelationReturn < ::RuboCop::RBS::CopBase
+          MSG: String
+
+          def on_rbs_def: (::RBS::AST::Members::MethodDefinition decl) -> void
+
+          private
+
+          def repository_sig?: () -> bool
+          def check_return_type: (::RBS::Types::t type) -> void
+          def relation_type?: (::RBS::Types::ClassInstance instance) -> bool
+        end
+      end
+    end
+  end
+end

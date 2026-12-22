@@ -1,0 +1,16 @@
+module RuboCop
+  module Cop
+    module App
+      class FormObjectMustBeNamespaced < ::RuboCop::Cop::Base
+        MSG: String
+        TOP_LEVEL_FORM: Regexp
+
+        def on_class: (::RuboCop::Cop::_Node node) -> void
+
+        private
+
+        def top_level_form?: () -> bool
+      end
+    end
+  end
+end

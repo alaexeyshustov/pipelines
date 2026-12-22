@@ -5,10 +5,6 @@ paths:
 
 # RBS signatures
 
-- Mirror every Ruby source path under `sig/` and update `.rbs` whenever adding/renaming/deleting classes, methods, constants, or `@ivars`.
-- Hand-written (including AR column readers and gem DSL like `acts_as_chat`, AASM events, scopes); `rbs_rails` is not run. Shared AR/gem shims live in `sig/app/models/application_record.rbs` and `sig/shims/`.
-- Avoid `untyped`: prefer unions, optionals, generics, interfaces (`_Name`), inline literal hashes (`{ status: String }`), or named type aliases (`type foo_result = ...`).
-- Side-effect-only methods return `void`, not `nil`. `void?` is invalid RBS syntax; use real nullable types (`String?`, `bool?`) aligned with Ruby call paths.
-- Declare private helpers too. Steep checks `lib/`, `app/jobs`, `app/models`, `app/repositories`, `app/services`, and `app/tools` (`Steepfile` ignore list may only shrink).
-- Missing gem types: add/update a shim in `sig/shims/` rather than skipping checks.
-- Verify: `bundle exec rbs -r optparse validate`, `bundle exec steep check --jobs 2`, `bundle exec rigor check`.
+- Hand-written (including AR column readers and gem DSL like `acts_as_chat`, AASM events, scopes); do not run `rbs_rails`.
+- Shared AR/gem shims live in `sig/app/models/application_record.rbs` and `sig/shims/` — add or update a shim for missing gem types rather than skipping checks.
+- Prefer inline literal hashes (`{ status: String }`) for known keys and named `type` aliases (`type foo_result = ...`) for shared or complex shapes.

@@ -1,5 +1,5 @@
 module Orchestration
   class NullPromptResolver
-    def call: (String? agent_class) -> nil
+    def call: (String? agent_class) -> String?
   end
 end

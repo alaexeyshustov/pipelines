@@ -1,0 +1,13 @@
+module RuboCop
+  module Cop
+    module RBS
+      module Style
+        class NoNilReturn < ::RuboCop::RBS::CopBase
+          MSG: String
+
+          def on_rbs_def: (::RBS::AST::Members::MethodDefinition decl) -> void
+        end
+      end
+    end
+  end
+end
