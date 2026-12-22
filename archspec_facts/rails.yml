@@ -63,7 +63,6 @@ snapshot:
   app/models/user.rb: 445ebd0b5db2dd42e39beeaa4d51bff73febd7fb86ac9278f48ff971c6ea1520
   config/application.rb: 668bee79ddc69166197fd2876d29e8c684fd9d6a15e593721ae01dd393801a3d
   config/boot.rb: 9dfc6e76e78374945645ae6d18ecfd84d445931e3f55424793d146d3fcf31f5f
-  config/ci.rb: 35053c1ca79df2dc209c25b892ada4b617a18b32f89538da03e8df9e09ef51a0
   config/database.yml: 68ac1744b90f67afea1a653d2b1c95e59c42d108512d3bb7cd5cad289b7c81d3
   config/environment.rb: 0ec96b5fcce886083e3eb1cc5c73d4a7392de463f4aa21645e1a94a173813501
   config/environments/development.rb: fec3aa42596c2362b05f1c77359b87675572e1a3c3cd37cbe06006f18b970ff9
@@ -89,7 +88,7 @@ snapshot:
   config/puma.rb: 613a592640b1ff704bbc5f7437d2139203a3c588caadcae0cbdc9142600b064e
   config/queue.yml: af9c6e415f1dafa11c9c0522079da048cf26df9ffd949a5fbd5603e2d63a0c0b
   config/recurring.yml: 253571ede90231973caffe168e0bf6d6bea178335607b6469b277903deb992a7
-  config/routes.rb: 8282a3ed226bcedd3814862a42e266ad3bd9ede6f494a54ff00819db03f88bf2
+  config/routes.rb: 8ecaece28f45d08550b57f37fac2bd39d7ca68db2017dd6c964ed650a954b1a4
 references:
 - path: app/models/chat.rb
   line: 6
