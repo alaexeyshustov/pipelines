@@ -1,46 +1,17 @@
 import { expect, test } from '@playwright/test';
-import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+
+import { cleanUp, resetAndSeed } from './support/database';
 
 const PIPELINE = 'Email Ingestion';
 const STEP_COUNT = 6;
 
-// Without ADMIN_EMAIL the seeds create no login user, and nothing here would remove one.
-const { ADMIN_EMAIL: _email, ADMIN_PASSWORD: _password, ...seedEnv } = process.env;
-
-const rails = (args: string) =>
-  execSync(`bin/rails ${args}`, {
-    env: { ...seedEnv, RAILS_ENV: 'test' },
-    stdio: 'pipe',
-  });
-
-// The seeds commit rows, and RSpec's transactional fixtures would not remove them.
-const RESET = [
-  'Orchestration::ActionRun',
-  'Orchestration::PipelineRun',
-  'Orchestration::StepAction',
-  'Orchestration::Step',
-  'Orchestration::Pipeline',
-  'Orchestration::Action',
-  'Orchestration::Agent',
-  'Evaluation::Dataset',
-  'Subtag',
-  'Tag',
-]
-  .map((model) => `${model}.destroy_all`)
-  .join(';');
-
-const resetData = () => rails(`runner '${RESET}'`);
-
 test.describe.configure({ mode: 'serial' });
 test.use({ video: 'on' });
 
-test.beforeAll(() => {
-  resetData();
-  rails('db:seed');
-});
+test.beforeAll(resetAndSeed);
 
-test.afterAll(resetData);
+test.afterAll(cleanUp);
 
 test.afterEach(async ({ page }) => {
   await page.close();

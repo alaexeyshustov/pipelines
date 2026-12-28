@@ -18,7 +18,7 @@ Rails.application.routes.draw do
     end
   end
 
-  resources :emails, only: [ :show ] do
+  resources :emails, only: [ :index, :show ] do
     resources :taggings, only: [ :create, :destroy ]
   end
 

@@ -46,7 +46,7 @@ RSpec.describe UI::LegacySidebarComponent, type: :component do
   it "renders Mails group links" do
     details = group_for("Mails")
     links = details.css("a").map { |a| a.text.strip }
-    expect(links).to include("Interviews", "Tags", "Search", "Documents")
+    expect(links).to include("Interviews", "Tags", "Search", "Emails", "Documents")
   end
 
   it "renders Orchestration group links" do
