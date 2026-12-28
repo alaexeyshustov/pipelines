@@ -1,115 +1,75 @@
 require 'rails_helper'
 
 RSpec.describe Emails::Adapters::GmailSession do
-  include GmailHelpers
-  include_context 'with gmail paths from env'
+  include_context 'with gmail client from env'
 
-  let(:gmail_token_path) { GmailHelpers.token_path }
-
-  before { write_gmail_token(gmail_token_path) }
-  after  { FileUtils.rm_f(GmailHelpers.token_path) }
-
-  describe '.paths_from_env' do
-    it 'returns the configured credentials and token paths' do
-      expect(described_class.send(:paths_from_env))
-        .to eq(credentials_path: GmailHelpers::CREDENTIALS_PATH, token_path: gmail_token_path)
-    end
-
-    context 'when the credentials file is missing' do
-      let(:gmail_credentials_path) { '/nonexistent/path.json' }
-
-      it 'names the missing file in the error' do
-        expect { described_class.send(:paths_from_env) }.to raise_error(
-          Emails::NotConfigured,
-          'Missing Gmail credentials file. Please create /nonexistent/path.json with your Google API credentials.'
-        )
-      end
-    end
-
-    context 'when the paths are not configured' do
-      let(:default_credentials) { Rails.root.join('credentials.json').to_s }
-      let(:default_token)       { Rails.root.join('token.yaml').to_s }
-
-      before do
-        ENV.delete('GMAIL_CREDENTIALS_PATH')
-        ENV.delete('GMAIL_TOKEN_PATH')
-      end
-
-      it 'falls back to credentials.json and token.yaml in the project root' do
-        allow(File).to receive(:exist?).and_call_original
-        allow(File).to receive(:exist?).with(default_credentials).and_return(true)
-
-        expect(described_class.send(:paths_from_env))
-          .to eq(credentials_path: default_credentials, token_path: default_token)
-      end
-
-      it 'reports the default credentials path when that file is missing' do
-        allow(File).to receive(:exist?).and_call_original
-        allow(File).to receive(:exist?).with(default_credentials).and_return(false)
-
-        expect { described_class.send(:paths_from_env) }
-          .to raise_error(Emails::NotConfigured, /create #{Regexp.escape(default_credentials)} with/)
-      end
-    end
-  end
+  before { store_google_token('gmail') }
 
   describe '.from_env' do
-    context 'when the credentials file is missing' do
-      let(:gmail_credentials_path) { '/nonexistent/path.json' }
+    it 'returns an initialized GmailAdapter from the ENV client and the database token, with no EmailConnector' do
+      expect(EmailConnector.count).to eq(0)
 
-      it 'raises' do
-        expect { described_class.from_env }.to raise_error(Emails::NotConfigured, /Missing Gmail credentials/)
+      expect(described_class.from_env).to be_a(Emails::Adapters::GmailAdapter)
+    end
+
+    context 'when the OAuth client is not configured' do
+      let(:gmail_client_secret) { nil }
+
+      it 'raises NotConfigured naming the missing variable' do
+        expect { described_class.from_env }.to raise_error(Emails::NotConfigured, /GMAIL_API_CLIENT_SECRET/)
       end
     end
 
-    it 'returns an initialized, authorized GmailAdapter' do
-      expect(described_class.from_env).to be_a(Emails::Adapters::GmailAdapter)
+    context 'when no token is stored' do
+      before { GoogleOauthTokenRepository.delete('gmail') }
+
+      it 'raises NotConfigured naming the setup command' do
+        expect { described_class.from_env }.to raise_error(Emails::NotConfigured, /setup --providers=gmail/)
+      end
     end
   end
 
   describe '.auth_from_env' do
-    it 'returns a GmailAuth over the GMAIL_TOKEN_PATH token' do
+    it 'returns a GmailAuth over the stored gmail token' do
       auth = described_class.auth_from_env
 
       expect(auth).to be_a(Emails::GmailAuth)
       expect(auth.credentials.refresh_token).to eq('test_refresh_token')
     end
 
-    context 'when the credentials file is missing' do
-      let(:gmail_credentials_path) { '/nonexistent/secret-dir/credentials.json' }
+    context 'when the OAuth client is not configured' do
+      let(:gmail_client_id) { nil }
 
       it 'raises NotConfigured' do
-        expect { described_class.auth_from_env }.to raise_error(Emails::NotConfigured)
+        expect { described_class.auth_from_env }.to raise_error(Emails::NotConfigured, /GMAIL_API_CLIENT_ID/)
       end
     end
   end
 
   describe '.reset' do
-    let(:gmail_token_path) { File.join(gmail_token_dir, 'configured_token.yaml') }
-    let(:token_path) { gmail_token_path }
+    before { store_google_token('drive') }
 
-    context 'when the token file exists' do
-      it 'deletes the configured token file' do
-        described_class.reset
+    it 'deletes the gmail token and keeps the drive one' do
+      described_class.reset
 
-        expect(File.exist?(token_path)).to be(false)
-      end
-
-      it 'leaves the default token.yaml alone' do
-        default = Rails.root.join('token.yaml').to_s
-        allow(File).to receive(:delete).and_call_original
-
-        described_class.reset
-
-        expect(File).not_to have_received(:delete).with(default)
-      end
+      expect(GoogleOauthTokenRepository.load('gmail')).to be_nil
+      expect(GoogleOauthTokenRepository.load('drive')).to be_present
     end
 
-    context 'when the token file does not exist' do
-      before { FileUtils.rm_f(token_path) }
+    it 'does not raise when no token is stored' do
+      GoogleOauthTokenRepository.delete('gmail')
 
-      it 'does not raise' do
-        expect { described_class.reset }.not_to raise_error
+      expect { described_class.reset }.not_to raise_error
+    end
+
+    context 'without the OAuth client in ENV' do
+      let(:gmail_client_id) { nil }
+      let(:gmail_client_secret) { nil }
+
+      it 'still clears the token' do
+        described_class.reset
+
+        expect(GoogleOauthTokenRepository.load('gmail')).to be_nil
       end
     end
   end
@@ -140,31 +100,24 @@ RSpec.describe Emails::Adapters::GmailSession do
   end
 
   describe '.setup' do
-    it 'runs the interactive authorization with the configured paths' do
-      auth = Emails::GmailAuth.allocate
-      allow(auth).to receive(:credentials)
-      allow(Emails::GmailAuth).to receive(:new).and_return(auth)
-
-      described_class.setup
-
-      expect(auth).to have_received(:credentials).with(interactive: true)
-    end
-  end
-
-  describe '#authorize' do
-    it 'raises NotConfigured instead of starting interactive authorization when no token is stored' do
-      session = described_class.new(credentials_path: GmailHelpers::CREDENTIALS_PATH, token_path: '/tmp/no_such_token.yaml')
-
-      expect { session.authorize }.to raise_error(Emails::NotConfigured, /no_such_token\.yaml/)
+    it 'uses the stored gmail token instead of starting the interactive flow' do
+      expect { described_class.setup }.not_to raise_error
     end
 
-    it 'returns credentials loaded from the stored token' do
-      session = described_class.new(credentials_path: GmailHelpers::CREDENTIALS_PATH, token_path: GmailHelpers.token_path)
+    it 'starts the interactive gmail.modify authorization when only another key has a token' do
+      GoogleOauthTokenRepository.delete('gmail')
+      store_google_token('drive')
 
-      credentials = session.authorize
+      expect { described_class.setup }
+        .to raise_error(Emails::GmailAuth::InteractiveAuthorizationRequired, /gmail\.modify/)
+    end
 
-      expect(credentials).to be_a(Signet::OAuth2::Client)
-      expect(credentials.refresh_token).to eq('test_refresh_token')
+    context 'without the OAuth client in ENV' do
+      let(:gmail_client_secret) { nil }
+
+      it 'raises NotConfigured' do
+        expect { described_class.setup }.to raise_error(Emails::NotConfigured, /GMAIL_API_CLIENT_SECRET/)
+      end
     end
   end
 end

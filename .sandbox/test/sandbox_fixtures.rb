@@ -3,18 +3,15 @@ require "openssl"
 
 # Named without *_test.rb so the test loop skips it.
 module SandboxFixtures
-  PAT = "github_pat_test".freeze
-
   module_function
 
   def state_dir(home) = File.join(home, ".config", "pipelines-sandbox")
 
-  def install(home, token: PAT)
+  def install(home)
     dir = state_dir(home)
     FileUtils.mkdir_p(File.join(dir, "ca"))
     File.chmod(0o700, File.join(home, ".config"), dir)
     write_ca(File.join(dir, "ca"))
-    write_secret(File.join(dir, "gh-token"), "#{token}\n")
     dir
   end
 

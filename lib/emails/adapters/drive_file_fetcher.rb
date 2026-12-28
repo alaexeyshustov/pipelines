@@ -21,39 +21,33 @@ module Emails
       SCOPE = [ "https://www.googleapis.com/auth/drive.readonly" ].freeze
       BASE_URL = "https://www.googleapis.com/drive/v3/files".freeze
 
-      def self.credentials_path = ENV.fetch("GMAIL_CREDENTIALS_PATH", Rails.root.join("credentials.json").to_s)
+      # The key of the Drive grant in the token table, apart from the Gmail one: both use the same OAuth client.
+      TOKEN_KEY = "drive".freeze
 
-      # Its own file: GmailAuth stores a token under one fixed user id, so sharing the Gmail token.yaml would
-      # overwrite the Gmail grant with the Drive one.
-      def self.token_path = ENV.fetch("DRIVE_TOKEN_PATH", Rails.root.join("drive_token.yaml").to_s)
-      private_class_method :credentials_path, :token_path
-
+      # Forgetting first lets a dead token (a rotated client, an expired refresh token) be replaced.
       def self.setup
-        unless ::File.exist?(credentials_path)
-          raise NotConfigured, "Google credentials file missing: save the OAuth client as #{credentials_path}"
-        end
-
-        GmailAuth.new(credentials_path:, token_path:, scope: SCOPE).credentials(interactive: true)
-        token_path
+        auth = GmailAuth.from_env(token_key: TOKEN_KEY, scope: SCOPE)
+        GmailAuth.forget(TOKEN_KEY)
+        auth.credentials(interactive: true)
+        nil
+      rescue Emails::NotConfigured => e
+        raise NotConfigured, "Google Drive is not configured: #{e.message}"
       end
 
       def self.from_env
-        credentials_path = self.credentials_path
-        token_path       = self.token_path
-        unless ::File.exist?(credentials_path) && ::File.exist?(token_path)
-          raise NotConfigured, "Google Drive is not configured: authorize drive.readonly " \
-                               "(expected #{credentials_path} and #{token_path})"
-        end
-
-        new(access_token: token_provider(GmailAuth.new(credentials_path:, token_path:, scope: SCOPE)))
+        auth = GmailAuth.from_env(token_key: TOKEN_KEY, scope: SCOPE)
+        # Loaded once, here: raises NotConfigured now, not on the first request, when no Drive token is stored.
+        new(access_token: token_provider(auth.credentials))
+      rescue Emails::NotConfigured => e
+        raise NotConfigured, "Google Drive is not configured: #{e.message}"
       end
 
-      def self.token_provider(auth)
-        creds = nil # built on the first request only: GmailAuth#credentials re-reads the token file each time
+      # The access token of the given credentials while they are valid; once they expire, refreshed (googleauth's
+      # on_refresh writes the new token back to the table).
+      def self.token_provider(credentials)
         lambda {
-          creds ||= auth.credentials # steep:ignore
-          creds.fetch_access_token! if creds.expired? # steep:ignore
-          creds.access_token # steep:ignore
+          credentials.fetch_access_token! if credentials.expired?
+          credentials.access_token.to_s
         }
       end
 
