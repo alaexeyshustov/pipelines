@@ -19,8 +19,8 @@ module Emails
         GmailSession.from_env
       end
 
-      def initialize(credentials_path:, token_path:)
-        @session = GmailSession.new(credentials_path: credentials_path, token_path: token_path)
+      def initialize(auth:)
+        @auth = auth
         @service = Google::Apis::GmailV1::GmailService.new
         @service.client_options.application_name = GmailSession::APPLICATION_NAME
         @attachment_reader, @inbox_lister = GmailAttachmentReader.new(@service), GmailInboxLister.new(@service)
@@ -32,7 +32,7 @@ module Emails
       end
 
       def authorize
-        @session.authorize
+        @auth.credentials
       end
 
       def search_messages(query, max_results: 100, offset: 0, label: nil)

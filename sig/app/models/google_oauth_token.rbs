@@ -1,0 +1,4 @@
+class GoogleOauthToken < ApplicationRecord
+  attr_accessor key: String
+  attr_accessor token: String
+end

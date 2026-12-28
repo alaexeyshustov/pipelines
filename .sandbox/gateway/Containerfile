@@ -1,8 +1,8 @@
 FROM debian:trixie-slim
 
-ARG NONO_VERSION=0.82.0
-ARG NONO_SHA256_ARM64=de16b663f1941b4ff8500f75f34d10a497ef1d1934281573888fb9e808dab53e
-ARG NONO_SHA256_AMD64=81d7a5616622dcf68ca0ed2b7e6b3af08c1216fb0c42dc6d7ecfbd2bbf2d3f50
+ARG NONO_VERSION=0.84.0
+ARG NONO_SHA256_ARM64=537361bf7d6d442e393f7879c7dd0867a451141a0f7523857c5da068fe7a5d11
+ARG NONO_SHA256_AMD64=2d113ca50d83caf8c8ce3e04a7cc563c5a7e27056f591eaf44dc0d555baf7b85
 
 # socat relays the host's Ollama to the agents (see entrypoint.sh).
 RUN set -eux; \
@@ -22,5 +22,9 @@ RUN set -eux; \
     nono --version; \
     find /var/lib/apt/lists /tmp -mindepth 1 -delete
 
+# The host pushes credentials into the /run/creds tmpfs (gateway-cred-store); nono reads them through
+# gateway-cred-read. The image has no 1Password CLI and no USER line: the tmpfs is root-owned, mode 700.
+COPY --chmod=0755 cred-store.sh /usr/local/bin/gateway-cred-store
+COPY --chmod=0755 cred-read.sh /usr/local/bin/gateway-cred-read
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/gateway-entrypoint
 ENTRYPOINT ["/usr/local/bin/gateway-entrypoint"]

@@ -14,6 +14,7 @@ module Orchestration
       return provider_http_error_result if provider_error_response.present?
       return transport_error_result if transport_error?
       return invalid_model_output_result if invalid_model_output?
+      return configuration_error_result if @error.is_a?(RubyLLM::ConfigurationError)
 
       Result.new(summary: LogSanitizer.sanitize_string(@error.message.to_s), details: nil)
     end
@@ -30,6 +31,12 @@ module Orchestration
 
     def invalid_model_output?
       @error.is_a?(InvalidModelOutputError)
+    end
+
+    # RubyLLM's message goes on to quote an initializer snippet; the first sentence says what is missing.
+    def configuration_error_result
+      first_sentence = @error.message.to_s.lines.first.to_s.strip.sub(/\.\s.*\z/, "").delete_suffix(":")
+      Result.new(summary: LogSanitizer.sanitize_string(first_sentence), details: nil)
     end
 
     def provider_http_error_result

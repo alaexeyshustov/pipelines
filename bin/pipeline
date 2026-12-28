@@ -26,7 +26,7 @@ module PipelineCLI
         puts status if status
       rescue Google::Apis::AuthorizationError => e
         puts "ERROR: Authorization failed for #{provider} - #{e.message}"
-        puts "  Try deleting the token file and re-running the test."
+        puts "  Run `bin/pipeline setup --providers=#{provider}` to re-authorize."
         exit 1
       rescue StandardError => e
         puts "ERROR: Failed to connect to #{provider} - #{e.message}"
@@ -63,13 +63,16 @@ module PipelineCLI
         when Emails::YAHOO
           Emails::Adapters::YahooAdapter.setup
         when Document::DRIVE
-          puts "Drive token saved to #{Emails::Adapters::DriveFileFetcher.setup}"
+          Emails::Adapters::DriveFileFetcher.setup
+          puts "Drive token saved."
         else
           puts "No setup instructions for '#{provider}'. Please refer to provider documentation."
         end
       end
 
       def setup_gmail
+        # Fails on a missing OAuth client before the stored token is forgotten.
+        Emails::Adapters::GmailSession.auth_from_env
         Emails::Adapters::GmailAdapter.reset
         Emails::Adapters::GmailAdapter.setup
       end
