@@ -15,7 +15,7 @@ sources:
 snapshot:
   ".ruby-version": 5e6d0de69c342ec48070e2bdd9c68fe4c7ae9d59a01d1e3d5ddbff022da32828
   Gemfile: 262e5df47ce6f650632ad1348efc9ef4aed5c7c8ddf4190019b71d3e5178941c
-  Gemfile.lock: abb9c9c5dc9805f028b6375ecce82021803ff82fc2f59e7e8452c2117bb985f4
+  Gemfile.lock: 82db62a3b16e8cfa3e1acae4cb4b153d70fa8f4c239eaf8a370754fd236d4cd5
   app/models/application_record.rb: 12bf7d0eaefce4d50e0719991e19b48a36a7865aeb7ac745980584806155fdc1
   app/models/chat.rb: 4ebd698bb3b02213e2cf22af062db0ebbf8fe774cc13b038d5ce21c7ee975485
   app/models/concerns/batchable.rb: 1f2d8efb2eb497ece07f3cb43363c396e3a42dd4ad76ff2be01b2cf8604fec01
