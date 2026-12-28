@@ -1,8 +1,3 @@
 # Advisories accepted for this project. Every entry needs a comment with the
 # reason and a review date; an empty list means none are accepted.
-ignore:
-  # herb 0.11.1 is pinned (< 0.11.2) by archspec 1.2.2; archspec 1.3.x requires
-  # prism ~> 2.0, which conflicts with rigortype (0.5.1) and ruby-lsp (0.26.11)
-  # (< 2.0). herb is dev/test-only and Herb::Engine is not used at runtime.
-  # Review: 2027-01-28
-  - GHSA-6jg4-2m63-p9xr
+ignore: []

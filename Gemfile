@@ -55,7 +55,7 @@ group :development, :test do
   gem "reline"
   gem "pry"
   gem "pry-nav"
-  gem "archspec", "~> 1.2", ">= 1.2.2", require: false
+  gem "archspec", "~> 1.3", require: false
 end
 
 group :development do
@@ -76,8 +76,8 @@ group :development do
   gem "steep", "~> 2.2", require: false
   gem "rbs_rails", "~> 0.13.1"
   # 0.x is an evaluation trial upstream; pin exactly and regenerate .rigor-baseline.yml on bump (GH #171).
-  gem "rigortype", "0.4.9", require: false
-  gem "ruby-lsp"
+  # Pinned to a git ref until a RubyGems release ships with prism 2.x support (< 3.0).
+  gem "rigortype", github: "rigortype/rigor", ref: "cc3c84a8c9317a15299d80fd37e4da76580cc72c", require: false
 end
 
 group :test do
