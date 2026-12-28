@@ -78,6 +78,8 @@ group :development do
   # 0.x is an evaluation trial upstream; pin exactly and regenerate .rigor-baseline.yml on bump (GH #171).
   # Pinned to a git ref until a RubyGems release ships with prism 2.x support (< 3.0).
   gem "rigortype", github: "rigortype/rigor", ref: "cc3c84a8c9317a15299d80fd37e4da76580cc72c", require: false
+  # Temporarily disabled: ruby-lsp still requires prism < 2.0, conflicting with archspec ~> 1.3 (prism ~> 2.0).
+  # gem "ruby-lsp"
 end
 
 group :test do
