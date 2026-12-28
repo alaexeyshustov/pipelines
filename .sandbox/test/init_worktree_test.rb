@@ -4,6 +4,7 @@ require "fileutils"
 require "json"
 require "open3"
 require "shellwords"
+require "sqlite3"
 require "tmpdir"
 
 class InitWorktreeTest < Minitest::Test
@@ -455,6 +456,26 @@ class InitWorktreeTest < Minitest::Test
     refute status.success?
     assert_includes stderr, "primary checkout"
     assert_empty tool_calls
+  end
+
+  # GH #268 (R5): agents never receive RAILS_MASTER_KEY, so the encrypted columns in the copy stay ciphertext
+  # and the clone's database is a plain copy of the primary's.
+  def test_the_clones_copy_of_the_dev_database_is_byte_identical_and_keeps_its_google_oauth_token_row
+    source = File.join(@repo, "storage/development.sqlite3")
+    FileUtils.rm_f(source)
+    database = SQLite3::Database.new(source)
+    database.execute("CREATE TABLE google_oauth_tokens (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, token TEXT NOT NULL)")
+    database.execute("INSERT INTO google_oauth_tokens (key, token) VALUES ('gmail', 'encrypted-payload-fixture')")
+    database.close
+
+    stdout, stderr, status = run_init_worktree
+
+    assert status.success?, "init-worktree failed: #{stderr}"
+    copy = File.join(worktree_path(stdout), "storage/development.sqlite3")
+    assert File.file?(copy), "the clone has no copy of the dev database: #{stderr}"
+    assert_equal Digest::SHA256.file(source).hexdigest, Digest::SHA256.file(copy).hexdigest
+    rows = SQLite3::Database.new(copy).then { |copied| copied.execute("SELECT key FROM google_oauth_tokens").tap { copied.close } }
+    assert_equal [ [ "gmail" ] ], rows
   end
 
   private

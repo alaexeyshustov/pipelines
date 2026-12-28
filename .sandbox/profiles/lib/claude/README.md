@@ -9,8 +9,9 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Attribution: `attribution.commit` and `attribution.pr` are set to `""` so
   Claude Code omits `Co-Authored-By` and `Generated with Claude Code` trailers.
 - Read denies: `credentials.json`, `*token.yaml`, `config/*.key`. `.env*` and
-  `storage/**` are readable: worktrees get no `.env*` and keys come from the
-  1Password Environment.
+  `storage/**` are readable: worktrees get no `.env*`. Agents get no 1Password
+  value, `RAILS_MASTER_KEY` included, so the encrypted columns in their copy of
+  the dev database stay ciphertext.
 - `guard-bash` blocks (exit 2): `git push --force`/`-f`, `git reset --hard`,
   `git clean -f` (not with `-n`), `git branch -D` / `--delete --force`,
   `git checkout -f`, `git checkout .` / `HEAD .`, `git restore .` / `:/`
@@ -46,8 +47,8 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Not handled: `| sh` / `| bash` (a script piped into a shell), `bash <<<`
   here-strings, `bash <(...)` process substitution, `find -exec` with anything
   but a bare `git`/`gh` word (`-exec sh -c`), scripts written to disk and then
-  run, `ruby -e`, `cat`, `curl` with `GH_TOKEN` (the gateway policy and the
-  PAT's scope are what limit it), aliases and shell functions,
+  run, `ruby -e`, `cat`, `curl` with `GH_TOKEN` (a phantom: the gateway policy
+  and the PAT's scope are what limit it), aliases and shell functions,
   variable-built commands (`$cmd push`), `$'\x70ush'` escapes, commands
   split across string concatenation, and escaped backticks nested in a
   backtick substitution inside double quotes
@@ -65,7 +66,8 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
   standalone clone, not the primary checkout (sandbox ADR 0003).
 - Root in the container can edit `/etc/claude-code`.
 - The real control is keeping secrets out of the mount: `init-worktree` skips
-  `.env*`, `credentials.json` and `*token.yaml`, and secrets arrive through
-  `SANDBOX_OP_ENVIRONMENT`.
+  `.env*`, `credentials.json` and `*token.yaml`, and agents get no 1Password
+  value (the gateway holds the GitHub, OpenAI and Mistral credentials, ADR 0004),
+  and the copied dev database keeps its encrypted columns as ciphertext.
 
 Tests: `for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done`.

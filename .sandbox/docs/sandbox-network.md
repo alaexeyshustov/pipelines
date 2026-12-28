@@ -9,7 +9,7 @@ Agents started via `.sandbox/bin/attach-worktree` reach the network only through
 - `cleanup_finished` also prunes unused agent images (skipped if Podman unreachable); old gateway images (`localhost/pipelines-sandbox-gateway:*`) are pruned manually.
 
 ## One-time setup (`~/.config/pipelines-sandbox`, mode 700)
-Files: `ca/ca-cert.pem` (agents + gateway), `ca/ca-key.pem` (600, gateway only), `gh-token` (600, fine-grained PAT), `policy.json` (generated snapshot), `proxy-token` (600, delete to rotate), `lock`.
+Files: `ca/ca-cert.pem` (agents + gateway), `ca/ca-key.pem` (600, gateway only), `policy.json` (generated snapshot), `proxy-token` (600, delete to rotate), `lock`.
 
 **CA (ECDSA P-256 PKCS#8 — never add to macOS Keychain):**
 ```bash
@@ -21,7 +21,7 @@ openssl req -x509 -new -key ~/.config/pipelines-sandbox/ca/ca-key.pem -days 3650
 chmod 700 ~/.config/pipelines-sandbox
 ```
 
-**GitHub PAT (`~/.config/pipelines-sandbox/gh-token`, mode 600):** Fine-grained (`github_pat_` prefix required), scoped strictly to `alaexeyshustov/pipelines` (Contents/Issues/PRs RW; Actions/Metadata R). After rotating, run `.sandbox/bin/recreate-worktree <issue>`.
+**Credentials ([sandbox ADR 0004](adr/0004-credential-injection-at-the-gateway.md)):** sign in on the host first with `eval "$(op signin)"`. `attach-worktree`, or `sandbox-network load-credentials` on its own, reads `GH_TOKEN`, `OPENAI_API_KEY` and `MISTRAL_API_KEY` from the 1Password Environment named by `SANDBOX_OP_ENVIRONMENT` (default `pipelines`; empty skips the read), runs `ensure`, and pushes them into the gateway's `/run/creds` tmpfs. Agents hold only phantoms and get no 1Password value. `GH_TOKEN` must be a fine-grained PAT (`github_pat_`) scoped to `alaexeyshustov/pipelines` (Contents/Issues/PRs RW; Actions/Metadata R). A rotation takes effect within 30 s of the next push; a gateway restart empties the credentials until then. Signed out, op 2.42 fails at once ("You are not currently signed in") instead of prompting. Migrating from `gh-token`: follow ADR 0004's Migration; `ensure` warns while `gh-token` exists.
 
 ## Extending `.sandbox/gateway/policy.json` (primary checkout only)
 - Bare string host = tunnelled (all methods/paths). Object with `endpoints` = TLS-intercepted (`{"method": "GET"|"*", "path": "/"}`).
@@ -30,11 +30,17 @@ chmod 700 ~/.config/pipelines-sandbox
 - Validate: `nono profile validate .sandbox/gateway/policy.json` and `nono why --profile .sandbox/gateway/policy.json --host <url>`. Next `attach-worktree` rebuilds/replaces only the gateway (running agents stay up).
 
 ## Denials & Ollama
-- Denials: `podman logs pipelines-sandbox-gateway 2>&1 | grep 'proxy request denied'` (`host_denied` vs `endpoint_policy`).
+- Denials: `podman logs pipelines-sandbox-gateway 2>&1 | grep 'proxy request denied'` (`host_denied` vs `endpoint_policy`). A credential the gateway doesn't hold shows as `managed_credential_unavailable` (503).
 - Ollama: `OLLAMA_API_BASE=http://sandbox-gateway.internal:11434/v1` (in `NO_PROXY`; `.internal` satisfies Ollama's local `Host` check).
 
 ## Troubleshooting (`Sandbox network error: ...`)
-- **CA / token / mode errors:** rerun CA commands, ensure `chmod 700` dir / `chmod 600` key & token, use `github_pat_`.
+- **CA / mode errors:** rerun CA commands, ensure `chmod 700` dir / `chmod 600` key.
+- **`Could not read the 1Password Environment …` / `op is not installed`:** run `eval "$(op signin)"` (or install `op`) and check that the Environment exists; nothing was changed.
+- **`the gateway holds no credentials` / `credential … is unavailable`:** run `sandbox-network load-credentials` (or attach).
+- **`… it is not pushed`:** fix that secret in 1Password and push again; until then the gateway keeps its previous value.
+- **`podman exec -i failed: gateway-cred-store: …`:** the store refused the batch (the message names only the secret); push again.
+- **`… sits right before --`:** write that flag as `--flag=value`.
+- **`run-agent owns …`:** drop `--env` for a phantom, `OP_*`, `RAILS_MASTER_KEY`, `SECRET_KEY_BASE` or `*` name, and `--env-host`, `--env-file`, `--env-merge` or `--secret type=env`.
 - **Rootless / machine / connection errors:** keep one rootful `podman machine` (`podman machine set --rootful`), unset `CONTAINER_HOST`/`CONTAINER_CONNECTION`, or `podman system connection default <machine>-root`.
 - **Network mismatch (`internal` / DNS / `metric=200`):** `podman network rm pipelines-sandbox-net` (recreated on next attach).
 - **Gateway not ready:** inspect `podman logs pipelines-sandbox-gateway`.

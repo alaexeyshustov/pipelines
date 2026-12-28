@@ -13,9 +13,9 @@ Running coding agents with `--dangerously-skip-permissions` requires isolating e
 - **Container guards:** Baked into `/etc/claude-code/managed-settings.json` + `/usr/local/lib/claude-hooks/guard-bash` (cannot live in agent-writable `/root/.claude`). Denies reads of `credentials.json`, `*token.yaml`, `config/*.key`; blocks destructive git; asks before `git push` or `gh` writes (honored under `--dangerously-skip-permissions`). Pattern-based only — real control is omitting secrets from the mount.
 - **`linux/amd64` containers (Rosetta on Apple Silicon):** `sqlite-vec` publishes Linux ARM as `arm64-linux`, which `aarch64-linux` Ruby skips. Arch is embedded in image tags and bundle/`node_modules` volume names.
 - **rtk:** Pinned release + checksums in Containerfiles; `rtk init -g --auto-patch` runs per session.
-- **Egress:** All outbound traffic goes through the shared gateway ([sandbox ADR 0002](0002-egress-gateway-nono-vm-firewall.md)) with a repo-scoped fine-grained PAT in `~/.config/pipelines-sandbox/gh-token`.
+- **Egress:** All outbound traffic goes through the shared gateway ([sandbox ADR 0002](0002-egress-gateway-nono-vm-firewall.md)); agents hold only phantom credentials, and the gateway injects the real ones, which the host pushes from its own 1Password session ([sandbox ADR 0004](0004-credential-injection-at-the-gateway.md)).
 
 ## Consequences
 - Never `podman start` an agent manually: nftables rules do not survive VM reboot and only `attach-worktree` reconciles them.
 - Revisit `linux/amd64` if `sqlite-vec` ships `aarch64-linux` gems.
-- Old gateway images are not pruned automatically; rotating the PAT requires `recreate-worktree`.
+- Old gateway images are not pruned automatically; a rotated credential takes effect at the next `sandbox-network load-credentials` (or attach).

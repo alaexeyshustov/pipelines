@@ -245,7 +245,10 @@ CREATE INDEX "index_documents_on_classification_status" ON "documents" ("classif
 CREATE UNIQUE INDEX "idx_on_pipeline_run_id_step_action_id_bea49a9b0c" ON "orchestration_action_runs" ("pipeline_run_id", "step_action_id");
 CREATE TABLE IF NOT EXISTS "document_extraction_failures" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "source" varchar NOT NULL, "source_key" varchar NOT NULL, "version" varchar, "filename" varchar NOT NULL, "error_class" varchar NOT NULL, "message" text, "permanent" boolean DEFAULT FALSE NOT NULL, "attempts" integer DEFAULT 1 NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_document_extraction_failures_on_source_and_source_key" ON "document_extraction_failures" ("source", "source_key") /*application='ApplicationPipeline'*/;
+CREATE TABLE IF NOT EXISTS "google_oauth_tokens" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "key" varchar NOT NULL, "token" text NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
+CREATE UNIQUE INDEX "index_google_oauth_tokens_on_key" ON "google_oauth_tokens" ("key");
 INSERT INTO "schema_migrations" (version) VALUES
+('20261221090000'),
 ('20261217090000'),
 ('20261215100000'),
 ('20261215090000'),

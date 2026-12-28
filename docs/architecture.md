@@ -14,7 +14,7 @@ Top-down only (`bundle exec archspec check --check-todo`; `archspec_todo.yml` st
 1. `interface`: `app/controllers`, `app/components`, `app/helpers`
 2. `application`: `app/services`, `app/forms`, `app/jobs`, `lib/orchestration`, `lib/evaluation`, `lib/tasks/**/*.rake`
 3. `tools`: `app/tools` (LLM tools exposed to agents)
-4. `persistence`: `app/repositories` (all DB I/O for `lib/orchestration`; [ADR 0020](adr/0020-persistence-layer-and-service-results.md))
+4. `persistence`: `app/repositories` (all DB I/O for `lib/orchestration`; [ADR 0020](adr/0020-persistence-layer-and-service-results.md)); `GoogleOauthTokenRepository` is the exception, googleauth's token store for `lib/emails` ([ADR 0025](adr/0025-google-oauth-tokens-in-an-encrypted-table.md))
 5. `domain`: `app/models`
 6. `infra`: `lib/emails`, `lib/embeddings`, `lib/async`, `lib/telemetry`
 
