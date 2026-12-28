@@ -1,0 +1,19 @@
+<%= render UI::PageHeaderComponent.new(title: "Emails", notice: notice, alert: alert) %>
+
+<% if @emails.empty? %>
+  <p class="text-gray-400 text-sm">No emails yet.</p>
+<% else %>
+  <% columns = [
+    { key: :subject, label: "Subject" },
+    { key: :provider, label: "Provider" },
+    { key: :date, label: "Date" },
+    { key: :status, label: "Status" }
+  ] %>
+  <% rows = @emails.map do |email|
+       { subject: link_to(email.subject.presence || "(no subject)", email_path(email), class: "font-medium text-blue-600"),
+         provider: email.provider, date: l(email.date.to_date), status: email.classification_status }
+     end %>
+  <%= render UI::DataTableComponent.new(columns:, rows:, per_page: 0) %>
+<% end %>
+
+<%= render UI::PaginationComponent.new(current_page: @pagy.page, total_pages: @pagy.last, url: ->(page) { emails_path(page: page) }, class: "mt-4") %>

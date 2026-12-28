@@ -1,5 +1,7 @@
-import { expect, test } from '@playwright/test';
-import { execSync } from 'node:child_process';
+import { expect, test, type Locator } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import { cleanUp, resetAndSeed } from './support/database';
 
 const PIPELINE = 'Email Ingestion';
 const STEPS = [
@@ -10,6 +12,8 @@ const STEPS = [
   'Classify documents',
   'Embed documents',
 ];
+const DATE_FROM = '2026-11-01';
+const DATE_TO = '2026-11-06';
 const OLLAMA_BASE = (
   process.env.OLLAMA_API_BASE ?? 'http://localhost:11434/v1'
 ).replace(/\/v1\/?$/, '');
@@ -21,41 +25,36 @@ const MODELS = [
   .map((model) => model.replace(/^ollama\//, ''))
   .map((model) => (model.includes(':') ? model : `${model}:latest`));
 
-const { ADMIN_EMAIL: _email, ADMIN_PASSWORD: _password, ...seedEnv } = process.env;
+type FixtureMessage = {
+  subject: string;
+  date: string;
+  attachments?: { filename: string }[];
+};
+type Mailbox = Record<'gmail' | 'yahoo', { messages: FixtureMessage[] }>;
 
-const rails = (args: string) =>
-  execSync(`bin/rails ${args}`, {
-    env: { ...seedEnv, RAILS_ENV: 'test' },
-    stdio: 'pipe',
-  }).toString();
+// The run lists mail from DATE_FROM to the end of DATE_TO, both mailboxes; the server reads the same file.
+const mailbox = JSON.parse(
+  readFileSync('e2e/fixtures/mailbox.json', 'utf-8'),
+) as Mailbox;
+const MESSAGES = [...mailbox.gmail.messages, ...mailbox.yahoo.messages].filter(
+  ({ date }) => {
+    const day = date.slice(0, 10);
+    return day >= DATE_FROM && day <= DATE_TO;
+  },
+);
 
-// Rows the seeds and the run commit; RSpec's transactional fixtures would not remove them.
-const RESET = [
-  'Embedding',
-  'Tagging',
-  'Document',
-  'Email',
-  'Email::SyncCursor',
-  'Orchestration::ActionRun',
-  'Orchestration::PipelineRun',
-  'Orchestration::StepAction',
-  'Orchestration::Step',
-  'Orchestration::Pipeline',
-  'Orchestration::Action',
-  'Orchestration::Agent',
-  'Evaluation::Dataset',
-  'Subtag',
-  'Tag',
-]
-  .map((model) => `${model}.destroy_all`)
-  .join(';');
-
-const resetData = () => rails(`runner '${RESET}'`);
+type StepOutput = {
+  tagged?: number[];
+  embedded?: number[];
+  failed?: unknown[];
+};
 
 const missingModels = async (): Promise<string | null> => {
   try {
     const response = await fetch(`${OLLAMA_BASE}/api/tags`);
-    const { models } = (await response.json()) as { models: { name: string }[] };
+    const { models } = (await response.json()) as {
+      models: { name: string }[];
+    };
     const pulled = models.map(({ name }) => name);
     const missing = MODELS.filter((model) => !pulled.includes(model));
     return missing.length ? `Ollama lacks ${missing.join(', ')}` : null;
@@ -70,11 +69,10 @@ test.use({ video: 'on' });
 test.beforeAll(async () => {
   const reason = await missingModels();
   test.skip(reason !== null, reason ?? '');
-  resetData();
-  rails('db:seed');
+  resetAndSeed();
 });
 
-test.afterAll(resetData);
+test.afterAll(cleanUp);
 
 test.afterEach(async ({ page }) => {
   await page.close();
@@ -92,10 +90,12 @@ test('runs the email ingestion pipeline from the UI', async ({ page }) => {
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Gmail').check();
   await dialog.getByLabel('Yahoo').check();
-  await dialog.locator('#field_date_from').fill('2026-11-01');
-  await dialog.locator('#field_date_to').fill('2026-11-06');
+  await dialog.locator('#field_date_from').fill(DATE_FROM);
+  await dialog.locator('#field_date_to').fill(DATE_TO);
   await dialog.getByRole('button', { name: 'Run', exact: true }).click();
-  await expect(page.getByTestId('notice')).toHaveText('Pipeline run triggered.');
+  await expect(page.getByTestId('notice')).toHaveText(
+    'Pipeline run triggered.',
+  );
 
   await page.getByRole('link', { name: 'Run History' }).click();
   await page.getByRole('link', { name: 'Details' }).first().click();
@@ -119,27 +119,69 @@ test('runs the email ingestion pipeline from the UI', async ({ page }) => {
     await expect(steps.nth(index)).toContainText('Completed');
   }
 
-  // Model output varies, so only the shape is checked: every email and the attachment are classified and the
-  // tagged ones embedded.
-  const counts = JSON.parse(
-    rails(
-      `runner 'puts({ emails: Email.count, documents: Document.count, ` +
-        `unclassified: Email.where(classification_status: %w[pending failed]).count + ` +
-        `Document.where(classification_status: %w[pending failed]).count, ` +
-        `unembedded: Email.tagged.without_embedding(model: LlmModels.embedding).count + ` +
-        `Document.tagged.without_embedding(model: LlmModels.embedding).count }.to_json)'`,
-    ).trim(),
-  );
-  expect(counts).toEqual({
-    emails: 3,
-    documents: expect.any(Number),
-    unclassified: 0,
-    unembedded: 0,
-  });
-
-  // Show each step's output in the video.
-  for (const output of await steps.getByText('Output', { exact: true }).all()) {
-    await output.click();
+  // Model output varies, so the checks follow the status each email got rather than expecting particular tags.
+  const outputs = new Map<string, StepOutput>();
+  for (const [index, name] of STEPS.entries()) {
+    outputs.set(name, await expandOutput(steps.nth(index)));
   }
-  await page.waitForTimeout(2_000);
+  await page.waitForTimeout(2_000); // Show the outputs in the video.
+
+  for (const name of STEPS.slice(1)) {
+    expect(outputs.get(name)?.failed, `${name}: failed`).toEqual([]);
+  }
+  const ids = (step: string, key: 'tagged' | 'embedded') => {
+    const list = outputs.get(step)?.[key];
+    expect(list, `${step}: ${key}`).toBeInstanceOf(Array);
+    return list ?? [];
+  };
+  expect(ids('Embed emails', 'embedded')).toHaveLength(
+    ids('Classify emails', 'tagged').length,
+  );
+  expect(ids('Embed documents', 'embedded')).toHaveLength(
+    ids('Classify documents', 'tagged').length,
+  );
+
+  await page.goto('/emails');
+  const rows = page.locator('tbody tr');
+  await expect(rows).toHaveCount(MESSAGES.length);
+  const emails: { subject: string; status: string }[] = [];
+  for (const row of await rows.all()) {
+    const [subject = '', , , status = ''] = await row
+      .locator('td')
+      .allInnerTexts();
+    emails.push({ subject: subject.trim(), status: status.trim() });
+  }
+  expect(emails.map(({ subject }) => subject).sort()).toEqual(
+    MESSAGES.map(({ subject }) => subject).sort(),
+  );
+  for (const { subject, status } of emails) {
+    expect(['tagged', 'untagged'], subject).toContain(status);
+  }
+
+  const tagged = new Set(
+    emails
+      .filter(({ status }) => status === 'tagged')
+      .map(({ subject }) => subject),
+  );
+  const attachments = MESSAGES.filter(({ subject }) =>
+    tagged.has(subject),
+  ).flatMap(({ attachments }) =>
+    (attachments ?? []).map(({ filename }) => filename),
+  );
+  await page.goto('/documents');
+  await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible();
+  const documents = await page
+    .locator('a[href^="/documents/"]')
+    .allInnerTexts();
+  expect(documents.sort()).toEqual(attachments.sort());
 });
+
+const expandOutput = async (step: Locator): Promise<StepOutput> => {
+  const output = step.locator('details').filter({
+    has: step.page().locator('summary').getByText('Output', { exact: true }),
+  });
+  await output.locator('summary').click();
+  const json = output.locator('pre');
+  await expect(json).toBeVisible();
+  return JSON.parse(await json.innerText()) as StepOutput;
+};

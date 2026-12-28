@@ -12,6 +12,10 @@ pnpm e2e:ui         # UI mode
 
 The app is behind a login: the `setup` project (`auth.setup.ts`) runs `users:upsert` with a throwaway test user, signs in and saves the session for the `chromium` project; `teardown` removes the user. Specs that seed data must remove it again (the test database is shared with RSpec).
 
+## Data setup
+
+Specs reset and seed the test database with `support/database.ts` (`resetAndSeed()` before, `cleanUp()` after) and check results in the browser, never in the database. The helper exports only these named steps, no general way to run Rails. `pnpm lint` enforces this: `no-restricted-imports` forbids `child_process` in `e2e/**/*.ts` except in `support/database.ts`, `auth.setup.ts` and `auth.teardown.ts`.
+
 Playwright starts `bin/rails server` itself, or reuses one already on `E2E_PORT` (outside CI).
 
 ## Email ingestion run
@@ -24,6 +28,8 @@ OLLAMA_API_BASE=http://localhost:11434/v1 pnpm e2e email-ingestion-run   # OLLAM
 ```
 
 The classifier (`RubyLLM::Judge`) needs a decision model (Clef); a chat model such as `qwen3:8b` is rejected.
+
+The expected emails and attachments come from `fixtures/mailbox.json` (the messages of both mailboxes in the run's date range), so adding a message there needs no change to the spec. After the run the spec checks, in the UI: no item `failed` in the classify, embed and ingest outputs, as many embedded as tagged emails and documents, one `/emails` row per message with status `tagged` or `untagged`, and `/documents` listing exactly the attachments of the tagged emails. Which tags the model picks varies and is not checked.
 
 ## Screenshots
 

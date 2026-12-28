@@ -90,7 +90,7 @@ snapshot:
   config/puma.rb: 613a592640b1ff704bbc5f7437d2139203a3c588caadcae0cbdc9142600b064e
   config/queue.yml: af9c6e415f1dafa11c9c0522079da048cf26df9ffd949a5fbd5603e2d63a0c0b
   config/recurring.yml: 253571ede90231973caffe168e0bf6d6bea178335607b6469b277903deb992a7
-  config/routes.rb: 8ecaece28f45d08550b57f37fac2bd39d7ca68db2017dd6c964ed650a954b1a4
+  config/routes.rb: b9b836ac006644120bb538c660678743c589903f290ca20ed5f0ad8ab3665fd9
 references:
 - path: app/models/chat.rb
   line: 6
