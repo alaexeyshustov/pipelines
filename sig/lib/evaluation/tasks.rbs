@@ -3,6 +3,10 @@ module Evaluation
     def self?.extract_metrics: (String? agent_name, ?out: IO) -> void
     def self?.seed_dataset: (String? agent_name, String? sample_size, ?out: IO) -> void
     def self?.seed_metrics: (String? agent_name, ?out: IO) -> void
+    def self?.import_datasets: (?String? path, ?out: IO, ?root: Pathname) -> void
+    def self?.export_dataset: (String? id, ?out: IO, ?root: Pathname) -> void
+    def self?.dataset_files: (Pathname root) -> Array[Pathname]
+    def self?.import_dataset_file: (Pathname file, Pathname root, IO out) -> String?
     def self?.sweep_gate_cassettes: (?remove: bool, ?out: IO, ?dir: Pathname, ?evaluations: Array[singleton(Regression::AgentEvaluation)]) -> void
     def self?.gate_evaluations: () -> Array[singleton(Regression::AgentEvaluation)]
     def self?.removable?: (Array[String] referenced, IO out) -> bool

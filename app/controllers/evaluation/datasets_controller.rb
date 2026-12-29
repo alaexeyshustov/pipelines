@@ -8,14 +8,6 @@ module Evaluation
              status: :unprocessable_content
     end
 
-    def resync
-      dataset = Evaluation::Dataset.find(params[:id])
-      Evaluation::DatasetSeeder.call(agent_name: dataset.agent_name, sample_size: resync_sample_size)
-      render turbo_stream: resync_success_streams(dataset, dataset.dataset_samples.count)
-    rescue StandardError => e
-      render turbo_stream: resync_error_stream(e), status: :unprocessable_content
-    end
-
     private
 
     def generation_job_params
@@ -31,22 +23,6 @@ module Evaluation
 
     def generation_started_html
       '<p class="text-xs text-indigo-600">✓ Generation started — this may take a moment.</p>'.html_safe
-    end
-
-    def resync_sample_size
-      Integer(params[:count].to_s, 10, exception: false)
-    end
-
-    def resync_error_stream(e)
-      turbo_stream.update("dataset-resync-status-#{params[:id]}", html: inline_error_html(e.message))
-    end
-
-    def resync_success_streams(dataset, new_count)
-      [
-        turbo_stream.update("dataset-resync-status-#{dataset.id}",
-                            html: helpers.tag.p("✓ Resynced.", class: "text-xs text-indigo-600")),
-        turbo_stream.update("dataset-count-#{dataset.id}", html: "#{new_count} records")
-      ]
     end
 
     def inline_error_html(message)

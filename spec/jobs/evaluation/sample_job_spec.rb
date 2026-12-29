@@ -4,7 +4,9 @@ RSpec.describe Evaluation::SampleJob do
   include ActiveJob::TestHelper
 
   let(:dataset) { create(:evaluation_dataset) }
-  let(:experiment) { create(:evaluation_experiment, status: "running", dataset: dataset, pending_samples_count: 1) }
+  let(:experiment) do
+    create(:evaluation_experiment, status: "running", dataset: dataset, pending_samples_count: 1, dataset_sample_ids: [ dataset_sample.id ])
+  end
   let(:dataset_sample) { create(:evaluation_dataset_sample, dataset: dataset) }
   let(:sample) { experiment.samples.find_by!(dataset_sample_id: dataset_sample.id) }
   let(:scoped_owners) { [] }
@@ -61,13 +63,15 @@ RSpec.describe Evaluation::SampleJob do
 
     it "completes at exactly 80% of samples" do
       others = create_list(:evaluation_dataset_sample, 4, dataset: dataset)
+      experiment.update!(dataset_sample_ids: others.map(&:id))
       others.first(3).each { |ds| create(:evaluation_sample, experiment: experiment, dataset_sample: ds) }
       described_class.perform_now(experiment.id, others.last.id)
       expect(experiment.reload).to be_completed
     end
 
     it "fails the experiment when fewer than 80% of samples succeeded" do
-      create_list(:evaluation_dataset_sample, 4, dataset: dataset)
+      others = create_list(:evaluation_dataset_sample, 4, dataset: dataset)
+      experiment.update!(dataset_sample_ids: [ dataset_sample.id, *others.map(&:id) ])
       described_class.perform_now(experiment.id, dataset_sample.id)
       expect(experiment.reload).to be_failed
     end
@@ -100,10 +104,13 @@ RSpec.describe Evaluation::SampleJob do
   end
 
   describe "when RubyLLM fails (already retried by RubyLLM)" do
-    before do
-      allow(Evaluation::Grader).to receive(:call).and_raise(RubyLLM::Error, "judge failed")
-      create(:evaluation_dataset_sample, dataset: dataset)
+    let(:other_sample) { create(:evaluation_dataset_sample, dataset: dataset) }
+    let(:experiment) do
+      create(:evaluation_experiment, status: "running", dataset: dataset, pending_samples_count: 1,
+                                     dataset_sample_ids: [ dataset_sample.id, other_sample.id ])
     end
+
+    before { allow(Evaluation::Grader).to receive(:call).and_raise(RubyLLM::Error, "judge failed") }
 
     it "does not retry the job" do
       described_class.perform_now(experiment.id, dataset_sample.id)

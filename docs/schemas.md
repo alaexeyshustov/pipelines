@@ -20,9 +20,10 @@ Schema format is `:sql` (FTS5 virtual tables and triggers cannot be expressed in
 - **RubyLLM:** `chats`, `messages`, `ruby_llm_tool_calls`, `ruby_llm_models`, `ruby_llm_usages`, `ruby_llm_monitoring_events`, etc. Preload conversations with `Chat.includes(messages: :tool_calls)`.
 
 ## Evaluation Tables
-- `evaluation_datasets`, `evaluation_dataset_samples` (`input` JSON, nullable `expected_tool_calls`), `evaluation_wizard_drafts`.
+- `evaluation_datasets`: `source` (`db` default | `file`, not null), `source_path` (`<agent slug>/<name slug>.jsonl` under `evals/datasets`, unique where not null), `metadata` JSON (`generator`, `model`, `few_shot_run_ids` for generated datasets). `evaluation_wizard_drafts`.
+- `evaluation_dataset_samples`: `input` JSON, nullable `expected_tool_calls`, `source_run_id` (only on samples seeded from a production run), `content_key` (`Evaluation::ContentKey`; unique with `dataset_id` where not null, retired rows included), `retired_at` (`DatasetSample.active` is `retired_at IS NULL`).
 - `evaluation_prompts`: immutable snapshots except `active` (partial unique index on `name WHERE active`, [ADR 0015](adr/0015-explicit-prompt-activation.md)) and `activated_at`. `metadata` holds plain JSON `{"origin": {"kind": "snapshot"|"fork"|"improver", ...}}` (not AR-serialized).
-- `evaluation_experiments`: `status` (`pending | running | completed | failed`), `pending_samples_count`, `sample_model`, `evaluation_model`.
+- `evaluation_experiments`: `status` (`pending | running | completed | failed`), `pending_samples_count`, `sample_model`, `evaluation_model`, `dataset_sample_ids` (JSON array, default `[]`, not null: the samples the run started on, set by `ExperimentJob`; the migration backfilled older experiments with every sample of their dataset).
 - `evaluation_samples`: `tool_calls`, `output`, nullable agent-only measurements (`duration_ms` whole trial, non-cached `input_tokens`/`output_tokens`, `cost` excluding failed attempts and judge).
 - `evaluation_metrics` (unique `[agent_name, name]`, `kind`: `probability | score | choice`, `levels`, `minimum`, `weight`), `evaluation_evaluation_results` (normalized `score` `0.0..1.0`, `raw`, `confidence`, `passed`), `evaluation_justifications` (derived text).
 - `ruby_llm_usages`: `owner` points to `Evaluation::Experiment` (`Evaluation::UsageScope`), or `workflow_id`/`workflow_step_id` to pipeline runs (`Orchestration::UsageWorkflow`).

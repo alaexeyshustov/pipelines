@@ -25,6 +25,54 @@ RSpec.describe Evaluation::DatasetSample do
     end
   end
 
+  describe "retirement" do
+    let(:dataset) { create(:evaluation_dataset) }
+    let!(:active_sample) { create(:evaluation_dataset_sample, dataset: dataset) }
+    let!(:retired_sample) { create(:evaluation_dataset_sample, dataset: dataset, retired_at: 1.day.ago) }
+
+    it "active returns samples without retired_at" do
+      expect(dataset.dataset_samples.active).to contain_exactly(active_sample)
+    end
+
+    it "retired returns samples with retired_at" do
+      expect(dataset.dataset_samples.retired).to contain_exactly(retired_sample)
+    end
+
+    it "retired? reflects retired_at" do
+      expect([ active_sample.retired?, retired_sample.retired? ]).to eq([ false, true ])
+    end
+  end
+
+  describe "content_key" do
+    let(:dataset) { create(:evaluation_dataset) }
+
+    it "is unique per dataset" do
+      create(:evaluation_dataset_sample, dataset: dataset, content_key: "abc")
+
+      expect { create(:evaluation_dataset_sample, dataset: dataset, content_key: "abc") }
+        .to raise_error(ActiveRecord::ActiveRecordError)
+    end
+
+    it "is unique against retired rows too" do
+      create(:evaluation_dataset_sample, dataset: dataset, content_key: "abc", retired_at: Time.current)
+
+      expect { create(:evaluation_dataset_sample, dataset: dataset, content_key: "abc") }
+        .to raise_error(ActiveRecord::ActiveRecordError)
+    end
+
+    it "may repeat across datasets" do
+      create(:evaluation_dataset_sample, dataset: dataset, content_key: "abc")
+
+      expect(build(:evaluation_dataset_sample, dataset: create(:evaluation_dataset), content_key: "abc")).to be_valid
+    end
+
+    it "allows several nil keys in one dataset" do
+      create(:evaluation_dataset_sample, dataset: dataset, content_key: nil)
+
+      expect { create(:evaluation_dataset_sample, dataset: dataset, content_key: nil) }.not_to raise_error
+    end
+  end
+
   describe "associations" do
     it "has many samples" do
       dataset_sample = create(:evaluation_dataset_sample)

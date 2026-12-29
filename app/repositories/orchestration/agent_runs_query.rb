@@ -17,5 +17,14 @@ module Orchestration
         .limit(limit)
         .map { |run| Run.new(id: run.id, input: run.input, chat: run.chat) }
     end
+
+    # Every input the agent ever received, of any run status: what a dataset export must not copy.
+    def self.production_inputs(agent_name:)
+      Orchestration::ActionRun
+        .joins(step_action: { action: :agent })
+        .where(orchestration_agents: { name: agent_name })
+        .pluck(:input)
+        .compact
+    end
   end
 end

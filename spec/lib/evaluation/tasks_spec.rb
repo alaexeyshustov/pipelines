@@ -34,6 +34,158 @@ RSpec.describe Evaluation::Tasks do
     end
   end
 
+  describe ".import_datasets" do
+    let(:root) { Pathname(Dir.mktmpdir) }
+    let(:fixture) { file_fixture("evaluation/datasets/classify_agent/classifier_basics.jsonl") }
+    let(:good) { root.join("classify_agent/classifier_basics.jsonl") }
+    let(:bad) { root.join("classify_agent/broken.jsonl") }
+
+    before do
+      FileUtils.mkdir_p(good.dirname)
+      FileUtils.cp(fixture, good)
+    end
+
+    after { FileUtils.rm_rf(root) }
+
+    it "imports every file under the root when no path is given and reports each one" do
+      described_class.import_datasets(nil, out:, root:)
+
+      expect(out.string).to include("classify_agent/classifier_basics.jsonl: 3 created, 0 retired, 0 unretired")
+      expect(Evaluation::Dataset.find_by!(source_path: "classify_agent/classifier_basics.jsonl")).to be_source_file
+    end
+
+    it "imports a single file given by path" do
+      described_class.import_datasets(good.to_s, out:, root:)
+
+      expect(out.string).to include("3 created")
+    end
+
+    it "keeps going after a bad file, reports it, and raises at the end" do
+      bad.write("{broken\n")
+
+      expect { described_class.import_datasets(nil, out:, root:) }.to raise_error(StandardError, /1.*(failed|error)/i)
+
+      expect(out.string).to include("classify_agent/broken.jsonl")
+      expect(Evaluation::Dataset.find_by(source_path: "classify_agent/classifier_basics.jsonl")).to be_present
+    end
+
+    it "refuses a path outside the datasets root" do
+      outside = Pathname(Dir.mktmpdir).join("classify_agent/classifier_basics.jsonl")
+      FileUtils.mkdir_p(outside.dirname)
+      FileUtils.cp(fixture, outside)
+
+      expect { described_class.import_datasets(outside.to_s, out:, root:) }.to raise_error(StandardError, /outside/i)
+      expect(Evaluation::Dataset.count).to eq(0)
+    ensure
+      FileUtils.remove_entry(outside.dirname.dirname) if outside
+    end
+
+    it "reports a missing root as having no files instead of failing" do
+      FileUtils.remove_entry(root)
+
+      expect { described_class.import_datasets(nil, out:, root:) }.not_to raise_error
+      expect(out.string).to match(/no dataset files/i)
+    end
+
+    it "lists each failed file with its reason in the final error, and reports the good file's counts first" do
+      bad.write("{broken\n")
+      other = root.join("classify_agent/other.jsonl")
+      other.write("")
+
+      expect { described_class.import_datasets(nil, out:, root:) }
+        .to raise_error(Evaluation::DatasetFile::Error, %r{2 dataset file\(s\) failed.*broken\.jsonl: line 1.*other\.jsonl}m)
+      expect(out.string).to include("classify_agent/broken.jsonl: FAILED line 1")
+      expect(out.string).to include("classify_agent/classifier_basics.jsonl: 3 created")
+    end
+
+    it "prints retired and unretired counts on a re-run" do
+      described_class.import_datasets(nil, out:, root:)
+      good.write(good.read.lines.first(3).join)
+      out.truncate(0)
+      out.rewind
+
+      described_class.import_datasets(nil, out:, root:)
+
+      expect(out.string).to include("0 created, 1 retired, 0 unretired")
+    end
+
+    it "skips files that are not .jsonl" do
+      root.join("classify_agent/notes.txt").write("not a dataset")
+      root.join("classify_agent/.hidden.jsonl.1234.tmp").write("temp leftovers")
+
+      described_class.import_datasets(nil, out:, root:)
+
+      expect(out.string.lines.size).to eq(1)
+    end
+
+    it "resolves a relative path against the Rails root and still refuses it outside the datasets root" do
+      expect { described_class.import_datasets("spec/fixtures/files/evaluation/datasets/classify_agent/classifier_basics.jsonl", out:, root:) }
+        .to raise_error(Evaluation::DatasetFile::Error, /outside/)
+    end
+
+    it "keeps going after a file with invalid UTF-8 bytes" do
+      root.join("classify_agent/binary.jsonl").binwrite("\xff\xfe{\n".b)
+
+      expect { described_class.import_datasets(nil, out:, root:) }
+        .to raise_error(Evaluation::DatasetFile::Error, /1 dataset file/)
+      expect(Evaluation::Dataset.find_by(source_path: "classify_agent/classifier_basics.jsonl")).to be_present
+    end
+
+    it "keeps going after a directory named like a dataset file" do
+      FileUtils.mkdir_p(root.join("classify_agent/folder.jsonl"))
+
+      expect { described_class.import_datasets(nil, out:, root:) }
+        .to raise_error(Evaluation::DatasetFile::Error, /1 dataset file/)
+      expect(Evaluation::Dataset.find_by(source_path: "classify_agent/classifier_basics.jsonl")).to be_present
+    end
+  end
+
+  describe ".export_dataset" do
+    let(:root) { Pathname(Dir.mktmpdir) }
+    let(:dataset) { create(:evaluation_dataset, name: "Classifier basics", agent_name: agent_name) }
+
+    before { create(:evaluation_dataset_sample, dataset:, input: { "emails" => [ { "id" => "m1", "subject" => "Hi" } ] }) }
+
+    after { FileUtils.remove_entry(root) }
+
+    it "writes the file and prints its path" do
+      described_class.export_dataset(dataset.id.to_s, out:, root:)
+
+      expect(root.join("classify_agent/classifier_basics.jsonl")).to exist
+      expect(out.string).to include("classify_agent/classifier_basics.jsonl")
+    end
+
+    it "requires an id" do
+      expect { described_class.export_dataset(nil, out:, root:) }
+        .to raise_error(ArgumentError, "Usage: rake evaluation:export_dataset[id]")
+    end
+
+    it "raises for an unknown id" do
+      expect { described_class.export_dataset("0", out:, root:) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+
+    it "names the dataset in a refusal about missing active samples" do
+      dataset.dataset_samples.update_all(retired_at: Time.current)
+
+      expect { described_class.export_dataset(dataset.id.to_s, out:, root:) }
+        .to raise_error(Evaluation::DatasetFile::Error, /dataset #{dataset.id} has no active samples/)
+      expect(out.string).to eq("")
+    end
+
+    it "prints nothing when the export is refused" do
+      dataset.dataset_samples.first.update!(source_run_id: 5)
+
+      expect { described_class.export_dataset(dataset.id.to_s, out:, root:) }.to raise_error(Evaluation::DatasetFile::Error, /source_run_id/)
+      expect(out.string).to eq("")
+    end
+
+    it "lets an exporter refusal through" do
+      dataset.dataset_samples.first.update!(source_run_id: 5)
+
+      expect { described_class.export_dataset(dataset.id.to_s, out:, root:) }.to raise_error(Evaluation::DatasetFile::Error)
+    end
+  end
+
   describe ".sweep_gate_cassettes" do
     let(:library) { Pathname(Dir.mktmpdir) }
     let(:dir) { library.join("evals") }

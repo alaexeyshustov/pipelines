@@ -67,10 +67,15 @@ module Evaluation
       EvaluationResult.per_metric_averages(self)
     end
 
+    # The samples this run was started on (recorded in dataset_sample_ids), including ones retired since.
+    def run_dataset_samples
+      dataset.dataset_samples.where(id: dataset_sample_ids).order(:id)
+    end
+
     private
 
     def run_finished_above_threshold?
-      pending_samples_count.zero? && samples.count >= dataset.dataset_samples.count * COMPLETION_THRESHOLD
+      pending_samples_count.zero? && samples.count >= dataset_sample_ids.size * COMPLETION_THRESHOLD
     end
   end
 end

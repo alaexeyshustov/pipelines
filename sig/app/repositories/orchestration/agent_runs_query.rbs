@@ -9,5 +9,6 @@ module Orchestration
     end
 
     def self.completed_with_chat: (agent_name: String, limit: Integer) -> Array[Run]
+    def self.production_inputs: (agent_name: String) -> Array[json_object]
   end
 end

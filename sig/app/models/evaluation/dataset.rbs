@@ -2,6 +2,7 @@ module Evaluation
   class Dataset < ApplicationRecord
     SAMPLE_COUNT: Range[Integer]
     DEFAULT_SAMPLE_COUNT: Integer
+    SOURCE_PATH_FORMAT: Regexp
 
     type relation = _Relation[Dataset, Integer]
 
@@ -12,6 +13,9 @@ module Evaluation
     def self.left_joins: (*top) -> relation
     def self.create!: (**top attrs) -> Dataset
     def self.with_record_counts: () -> relation
+    def self.source_db: () -> relation
+    def self.source_file: () -> relation
+    def self.exists?: (**top attrs) -> bool
 
     def name: () -> String?
     def name=: (String?) -> String?
@@ -19,6 +23,15 @@ module Evaluation
     def agent_name=: (String?) -> String?
     def description: () -> String?
     def description=: (String?) -> String?
+    def source: () -> String
+    def source=: (String) -> String
+    def source_db?: () -> bool
+    def source_file?: () -> bool
+    def source_path: () -> String?
+    def source_path=: (String?) -> String?
+    def metadata: () -> json_object?
+    def metadata=: (json_object?) -> json_object?
+    def update!: (**top attrs) -> bool
 
     def dataset_samples: () -> DatasetSample::relation
     def experiments: () -> Experiment::relation

@@ -100,8 +100,9 @@ RSpec.describe Evaluation::Experiment do
     end
 
     it "transitions running → completed when all samples are done and the threshold is met" do
-      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 0)
-      ds = create(:evaluation_dataset_sample, dataset: experiment.dataset)
+      ds = create(:evaluation_dataset_sample)
+      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 0, dataset: ds.dataset,
+                                                  dataset_sample_ids: [ ds.id ])
       create(:evaluation_sample, experiment: experiment, dataset_sample: ds)
       experiment.complete!
       expect(experiment.reload).to be_completed
@@ -123,24 +124,90 @@ RSpec.describe Evaluation::Experiment do
     end
 
     it "raises on completing while samples are still pending" do
-      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 1)
-      create(:evaluation_dataset_sample, dataset: experiment.dataset)
+      ds = create(:evaluation_dataset_sample)
+      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 1, dataset: ds.dataset,
+                                                  dataset_sample_ids: [ ds.id ])
       expect { experiment.complete! }.to raise_error(AASM::InvalidTransition)
     end
 
     it "raises on completing below the 80% threshold" do
-      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 0)
-      dss = create_list(:evaluation_dataset_sample, 5, dataset: experiment.dataset)
+      dss = create_list(:evaluation_dataset_sample, 5, dataset: create(:evaluation_dataset))
+      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 0, dataset: dss.first.dataset,
+                                                  dataset_sample_ids: dss.map(&:id))
       create(:evaluation_sample, experiment: experiment, dataset_sample: dss.first)
       expect { experiment.complete! }.to raise_error(AASM::InvalidTransition)
     end
 
     it "completes at exactly 80%" do
-      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 0)
-      dss = create_list(:evaluation_dataset_sample, 5, dataset: experiment.dataset)
+      dss = create_list(:evaluation_dataset_sample, 5, dataset: create(:evaluation_dataset))
+      experiment = create(:evaluation_experiment, status: "running", pending_samples_count: 0, dataset: dss.first.dataset,
+                                                  dataset_sample_ids: dss.map(&:id))
       dss.first(4).each { |ds| create(:evaluation_sample, experiment: experiment, dataset_sample: ds) }
       experiment.complete!
       expect(experiment.reload).to be_completed
+    end
+
+    context "when the dataset changes after the run started" do
+      let(:dataset) { create(:evaluation_dataset) }
+      let!(:recorded) { create_list(:evaluation_dataset_sample, 5, dataset: dataset) }
+      let(:experiment) do
+        create(:evaluation_experiment, status: "running", pending_samples_count: 0, dataset: dataset, dataset_sample_ids: recorded.map(&:id))
+      end
+
+      before { recorded.first(4).each { |ds| create(:evaluation_sample, experiment: experiment, dataset_sample: ds) } }
+
+      it "judges the threshold against the recorded count, not samples added later" do
+        create_list(:evaluation_dataset_sample, 5, dataset: dataset)
+
+        experiment.complete!
+
+        expect(experiment.reload).to be_completed
+      end
+
+      it "judges the threshold against the recorded count, not samples retired later" do
+        recorded.last.update!(retired_at: Time.current)
+        recorded[3].update!(retired_at: Time.current)
+
+        experiment.complete!
+
+        expect(experiment.reload).to be_completed
+      end
+
+      it "still fails below 80% of the recorded count when samples were retired later" do
+        experiment.samples.first.destroy!
+        recorded.first(2).each { |ds| ds.update!(retired_at: Time.current) }
+
+        expect { experiment.complete! }.to raise_error(AASM::InvalidTransition)
+      end
+    end
+  end
+
+  describe "#run_dataset_samples" do
+    let(:dataset) { create(:evaluation_dataset) }
+    let!(:first) { create(:evaluation_dataset_sample, dataset: dataset) }
+    let!(:second) { create(:evaluation_dataset_sample, dataset: dataset) }
+    let(:experiment) { create(:evaluation_experiment, dataset: dataset, dataset_sample_ids: [ second.id, first.id ]) }
+
+    it "returns the recorded samples in id order" do
+      expect(experiment.run_dataset_samples.to_a).to eq([ first, second ])
+    end
+
+    it "keeps samples retired after the run" do
+      first.update!(retired_at: Time.current)
+
+      expect(experiment.run_dataset_samples).to include(first)
+    end
+
+    it "leaves out samples added after the run" do
+      later = create(:evaluation_dataset_sample, dataset: dataset)
+
+      expect(experiment.run_dataset_samples).not_to include(later)
+    end
+
+    it "is empty when nothing was recorded" do
+      experiment.update!(dataset_sample_ids: [])
+
+      expect(experiment.run_dataset_samples).to be_empty
     end
   end
 end

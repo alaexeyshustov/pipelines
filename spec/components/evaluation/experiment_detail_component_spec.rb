@@ -26,10 +26,12 @@ RSpec.describe Evaluation::ExperimentDetailComponent, type: :component do
     end
   end
 
-  context "when dataset has samples" do
-    before do
-      create(:evaluation_dataset_sample, dataset: experiment.dataset, input: { "email" => "subject: Job offer from ACME" })
+  context "when the experiment recorded dataset samples" do
+    let(:dataset) { create(:evaluation_dataset) }
+    let(:recorded) do
+      create(:evaluation_dataset_sample, dataset: dataset, input: { "email" => "subject: Job offer from ACME" })
     end
+    let(:experiment) { create(:evaluation_experiment, dataset: dataset, dataset_sample_ids: [ recorded.id ]) }
 
     it "renders the Dataset Records section" do
       expect(rendered.text).to include("Dataset Records")
@@ -37,6 +39,26 @@ RSpec.describe Evaluation::ExperimentDetailComponent, type: :component do
 
     it "renders the record input data" do
       expect(rendered.text).to include("Job offer from ACME")
+    end
+
+    it "still shows a recorded sample that was retired afterwards" do
+      recorded.update!(retired_at: Time.current)
+
+      expect(rendered.text).to include("Job offer from ACME")
+    end
+
+    it "does not show samples added to the dataset after the run" do
+      create(:evaluation_dataset_sample, dataset: experiment.dataset, input: { "email" => "subject: Added later" })
+
+      expect(rendered.text).not_to include("Added later")
+      expect(rendered.text).to include("1 record")
+    end
+
+    it "does not show an active sample that was not part of the run" do
+      recorded.update!(retired_at: Time.current)
+      create(:evaluation_dataset_sample, dataset: experiment.dataset, input: { "email" => "subject: Active but unrecorded" })
+
+      expect(rendered.text).not_to include("Active but unrecorded")
     end
   end
 

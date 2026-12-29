@@ -1,0 +1,4 @@
+{"agent_name":"Emails::ClassifyAgent","description":"Hand-written classifier cases","format":"evaluation_dataset","name":"Classifier basics","version":1}
+{"expected_tool_calls":[],"input":{"emails":[{"id":"m1","subject":"Your application for Senior Ruby Engineer at Acme"}]},"key":"71d1fbabaaec12b3fd1c1c44dc5408c3e70381605a9c5fe0a7053f983b3f1f95"}
+{"expected_tool_calls":[{"arguments":{"q":"offer"},"name":"search"}],"input":{"emails":[{"id":"m3","subject":"Offer letter - Staff Engineer"}]},"key":"877b73da190a1b831ee70280bb4e580637094f232022a74f34f6844dda1e9a67"}
+{"expected_tool_calls":[],"input":{"emails":[{"id":"m2","subject":"Weekly newsletter: 10 gardening tips"}]},"key":"94b6add59c65030e7eec3679fe6391b940880f79b919df7becc96d49f5e701b1"}

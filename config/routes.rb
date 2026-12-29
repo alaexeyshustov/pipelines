@@ -62,9 +62,6 @@ Rails.application.routes.draw do
       collection do
         post :generate
       end
-      member do
-        post :resync
-      end
     end
     resources :experiments, only: [ :index, :show, :new, :create, :destroy ] do
       member do
