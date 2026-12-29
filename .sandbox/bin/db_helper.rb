@@ -384,7 +384,7 @@ module DbHelper
         case Worktree.classify(path)
         when :clone then nil
         when :legacy
-          raise Error, "#{identifier} is a legacy linked worktree (#{path}). Push its branch, run cleanup_finished " \
+          raise Error, "#{identifier} is a legacy linked worktree (#{path}). Push its branch, run wt-remove " \
                        "or `git worktree remove` it, then run wt-init again."
         when :missing then raise Error, "Registered worktree no longer exists: #{path}"
         else raise Error, "Refusing #{identifier}: #{path} is not a sandbox clone directly under .sandbox/worktrees."
@@ -534,116 +534,16 @@ module DbHelper
       end
     end
 
-    class CleanupFinished < Dry::CLI::Command
-      FINISHED_CONTAINERS = <<~SQL
-        SELECT sandbox_containers.identifier, sandbox_containers.profile, worktrees.worktree_path
-        FROM sandbox_containers
-        JOIN worktrees ON worktrees.identifier = sandbox_containers.identifier
-        WHERE sandbox_containers.status = 'finished'
-        ORDER BY sandbox_containers.updated_at, sandbox_containers.rowid;
-      SQL
-
-      ACTIVE_TICKETS = <<~SQL
-        SELECT sandbox_containers.identifier, sandbox_containers.profile, worktrees.ticket
-        FROM sandbox_containers
-        JOIN worktrees ON worktrees.identifier = sandbox_containers.identifier
-        WHERE sandbox_containers.status = 'active' AND worktrees.ticket IS NOT NULL
-        ORDER BY sandbox_containers.updated_at, sandbox_containers.rowid;
-      SQL
-
+    # Removal of one worktree's boxes, volumes, clone and registry rows, shared by
+    # cleanup_finished, remove_worktree (wt-remove) and cleanup_stale (wt-cleanup).
+    module CleanupSupport
       # Also matches unsuffixed/arch-less volumes from older launches while never
       # matching legacy shared volumes (whose names don't start with a container name).
       BOX_VOLUME_SUFFIX = /-(?:bundle|node-modules)(?:-(?:amd64|arm64))?\z|-home\z/
       # Agent image tags of every profile; the egress gateway image is not one.
       AGENT_IMAGE_PATTERN = /\A(?:localhost\/)?pipelines-[a-z0-9-]+-agent(?:-(?:amd64|arm64))?:[^:\s]+\z/
 
-      desc 'Remove containers, volumes and worktrees whose lifecycle status is finished, then unused agent images'
-
-      def call(**)
-        database = Database.open
-        mark_closed_issues_finished(database)
-        records = database.execute(FINISHED_CONTAINERS)
-        if records.empty?
-          puts 'No finished sandbox containers.'
-        else
-          cleanup_records(database, records)
-        end
-        remove_unused_agent_images
-      ensure
-        database&.close
-      end
-
       private
-
-      def cleanup_records(database, records)
-        touched_identifiers = records.map do |identifier, profile, worktree_path|
-          cleanup_container_record(database, identifier, profile, worktree_path)
-        end
-        removed_legacy = touched_identifiers.uniq.map { |identifier| cleanup_worktree_record(database, identifier) }
-        Worktree.prune if removed_legacy.include?(:legacy)
-      end
-
-      def cleanup_container_record(database, identifier, profile, worktree_path)
-        cleanup_container(container_name_for(profile, worktree_path))
-        database.execute(
-          'DELETE FROM sandbox_containers WHERE identifier = ? AND profile = ?;',
-          [ identifier, profile ]
-        )
-        puts "Cleaned up #{identifier} (#{profile})."
-        identifier
-      end
-
-      def cleanup_worktree_record(database, identifier)
-        remaining = database.get_first_value(
-          'SELECT COUNT(*) FROM sandbox_containers WHERE identifier = ?;',
-          [ identifier ]
-        )
-        return unless remaining.zero?
-
-        worktree_path = database.get_first_value('SELECT worktree_path FROM worktrees WHERE identifier = ?;', [ identifier ])
-        kind = worktree_path ? cleanup_worktree(database, identifier, worktree_path) : :missing
-        return kind if kind == :refuse
-
-        database.execute('DELETE FROM worktrees WHERE identifier = ?;', [ identifier ])
-        puts "Removed sandbox worktree for #{identifier}. Its branch lives on GitHub."
-        kind
-      end
-
-      def container_name_for(profile, worktree_path)
-        "pipelines-#{profile}-#{File.basename(worktree_path)}"
-      end
-
-      def mark_closed_issues_finished(database)
-        active_tickets = database.execute(ACTIVE_TICKETS)
-        return if active_tickets.empty?
-
-        closed_tickets = active_tickets.map(&:last).uniq.select do |ticket|
-          refresh_issue_state(database, ticket) == 'CLOSED'
-        end
-
-        active_tickets.each do |identifier, profile, ticket|
-          mark_finished(database, identifier, profile) if closed_tickets.include?(ticket)
-        end
-      end
-
-      def mark_finished(database, identifier, profile)
-        database.execute(
-          "UPDATE sandbox_containers SET status = 'finished', updated_at = CURRENT_TIMESTAMP " \
-            'WHERE identifier = ? AND profile = ?;',
-          [ identifier, profile ]
-        )
-        puts "Marked #{identifier} (#{profile}) finished because its GitHub issue is closed."
-      end
-
-      def refresh_issue_state(database, ticket)
-        number = Issue.number(ticket)
-        state = Issue.fetch(number).fetch('state')
-        database.execute(
-          'UPDATE issues SET state = ?, updated_at = CURRENT_TIMESTAMP WHERE number = ?;',
-          [ state, number ]
-        )
-        state
-      end
 
       def cleanup_container(container_name)
         if system('podman', 'container', 'exists', container_name)
@@ -742,11 +642,49 @@ module DbHelper
       # Reads ref files directly instead of running git because the clone's
       # git config and hooks are agent-controlled.
       def warn_unpushed(database, identifier, clone)
-        branch = branch_of(database, identifier)
-        local = read_ref(clone, "refs/heads/#{branch}")
-        return if local.nil? || local == read_ref(clone, "refs/remotes/origin/#{branch}")
+        branch = unpushed_branch(database, identifier, clone) or return
 
         puts "Warning: unpushed commits on branch #{branch} are removed with the clone #{clone}."
+      end
+
+      # The branch whose commits would be lost with the clone, or nil. A branch
+      # with no pushed copy (every scratch branch) only counts once it has moved
+      # past origin/main, so a fresh one holds no work.
+      def unpushed_branch(database, identifier, clone)
+        branch = branch_of(database, identifier)
+        local = read_ref(clone, "refs/heads/#{branch}")
+        return if local.nil?
+
+        remote = read_ref(clone, "refs/remotes/origin/#{branch}")
+        return if local == remote
+        return if remote.nil? && local == read_ref(clone, 'refs/remotes/origin/main')
+
+        branch
+      end
+
+      def branch_pushed?(database, identifier, clone)
+        !read_ref(clone, "refs/remotes/origin/#{branch_of(database, identifier)}").nil?
+      end
+
+      def container_name_for(profile, worktree_path)
+        "pipelines-#{profile}-#{File.basename(worktree_path)}"
+      end
+
+      # Everything one worktree owns: the box of every registered profile (and the
+      # dev box even when unregistered) with its volumes, the clone, and both
+      # registry rows. Images stay. A refused clone keeps its worktree row.
+      def remove_identifier(database, identifier, worktree_path)
+        profiles = database.execute('SELECT profile FROM sandbox_containers WHERE identifier = ?;', [ identifier ]).flatten
+        (profiles | [ DEV_PROFILE ]).each { |profile| cleanup_container(container_name_for(profile, worktree_path)) } if worktree_path
+        database.execute('DELETE FROM sandbox_containers WHERE identifier = ?;', [ identifier ])
+        pushed = worktree_path && Worktree.classify(worktree_path) == :clone && branch_pushed?(database, identifier, worktree_path)
+        kind = worktree_path ? cleanup_worktree(database, identifier, worktree_path) : :missing
+        return kind if kind == :refuse
+
+        Worktree.prune if kind == :legacy
+        database.execute('DELETE FROM worktrees WHERE identifier = ?;', [ identifier ])
+        puts "Removed sandbox worktree #{identifier}.#{' Its branch lives on GitHub.' if pushed}"
+        kind
       end
 
       def branch_of(database, identifier)
@@ -771,6 +709,298 @@ module DbHelper
       end
     end
 
+    class CleanupFinished < Dry::CLI::Command
+      include CleanupSupport
+
+      FINISHED_CONTAINERS = <<~SQL
+        SELECT sandbox_containers.identifier, sandbox_containers.profile, worktrees.worktree_path
+        FROM sandbox_containers
+        JOIN worktrees ON worktrees.identifier = sandbox_containers.identifier
+        WHERE sandbox_containers.status = 'finished'
+        ORDER BY sandbox_containers.updated_at, sandbox_containers.rowid;
+      SQL
+
+      ACTIVE_TICKETS = <<~SQL
+        SELECT sandbox_containers.identifier, sandbox_containers.profile, worktrees.ticket
+        FROM sandbox_containers
+        JOIN worktrees ON worktrees.identifier = sandbox_containers.identifier
+        WHERE sandbox_containers.status = 'active' AND worktrees.ticket IS NOT NULL
+        ORDER BY sandbox_containers.updated_at, sandbox_containers.rowid;
+      SQL
+
+
+      desc 'Remove containers, volumes and worktrees whose lifecycle status is finished, then unused agent images'
+
+      def call(**)
+        database = Database.open
+        mark_closed_issues_finished(database)
+        records = database.execute(FINISHED_CONTAINERS)
+        if records.empty?
+          puts 'No finished sandbox containers.'
+        else
+          cleanup_records(database, records)
+        end
+        remove_unused_agent_images
+      ensure
+        database&.close
+      end
+
+      private
+
+      def cleanup_records(database, records)
+        touched_identifiers = records.map do |identifier, profile, worktree_path|
+          cleanup_container_record(database, identifier, profile, worktree_path)
+        end
+        removed_legacy = touched_identifiers.uniq.map { |identifier| cleanup_worktree_record(database, identifier) }
+        Worktree.prune if removed_legacy.include?(:legacy)
+      end
+
+      def cleanup_container_record(database, identifier, profile, worktree_path)
+        cleanup_container(container_name_for(profile, worktree_path))
+        database.execute(
+          'DELETE FROM sandbox_containers WHERE identifier = ? AND profile = ?;',
+          [ identifier, profile ]
+        )
+        puts "Cleaned up #{identifier} (#{profile})."
+        identifier
+      end
+
+      def cleanup_worktree_record(database, identifier)
+        remaining = database.get_first_value(
+          'SELECT COUNT(*) FROM sandbox_containers WHERE identifier = ?;',
+          [ identifier ]
+        )
+        return unless remaining.zero?
+
+        worktree_path = database.get_first_value('SELECT worktree_path FROM worktrees WHERE identifier = ?;', [ identifier ])
+        pushed = worktree_path && Worktree.classify(worktree_path) == :clone && branch_pushed?(database, identifier, worktree_path)
+        kind = worktree_path ? cleanup_worktree(database, identifier, worktree_path) : :missing
+        return kind if kind == :refuse
+
+        database.execute('DELETE FROM worktrees WHERE identifier = ?;', [ identifier ])
+        puts "Removed sandbox worktree for #{identifier}.#{' Its branch lives on GitHub.' if pushed}"
+        kind
+      end
+
+      def mark_closed_issues_finished(database)
+        active_tickets = database.execute(ACTIVE_TICKETS)
+        return if active_tickets.empty?
+
+        closed_tickets = active_tickets.map(&:last).uniq.select do |ticket|
+          refresh_issue_state(database, ticket) == 'CLOSED'
+        end
+
+        active_tickets.each do |identifier, profile, ticket|
+          mark_finished(database, identifier, profile) if closed_tickets.include?(ticket)
+        end
+      end
+
+      def mark_finished(database, identifier, profile)
+        database.execute(
+          "UPDATE sandbox_containers SET status = 'finished', updated_at = CURRENT_TIMESTAMP " \
+            'WHERE identifier = ? AND profile = ?;',
+          [ identifier, profile ]
+        )
+        puts "Marked #{identifier} (#{profile}) finished because its GitHub issue is closed."
+      end
+
+      def refresh_issue_state(database, ticket)
+        number = Issue.number(ticket)
+        state = Issue.fetch(number).fetch('state')
+        database.execute(
+          'UPDATE issues SET state = ?, updated_at = CURRENT_TIMESTAMP WHERE number = ?;',
+          [ state, number ]
+        )
+        state
+      end
+    end
+
+    # wt-remove: one worktree and everything it owns; images stay.
+    class RemoveWorktree < Dry::CLI::Command
+      include CleanupSupport
+
+      desc 'Remove one worktree: its boxes (every profile), their volumes, the clone and its registry rows'
+
+      argument :identifier, required: true, desc: 'GH-<number>, an issue number or URL, or a scratch name'
+      option :force, type: :boolean, default: false, desc: 'Remove even when its branch has unpushed commits'
+
+      def call(identifier:, force: false, **)
+        identifier = identifier.match?(IDENTIFIER_PATTERN) ? identifier : Issue.normalize(identifier)
+        database = Database.open
+        worktree_path = database.get_first_value('SELECT worktree_path FROM worktrees WHERE identifier = ?;', [ identifier ])
+        boxes = database.get_first_value('SELECT COUNT(*) FROM sandbox_containers WHERE identifier = ?;', [ identifier ])
+        raise Error, "No sandbox worktree is registered for #{identifier}." if worktree_path.nil? && boxes.zero?
+
+        refuse_unpushed(database, identifier, worktree_path) unless force
+        raise Error, "Could not remove #{worktree_path}; see above." if remove_identifier(database, identifier, worktree_path) == :refuse
+      ensure
+        database&.close
+      end
+
+      private
+
+      def refuse_unpushed(database, identifier, worktree_path)
+        return unless worktree_path && Worktree.classify(worktree_path) == :clone
+
+        branch = unpushed_branch(database, identifier, worktree_path) or return
+        raise Error, "#{identifier} has unpushed commits on #{branch}; push them, or remove it anyway with --force."
+      end
+    end
+
+    # wt-cleanup: stale worktrees (closed or merged issue, marked finished, clone
+    # gone, stopped scratch box) and orphaned boxes and volumes, of every profile.
+    # Lists them, asks, removes, then drops agent images no container uses.
+    class CleanupStale < Dry::CLI::Command
+      include CleanupSupport
+
+      EGRESS_LABEL = 'io.pipelines.sandbox.egress=gateway'
+      WORKTREES = 'SELECT identifier, worktree_path, ticket FROM worktrees ORDER BY identifier;'
+
+      desc 'Remove stale worktrees and orphaned boxes and volumes (asks first), then unused agent images'
+
+      option :dry_run, type: :boolean, default: false, desc: 'Only list what is stale'
+      option :yes, type: :boolean, default: false, desc: 'Do not ask before removing'
+
+      def call(dry_run: false, yes: false, **)
+        database = Database.open
+        stale = stale_worktrees(database)
+        boxes = orphan_boxes(database)
+        volumes = orphan_volumes(database, boxes)
+
+        if stale.empty? && boxes.empty? && volumes.empty?
+          puts 'Nothing stale.'
+          remove_unused_agent_images if yes
+          return
+        end
+
+        print_plan(database, stale, boxes, volumes)
+        return if dry_run
+        return puts('Nothing removed.') unless yes || confirmed?
+
+        stale.each { |identifier, worktree_path, _| remove_identifier(database, identifier, worktree_path) }
+        boxes.each { cleanup_container(_1) }
+        volumes.each { remove_volume(_1) }
+        remove_unused_agent_images
+      ensure
+        database&.close
+      end
+
+      private
+
+      # [identifier, worktree_path, reasons] for each stale registered worktree.
+      def stale_worktrees(database)
+        database.execute(WORKTREES).filter_map do |identifier, worktree_path, ticket|
+          reasons = stale_reasons(database, identifier, worktree_path, ticket)
+          [ identifier, worktree_path, reasons ] unless reasons.empty?
+        end
+      end
+
+      def stale_reasons(database, identifier, worktree_path, ticket)
+        reasons = []
+        reasons << 'marked finished' if profile_statuses(database, identifier).value?('finished')
+        reasons << 'its clone is gone' if Worktree.classify(worktree_path) == :missing
+        reasons << issue_reason(ticket) if ticket
+        reasons << scratch_reason(database, identifier, worktree_path) if identifier.start_with?('scratch-')
+        reasons.compact
+      end
+
+      def profile_statuses(database, identifier)
+        database.execute('SELECT profile, status FROM sandbox_containers WHERE identifier = ?;', [ identifier ]).to_h
+      end
+
+      def issue_reason(ticket)
+        number = Issue.number(ticket)
+        state = Issue.fetch(number).fetch('state')
+        "issue ##{number} #{state.downcase}" if %w[CLOSED MERGED].include?(state)
+      rescue Error => e
+        warn "#{e.message}; keeping #{ticket}."
+        nil
+      end
+
+      # A scratch worktree has no issue to close; it is stale once none of its boxes runs.
+      def scratch_reason(database, identifier, worktree_path)
+        states = box_names(database, identifier, worktree_path).filter_map { box_state(_1) }
+        return 'no container' if states.empty?
+
+        'box stopped' unless states.include?('running')
+      end
+
+      def box_names(database, identifier, worktree_path)
+        (profile_statuses(database, identifier).keys | [ DEV_PROFILE ]).map { container_name_for(_1, worktree_path) }
+      end
+
+      def box_state(name)
+        output, status = Open3.capture2('podman', 'container', 'inspect', '--format', '{{.State.Status}}', name, err: File::NULL)
+        output.strip if status.success?
+      end
+
+      def registered_names(database)
+        database.execute(WORKTREES).map { |_, worktree_path, _| File.basename(worktree_path) }
+      end
+
+      # A pipelines-* name belongs to a registered worktree when it ends in that clone's name;
+      # a near miss keeps the box or volume, never removes it.
+      def belongs_to_worktree?(name, worktree_names)
+        worktree_names.any? { name.end_with?("-#{_1}") }
+      end
+
+      # Agent boxes (run-agent labels them) that no registered worktree owns; never the gateway.
+      def orphan_boxes(database)
+        worktree_names = registered_names(database)
+        podman_lines('container', 'list', '--all', '--filter', "label=#{EGRESS_LABEL}", '--format', '{{.Names}}').select do |name|
+          name.start_with?('pipelines-') && !name.start_with?('pipelines-sandbox-') && !belongs_to_worktree?(name, worktree_names)
+        end
+      end
+
+      # Box volumes whose box is gone and that no registered worktree owns; an orphan box's
+      # volumes go with the box.
+      def orphan_volumes(database, boxes)
+        worktree_names = registered_names(database)
+        podman_lines('volume', 'ls', '--format', '{{.Name}}').select do |volume|
+          owner = volume.sub(BOX_VOLUME_SUFFIX, '')
+          owner != volume && owner.start_with?('pipelines-') && !owner.start_with?('pipelines-sandbox-') &&
+            !boxes.include?(owner) && !belongs_to_worktree?(owner, worktree_names)
+        end
+      end
+
+      def print_plan(database, stale, boxes, volumes)
+        unless stale.empty?
+          puts 'Stale sandbox worktrees:'
+          stale.each { |identifier, worktree_path, reasons| puts "  #{identifier}: #{plan_details(database, identifier, worktree_path, reasons)}" }
+        end
+        puts "Orphaned boxes: #{boxes.join(', ')}" unless boxes.empty?
+        puts "Orphaned volumes: #{volumes.join(', ')}" unless volumes.empty?
+        puts 'Then agent images that no container uses are removed.'
+      end
+
+      def plan_details(database, identifier, worktree_path, reasons)
+        details = reasons.dup
+        box_names(database, identifier, worktree_path).each do |name|
+          state = box_state(name)
+          details << "#{name} #{state}" if state
+        end
+        case Worktree.classify(worktree_path)
+        when :clone
+          branch = unpushed_branch(database, identifier, worktree_path)
+          details << "UNPUSHED commits on #{branch}" if branch
+        when :refuse
+          details << 'folder kept: not a sandbox clone or linked worktree, remove it by hand'
+        end
+        details.join('; ')
+      end
+
+      def confirmed?
+        print 'Remove these? [y/N] '
+        $stdout.flush
+        $stdin.gets.to_s.strip.match?(/\Ay(?:es)?\z/i)
+      end
+
+      def remove_volume(volume)
+        puts "Removing sandbox volume: #{volume}"
+        raise Error, "Could not remove sandbox volume: #{volume}" unless system('podman', 'volume', 'rm', volume, out: File::NULL)
+      end
+    end
+
     register 'issue_to_branch', IssueToBranch
     register 'register_worktree', RegisterWorktree
     register 'get_worktree', GetWorktree
@@ -779,6 +1009,8 @@ module DbHelper
     register 'update_container_status', UpdateContainerStatus
     register 'container_port', ContainerPort
     register 'cleanup_finished', CleanupFinished
+    register 'remove_worktree', RemoveWorktree
+    register 'cleanup_stale', CleanupStale
   end
 end
 

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: .sandbox/bin/wt-remove <issue-or-scratch-name> [--force]
+
+Removes one sandbox worktree and everything it owns: its box (the dev box and
+any older per-profile box), their volumes (bundle, node_modules, the agent
+home), the clone, and its registry rows. A running box is stopped; its sessions
+end. Images stay (wt-cleanup removes unused ones), and so do the egress gateway
+and every other worktree.
+
+The issue can be 42, #42, GH-42 or an issue URL; a scratch worktree is named
+by its scratch-... identifier. A branch with unpushed commits is refused: push
+it first, or pass --force to drop that work with the clone.
+
+Options:
+  --force       Remove even when the branch has unpushed commits
+  -h, --help    Show this help
+USAGE
+}
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# The primary checkout is where this script lives, not where it is run from.
+# The check is structural and runs before any git call: a clone's copy has its
+# own .git directory, and git run there would read the agent's config. It only
+# catches accidental use; the real control is running the primary's copy.
+primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+[[ -d "$primary_repo_root/.git" && ! -L "$primary_repo_root/.git" && "$primary_repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run this helper from the primary checkout, not from $primary_repo_root"
+
+force=()
+positional=()
+for arg in "$@"; do
+  case "$arg" in
+    --force) force=(--force) ;;
+    -h|--help) usage; exit 0 ;;
+    -*) fail "Unknown option: $arg" ;;
+    *) positional+=("$arg") ;;
+  esac
+done
+[[ ${#positional[@]} -eq 1 ]] || { usage >&2; exit 2; }
+
+exec "$script_dir/db_helper" remove_worktree "${positional[0]}" ${force[@]+"${force[@]}"}

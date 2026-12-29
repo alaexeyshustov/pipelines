@@ -321,8 +321,8 @@ class DbHelperIssueToBranchTest < Minitest::Test
     refute status.success?, stdout
     commands = stderr.lines.filter_map { |line| line[/^  db_helper (\w+)/, 1] }
     assert_equal %w[
-      cleanup_finished container_port get_container_status get_worktree
-      issue_to_branch register_container register_worktree update_container_status
+      cleanup_finished cleanup_stale container_port get_container_status get_worktree
+      issue_to_branch register_container register_worktree remove_worktree update_container_status
     ], commands.sort
   end
 end
@@ -762,7 +762,7 @@ class DbHelperWtInitTest < Minitest::Test
     FileUtils.mkdir_p(File.join(clone, ".sandbox"))
     FileUtils.cp_r(File.expand_path("../bin", __dir__), File.join(clone, ".sandbox", "bin"))
 
-    %w[wt-init wt-attach wt-recreate].each do |script|
+    %w[wt-init wt-attach wt-recreate wt-remove wt-cleanup].each do |script|
       path = File.join(clone, ".sandbox", "bin", script)
       assert File.executable?(path), "#{script} does not exist yet"
       _, stderr, status = Open3.capture3(attach_environment, path, "GH-192")
@@ -1319,6 +1319,269 @@ class DbHelperWtInitGatewayTest < Minitest::Test
     assert index, "the expected podman call never happened: #{calls}"
     assert firewall, "the nft ruleset was never applied: #{calls}"
     assert_operator firewall, :<, index
+  end
+end
+
+# Shared by the wt-remove and wt-cleanup tests: boxes live in the podman stub's state.
+module DbHelperBoxSupport
+  private
+
+  def seed_box(name, status = "running", labels: { "io.pipelines.sandbox.egress" => "gateway" })
+    FileUtils.mkdir_p(File.join(@podman_state, "containers"))
+    File.write(File.join(@podman_state, "containers", "#{name}.json"), JSON.generate(
+      "Name" => name, "Id" => name, "State" => { "Status" => status }, "Config" => { "Labels" => labels }, "NetworkIPs" => {}
+    ))
+  end
+
+  def box_exists?(name) = File.exist?(File.join(@podman_state, "containers", "#{name}.json"))
+
+  def box_environment(extra = {})
+    { "STUB_PODMAN_STATE_DIR" => @podman_state, "STUB_PODMAN_LOG" => podman_log, "STUB_TOOL_LOG" => tool_log }.merge(extra)
+  end
+
+  def registry_count(table, identifier)
+    SQLite3::Database.new(@database_path).get_first_value("SELECT COUNT(*) FROM #{table} WHERE identifier = ?", [ identifier ])
+  end
+
+  def podman_log = @podman_log ||= File.join(@temporary_directory, "podman.log")
+
+  def podman_calls = File.exist?(podman_log) ? File.readlines(podman_log, chomp: true) : []
+end
+
+# wt-remove: exactly one worktree, everything it owns, and nothing else (no images, no other worktree).
+class DbHelperRemoveWorktreeTest < Minitest::Test
+  include DbHelperTestSupport
+  include DbHelperBoxSupport
+
+  def test_removes_the_box_volumes_clone_and_registry_rows_of_one_worktree_and_keeps_images
+    clone = register_issue_worktree("GH-500", sandbox_worktree_path("gh-500"))
+    register_container("GH-500")
+    seed_box("pipelines-dev-gh-500")
+    volumes = %w[pipelines-dev-gh-500-bundle-amd64 pipelines-dev-gh-500-node-modules-amd64 pipelines-dev-gh-500-home]
+    sibling = register_issue_worktree("GH-501", sandbox_worktree_path("gh-501"))
+    seed_box("pipelines-dev-gh-501")
+
+    stdout, stderr, status = run_helper("remove_worktree", "GH-500",
+                                        box_environment("STUB_PODMAN_VOLUMES" => (volumes + %w[pipelines-dev-gh-501-home]).join(",")))
+
+    assert status.success?, stderr
+    refute box_exists?("pipelines-dev-gh-500")
+    assert_equal volumes.sort, podman_calls.grep(/\Avolume rm /).map { _1.split.last }.sort
+    refute_path_exists clone
+    assert_equal 0, registry_count("worktrees", "GH-500")
+    assert_equal 0, registry_count("sandbox_containers", "GH-500")
+    assert_empty podman_calls.grep(/\Aimage rm /), "wt-remove keeps images"
+    assert box_exists?("pipelines-dev-gh-501")
+    assert_path_exists sibling
+    assert_includes stdout, "Removed sandbox worktree GH-500"
+  end
+
+  def test_also_removes_a_legacy_profile_box_of_the_worktree
+    register_issue_worktree("GH-502", sandbox_worktree_path("gh-502"))
+    register_container("GH-502", "claude-matt")
+    seed_box("pipelines-claude-matt-gh-502", "exited")
+
+    _, stderr, status = run_helper("remove_worktree", "502", box_environment)
+
+    assert status.success?, stderr
+    refute box_exists?("pipelines-claude-matt-gh-502")
+    assert_equal 0, registry_count("sandbox_containers", "GH-502")
+  end
+
+  def test_refuses_unpushed_commits_without_force_and_removes_nothing
+    clone = register_issue_worktree("GH-503", sandbox_worktree_path("gh-503"), branch: "chore/GH-503", remote: :pushed, ahead: true)
+    seed_box("pipelines-dev-gh-503")
+
+    _, stderr, status = run_helper("remove_worktree", "GH-503", box_environment)
+
+    refute status.success?
+    assert_match(/unpushed.*--force/i, stderr)
+    assert_path_exists clone
+    assert box_exists?("pipelines-dev-gh-503")
+    assert_empty podman_calls.grep(/\A(?:container )?rm /)
+  end
+
+  def test_force_removes_unpushed_work_with_a_warning
+    clone = register_issue_worktree("GH-504", sandbox_worktree_path("gh-504"), branch: "chore/GH-504", remote: :pushed, ahead: true)
+
+    stdout, stderr, status = run_helper("remove_worktree", "GH-504", "--force", box_environment)
+
+    assert status.success?, stderr
+    refute_path_exists clone
+    assert_match(/unpushed.*chore\/GH-504/i, stdout)
+  end
+
+  # A scratch branch is never pushed; one still at origin/main holds no work, and nothing claims it is on GitHub.
+  def test_a_scratch_branch_without_commits_of_its_own_is_not_unpushed_work
+    identifier = "scratch-20261229120000-1"
+    clone = make_clone(sandbox_worktree_path(identifier), branch: "chore/#{identifier}")
+    git(clone, "update-ref", "refs/remotes/origin/main", "HEAD")
+    run_helper("register_worktree", identifier, clone)
+
+    stdout, stderr, status = run_helper("remove_worktree", identifier, box_environment)
+
+    assert status.success?, stderr
+    refute_path_exists clone
+    refute_match(/unpushed/i, stdout)
+    refute_includes stdout, "lives on GitHub"
+  end
+
+  def test_an_unknown_worktree_is_an_error
+    _, stderr, status = run_helper("remove_worktree", "GH-599", box_environment)
+
+    refute status.success?
+    assert_includes stderr, "No sandbox worktree is registered for GH-599"
+  end
+end
+
+# wt-cleanup: lists what is stale, asks, removes, then drops agent images no container uses.
+class DbHelperCleanupStaleTest < Minitest::Test
+  include DbHelperTestSupport
+  include DbHelperBoxSupport
+
+  def test_dry_run_lists_every_kind_of_stale_worktree_and_orphan_and_removes_nothing
+    stale_fixture
+
+    stdout, stderr, status = run_helper("cleanup_stale", "--dry-run", box_environment(stale_environment))
+
+    assert status.success?, stderr
+    {
+      "GH-510" => /closed/, "GH-511" => /merged/, "GH-512" => /finished/, "GH-513" => /clone.*(?:gone|missing)/,
+      "scratch-20261229120000-2" => /stopped/, "scratch-20261229120000-3" => /no container|missing/
+    }.each { |identifier, reason| assert_match(/#{identifier}.*#{reason.source}/i, stdout, identifier) }
+    assert_match(/pipelines-dev-gh-999\b/, stdout, "orphan container")
+    assert_match(/pipelines-dev-gone-home\b/, stdout, "orphan volume")
+    assert_empty podman_calls.grep(/\A(?:container |volume |image )?rm /), "a dry run removes nothing"
+    assert_path_exists sandbox_worktree_path("gh-510")
+  end
+
+  def test_keeps_open_issues_running_scratch_boxes_and_the_gateway
+    stale_fixture
+
+    stdout, = run_helper("cleanup_stale", "--dry-run", box_environment(stale_environment))
+
+    refute_match(/GH-514|scratch-20261229120000-4|pipelines-sandbox-gateway|pipelines-dev-gh-514-home/, stdout)
+  end
+
+  def test_yes_removes_the_stale_worktrees_and_orphans_then_unused_images
+    stale_fixture
+
+    stdout, stderr, status = run_helper("cleanup_stale", "--yes", box_environment(stale_environment))
+
+    assert status.success?, stderr
+    %w[gh-510 gh-511 gh-512 scratch-20261229120000-2 scratch-20261229120000-3].each { refute_path_exists sandbox_worktree_path(_1) }
+    %w[GH-510 GH-511 GH-512 GH-513 scratch-20261229120000-2 scratch-20261229120000-3].each { assert_equal 0, registry_count("worktrees", _1), _1 }
+    refute box_exists?("pipelines-dev-gh-999")
+    assert_includes podman_calls, "volume rm pipelines-dev-gone-home"
+    assert_path_exists sandbox_worktree_path("gh-514")
+    assert box_exists?("pipelines-dev-scratch-20261229120000-4")
+    assert box_exists?("pipelines-sandbox-gateway")
+    assert_includes stdout, "Removed unused sandbox image: localhost/pipelines-dev-agent-amd64:old"
+  end
+
+  def test_asks_before_removing_and_a_no_removes_nothing
+    stale_fixture
+
+    stdout, _, status = Open3.capture3(
+      { "DB_HELPER_DATABASE_PATH" => @database_path, "DB_HELPER_REPO_ROOT" => @temporary_directory,
+        "PATH" => "#{STUB_BIN}:#{ENV.fetch("PATH")}" }.merge(box_environment(stale_environment)),
+      DB_HELPER, "cleanup_stale", stdin_data: "n\n"
+    )
+
+    assert status.success?
+    assert_match(/\[y\/N\]/, stdout)
+    assert_path_exists sandbox_worktree_path("gh-510")
+    assert_empty podman_calls.grep(/\A(?:container |volume |image )?rm /)
+  end
+
+  def test_a_yes_answer_removes
+    stale_fixture
+
+    _, stderr, status = Open3.capture3(
+      { "DB_HELPER_DATABASE_PATH" => @database_path, "DB_HELPER_REPO_ROOT" => @temporary_directory,
+        "PATH" => "#{STUB_BIN}:#{ENV.fetch("PATH")}" }.merge(box_environment(stale_environment)),
+      DB_HELPER, "cleanup_stale", stdin_data: "y\n"
+    )
+
+    assert status.success?, stderr
+    refute_path_exists sandbox_worktree_path("gh-510")
+  end
+
+  # A folder the classifier refuses (here a linked worktree whose admin dir git pruned) is kept, and the list
+  # says so before asking instead of promising a removal that is then skipped.
+  def test_the_list_says_which_folders_it_will_keep
+    folder = sandbox_worktree_path("gh-520")
+    FileUtils.mkdir_p(folder)
+    File.write(File.join(folder, ".git"), "gitdir: #{@temporary_directory}/.git/worktrees/gh-520\n")
+    run_helper("register_worktree", "GH-520", folder, "--ticket=GH-520")
+
+    stdout, stderr, status = run_helper("cleanup_stale", "--dry-run", box_environment("STUB_GH_ISSUES" => issues("520" => { "state" => "CLOSED" })))
+
+    assert status.success?, stderr
+    assert_match(/GH-520: issue #520 closed; .*folder kept/, stdout)
+  end
+
+  def test_nothing_stale_says_so
+    stdout, stderr, status = run_helper("cleanup_stale", "--yes", box_environment)
+
+    assert status.success?, stderr
+    assert_includes stdout, "Nothing stale"
+  end
+
+  def test_wt_cleanup_runs_the_stale_cleanup_from_the_primary_checkout
+    stale_fixture
+
+    stdout, stderr, status = Open3.capture3(attach_environment.merge(box_environment(stale_environment)), toolkit("wt-cleanup"), "--dry-run")
+
+    assert status.success?, stderr
+    assert_match(/GH-510.*closed/, stdout)
+    assert_path_exists sandbox_worktree_path("gh-510")
+  end
+
+  def test_wt_remove_removes_one_worktree_and_passes_force_through
+    clone = register_issue_worktree("GH-505", sandbox_worktree_path("gh-505"), branch: "chore/GH-505", remote: :pushed, ahead: true)
+    environment = attach_environment.merge(box_environment)
+
+    _, refused, status = Open3.capture3(environment, toolkit("wt-remove"), "505")
+    refute status.success?
+    assert_match(/unpushed.*--force/i, refused)
+    assert_path_exists clone
+
+    _, stderr, status = Open3.capture3(environment, toolkit("wt-remove"), "505", "--force")
+    assert status.success?, stderr
+    refute_path_exists clone
+  end
+
+  def test_wt_remove_needs_exactly_one_worktree
+    _, _, status = Open3.capture3(attach_environment, toolkit("wt-remove"))
+
+    assert_equal 2, status.exitstatus
+  end
+
+  private
+
+  def stale_fixture
+    { "GH-510" => "gh-510", "GH-511" => "gh-511", "GH-512" => "gh-512", "GH-514" => "gh-514" }.each do |identifier, name|
+      register_issue_worktree(identifier, sandbox_worktree_path(name))
+    end
+    register_container("GH-512", "claude-matt", "finished")
+    seed_box("pipelines-claude-matt-gh-512", "exited")
+    seed_box("pipelines-dev-gh-510")
+    FileUtils.rm_rf(register_issue_worktree("GH-513", sandbox_worktree_path("gh-513"))) # registered, clone gone
+    %w[2 3 4].each { register_scratch_worktree("scratch-20261229120000-#{_1}") }
+    seed_box("pipelines-dev-scratch-20261229120000-2", "exited")
+    seed_box("pipelines-dev-scratch-20261229120000-4", "running")
+    seed_box("pipelines-dev-gh-999", "exited")
+    seed_box("pipelines-sandbox-gateway")
+  end
+
+  def stale_environment
+    {
+      "STUB_GH_ISSUES" => issues("510" => { "state" => "CLOSED" }, "511" => { "state" => "MERGED" },
+                                 "512" => { "state" => "OPEN" }, "513" => { "state" => "OPEN" }, "514" => { "state" => "OPEN" }),
+      "STUB_PODMAN_VOLUMES" => %w[pipelines-dev-gone-home pipelines-dev-gone-bundle-amd64 pipelines-dev-gh-514-home].join(","),
+      "STUB_PODMAN_IMAGES" => "localhost/pipelines-dev-agent-amd64:old"
+    }
   end
 end
 

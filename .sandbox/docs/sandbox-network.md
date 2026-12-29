@@ -6,7 +6,7 @@ Agents started via `.sandbox/bin/wt-init` (and attached with `.sandbox/bin/wt-at
 - Bridge `pipelines-sandbox-net` (`--disable-dns`, `metric=200`, `io.pipelines.sandbox.network=shared`); gateway IP = `subnets[0].gateway + 1` (IPv4 only, refused if held by another container). Profile name `sandbox` is reserved and refused everywhere.
 - VM nftables table `inet pipelines_sandbox` allows established/related replies (published app port) and drops new `forward`/`input` from the bridge. Agent-to-gateway traffic is L2 (`br_netfilter` off), constrained by gateway listeners (`:3128` nono, `:11434` Ollama `socat` relay) and `ip_forward=0`.
 - The dev image sets `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `REQUESTS_CA_BUNDLE`, `BUNDLE_SSL_CA_CERT`, `GIT_SSL_CAINFO`, `NODE_EXTRA_CA_CERTS`, `NODE_USE_ENV_PROXY=1`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` as `ENV`, so every process in the box, a `podman exec` session included, trusts the gateway CA. `sandbox-entrypoint` (`configure_sandbox_ca`) only installs the certificate and refuses to start without it or `HTTPS_PROXY`.
-- `cleanup_finished` also prunes unused agent images (skipped if Podman unreachable); old gateway images (`localhost/pipelines-sandbox-gateway:*`) are pruned manually.
+- `wt-cleanup` (and `cleanup_finished`) also prunes unused agent images (skipped if Podman unreachable); `wt-remove` keeps them; old gateway images (`localhost/pipelines-sandbox-gateway:*`) are pruned manually.
 
 ## One-time setup (`~/.config/pipelines-sandbox`, mode 700)
 Files: `ca/ca-cert.pem` (agents + gateway), `ca/ca-key.pem` (600, gateway only), `policy.json` (generated snapshot), `proxy-token` (600, delete to rotate), `lock`.
