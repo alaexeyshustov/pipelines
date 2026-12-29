@@ -22,8 +22,8 @@ module Evaluation
 
     def sampling_ids_from_state(experiment)
       if experiment.may_start?
-        ids = experiment.dataset.dataset_samples.ids
-        experiment.update!(pending_samples_count: ids.size)
+        ids = experiment.dataset.dataset_samples.active.order(:id).ids
+        experiment.update!(pending_samples_count: ids.size, dataset_sample_ids: ids)
         experiment.start!
         ids
       elsif experiment.running?
@@ -32,9 +32,7 @@ module Evaluation
     end
 
     def recoverable_dataset_sample_ids(experiment)
-      missing_dataset_sample_ids = experiment.dataset.dataset_samples
-        .where.not(id: experiment.samples.select(:dataset_sample_id))
-        .ids
+      missing_dataset_sample_ids = experiment.dataset_sample_ids - experiment.samples.pluck(:dataset_sample_id)
 
       return nil if missing_dataset_sample_ids.empty?
       return nil if sample_jobs_still_in_flight?(experiment.id)

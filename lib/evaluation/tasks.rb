@@ -22,6 +22,23 @@ module Evaluation
       out.puts "Seeded metrics for #{agent_name}: #{result.created} created, #{result.updated} updated."
     end
 
+    # Imports tracked dataset files: the one at +path+, or every *.jsonl under +root+. Reports each file, keeps
+    # going after a bad one and raises at the end when any failed.
+    def import_datasets(path = nil, out: $stdout, root: Rails.root.join("evals/datasets"))
+      files = path ? [ Pathname(path).expand_path(Rails.root) ] : dataset_files(root)
+      out.puts "No dataset files under #{root}." if files.empty?
+      failures = files.filter_map { |file| import_dataset_file(file, root, out) }
+      return if failures.empty?
+
+      raise DatasetFile::Error, "#{failures.size} dataset file(s) failed to import:\n#{failures.join("\n")}"
+    end
+
+    # Writes dataset +id+ to its tracked file and prints the path. Refusals raise DatasetFile::Error.
+    def export_dataset(id, out: $stdout, root: Rails.root.join("evals/datasets"))
+      id = required(id, "export_dataset[id]")
+      out.puts DatasetFileExporter.call(dataset: Dataset.find(id), root:)
+    end
+
     def sweep_gate_cassettes(remove: false, out: $stdout, dir: Rails.root.join("spec/cassettes/evals"),
                              evaluations: gate_evaluations)
       referenced = evaluations.flat_map(&:cassette_names)
@@ -32,6 +49,23 @@ module Evaluation
         FileUtils.rm_f(path) if remove
       end
       out.puts "#{orphans.size} orphaned cassette(s)#{' removed' if remove}."
+    end
+
+    def dataset_files(root)
+      return [] unless Pathname(root).directory?
+
+      Pathname(root).glob("**/*.jsonl").sort
+    end
+
+    # Returns nil on success, else the failure line.
+    def import_dataset_file(file, root, out)
+      label = file.to_s.delete_prefix("#{root}/")
+      result = DatasetFileImporter.call(path: file, root:)
+      out.puts "#{label}: #{result.created} created, #{result.retired} retired, #{result.unretired} unretired"
+      nil
+    rescue DatasetFile::Error => e
+      out.puts "#{label}: FAILED #{e.message}"
+      "#{label}: #{e.message}"
     end
 
     def gate_evaluations

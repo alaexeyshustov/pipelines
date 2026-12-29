@@ -1,0 +1,150 @@
+FROM node:24-bookworm-slim AS node
+
+# Matches the application's .ruby-version.
+FROM ruby:4.0.10-trixie
+
+ARG CLAUDE_CODE_VERSION=2.1.303
+ARG PI_VERSION=1.5.0
+ARG RUBYDEX_VERSION=0.2.7
+
+COPY --from=node /usr/local /usr/local
+
+# chromium backs the Cuprite system specs; sqlite3 is the application database;
+# util-linux provides flock for the in-box setup and server singletons.
+RUN apt-get update \
+  && apt-get install --no-install-recommends -y \
+    ca-certificates \
+    build-essential \
+    chromium \
+    curl \
+    gh \
+    git \
+    jq \
+    libsqlite3-dev \
+    libyaml-dev \
+    pkg-config \
+    procps \
+    ripgrep \
+    sqlite3 \
+    tmux \
+    util-linux \
+  && find /var/lib/apt/lists -mindepth 1 -delete \
+  && gh --version
+
+# Boxes run without SETUID/SETGID (sandbox ADR 0003), so apt cannot drop to its
+# _apt user: an agent's `apt-get update` fails with "setgroups 0 failed".
+RUN printf 'APT::Sandbox::User "root";\n' > /etc/apt/apt.conf.d/99-sandbox-no-apt-user
+
+# The pnpm version is the one the application declares (packageManager), read
+# from the dependency files of origin/main, so a runtime version switch never
+# invalidates the baked store. The store lives in the image, not in a volume.
+ENV npm_config_store_dir=/opt/pnpm-store \
+    pnpm_config_store_dir=/opt/pnpm-store
+
+COPY --from=deps package.json pnpm-lock.yaml pnpm-workspace.yaml /opt/deps/
+RUN pnpm_version="$(node -p "require('/opt/deps/package.json').packageManager.replace(/^pnpm@/, '').split('+')[0]")" \
+  && npm install --global "pnpm@${pnpm_version}" \
+  && cd /opt/deps \
+  && pnpm fetch \
+  && rm -rf /root/.npm /tmp/*
+
+RUN npm install --global \
+    "@earendil-works/pi-coding-agent@${PI_VERSION}" \
+    "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+  && rm -rf /root/.npm /tmp/*
+
+RUN gem install rubydex --version "${RUBYDEX_VERSION}" --no-document
+
+# Checksums are pinned here rather than read from upstream checksums.txt so a
+# replaced release asset fails the build.
+ARG RTK_VERSION=0.44.2
+ARG RTK_SHA256_ARM64=5cd3f7fa2697faf9e5b77a10ce4e699006e02d4752d792f06550697eb4b8e8a9
+ARG RTK_SHA256_AMD64=d94cc2a3e57fa534892b5235a726e7eeb7523f205a5f8f48f853bfcae7be7e33
+RUN set -eux; \
+    case "$(dpkg --print-architecture)" in \
+      arm64) rtk_asset="rtk-aarch64-unknown-linux-gnu.tar.gz"; rtk_sha256="${RTK_SHA256_ARM64}" ;; \
+      amd64) rtk_asset="rtk-x86_64-unknown-linux-musl.tar.gz"; rtk_sha256="${RTK_SHA256_AMD64}" ;; \
+      *) echo "Unsupported architecture for rtk: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac; \
+    cd /tmp; \
+    curl -fsSL -o "${rtk_asset}" "https://github.com/rtk-ai/rtk/releases/download/v${RTK_VERSION}/${rtk_asset}"; \
+    echo "${rtk_sha256}  ${rtk_asset}" | sha256sum --check; \
+    tar -xzf "${rtk_asset}" rtk; \
+    install -m 0755 rtk /usr/local/bin/rtk; \
+    rm -f rtk "${rtk_asset}"; \
+    rtk --version
+
+# Bake Pi extensions at build time because runtime egress is locked down by the
+# nono gateway. pi-session links them into the box's home volume.
+RUN mkdir -p /opt/pi-agent \
+  && for pkg in \
+      "npm:pi-subagents" \
+      "git:github.com/earendil-works/pi-claude-code" \
+      "git:github.com/jiangge/pi-router" \
+      "npm:pi-mcp-adapter" \
+      "npm:pi-web-access" \
+      "git:github.com/jayshah5696/pi-agent-extensions"; do \
+    PI_CODING_AGENT_DIR=/opt/pi-agent pi install --no-approve "$pkg"; \
+  done \
+  && rm -rf /root/.npm /tmp/*
+
+COPY settings.json /opt/pi-agent/settings.json
+COPY pi-router.json /opt/pi-agent/pi-router.json
+COPY --from=lib session-common.sh /usr/local/lib/session-common.sh
+COPY --from=lib claude/managed-settings.json /etc/claude-code/managed-settings.json
+COPY --chmod=0755 --from=lib claude/hooks/guard-bash /usr/local/lib/claude-hooks/guard-bash
+COPY --from=lib skills/mattpocock/engineering /opt/claude-skills/mattpocock/engineering
+COPY --from=lib skills/mattpocock/productivity /opt/claude-skills/mattpocock/productivity
+
+# Gems are installed into the bundle path from origin/main's lockfiles; the
+# box's /bundle volume copies them up once, and sandbox-setup tops up any drift.
+# The marker is what install_bundle_dependencies compares against.
+ENV BUNDLE_PATH=/bundle \
+    PATH=/usr/local/bundle/bin:$PATH
+COPY --from=deps Gemfile Gemfile.lock /opt/deps/
+# session-common.sh is bash; RUN uses /bin/sh (dash), and OCI builds ignore SHELL.
+RUN cd /opt/deps \
+  && bundle install --jobs 4 --retry 3 \
+  && bash -c '. /usr/local/lib/session-common.sh && dependency_fingerprint Gemfile Gemfile.lock .bundle/config' > /bundle/.pipelines-gemfile-lock.sha256 \
+  && rm -rf /bundle/ruby/*/cache /root/.bundle
+
+# The editor terminal (sandbox-shell) is zsh with oh-my-zsh, like the user's
+# own; pinned to a commit and never auto-updated from inside the box. Late in
+# the file so changing it does not rebuild the gem and pnpm layers.
+ARG OH_MY_ZSH_COMMIT=c742e535f1efb64165cae56f76a13e19c18ef11c
+RUN apt-get update \
+  && apt-get install --no-install-recommends -y \
+    zsh \
+    zsh-autosuggestions \
+  && find /var/lib/apt/lists -mindepth 1 -delete \
+  && git init --quiet /opt/oh-my-zsh \
+  && git -C /opt/oh-my-zsh fetch --quiet --depth 1 https://github.com/ohmyzsh/ohmyzsh.git "${OH_MY_ZSH_COMMIT}" \
+  && git -C /opt/oh-my-zsh checkout --quiet FETCH_HEAD \
+  && rm -rf /opt/oh-my-zsh/.git
+COPY zshrc /opt/sandbox-zsh/.zshrc
+
+COPY --chmod=0755 sandbox-entrypoint /usr/local/bin/sandbox-entrypoint
+COPY --chmod=0755 sandbox-setup /usr/local/bin/sandbox-setup
+COPY --chmod=0755 sandbox-server /usr/local/bin/sandbox-server
+COPY --chmod=0755 sandbox-shell /usr/local/bin/sandbox-shell
+COPY --chmod=0755 claude-session /usr/local/bin/claude-session
+COPY --chmod=0755 pi-session /usr/local/bin/pi-session
+
+# The egress trust is fixed for every process in the box, an exec session
+# included: the entrypoint installs the gateway's CA certificate into the
+# system store, and these variables point every client at it.
+# CLAUDE_CONFIG_DIR keeps .claude.json (onboarding, project trust) on the home
+# volume next to the rest of the Claude state.
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt \
+    CURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
+    BUNDLE_SSL_CA_CERT=/etc/ssl/certs/ca-certificates.crt \
+    GIT_SSL_CAINFO=/etc/ssl/certs/ca-certificates.crt \
+    NODE_EXTRA_CA_CERTS=/run/sandbox-ca.crt \
+    NODE_USE_ENV_PROXY=1 \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+    BROWSER_PATH=/usr/bin/chromium \
+    CLAUDE_CONFIG_DIR=/root/.claude \
+    PI_CODING_AGENT_DIR=/root/.pi/agent
+
+ENTRYPOINT ["/usr/local/bin/sandbox-entrypoint"]

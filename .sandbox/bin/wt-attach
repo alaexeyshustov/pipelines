@@ -1,0 +1,249 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: .sandbox/bin/wt-attach [issue-or-scratch-name] [--claude|--pi|--zed]
+
+Starts a session in the worktree's running sandbox container (made by wt-init):
+  --claude  Claude Code (default)
+  --pi      Pi
+  --zed     opens the clone in Zed on the host, with a terminal into the container
+
+A session resumes the same agent's last conversation in that box; the first one
+starts fresh with the issue overview. wt-attach only runs `podman exec`: it never
+builds, creates, starts, stops or removes anything. Without a running box it
+tells you to run wt-init. Without an identifier it uses the clone you are in,
+else the most recent one.
+
+Credentials: sign in to 1Password in your own shell first, with
+  eval "$(op signin)"
+attach never signs in. Before it touches anything it runs
+`sandbox-network load-credentials`, which reads the 1Password Environment named by
+SANDBOX_OP_ENVIRONMENT (default: pipelines) on the host and pushes the gateway's
+three credentials (GH_TOKEN, OPENAI_API_KEY, MISTRAL_API_KEY) into it. An empty
+SANDBOX_OP_ENVIRONMENT skips the read and pushes nothing. Agents get no 1Password
+value: they hold only phantoms, and the gateway injects the real credentials.
+
+Agents reach the network only through the shared egress gateway. One-time
+setup in ~/.config/pipelines-sandbox (see .sandbox/docs/sandbox-network.md):
+  ca/ca-cert.pem, ca/ca-key.pem  dedicated CA (key mode 600)
+Rotating a secret in 1Password takes effect within 30 seconds of the next
+`sandbox-network load-credentials` (or attach), with no recreate. A gateway
+restart empties its credentials until the next push.
+USAGE
+}
+
+session=""
+positional=()
+for arg in "$@"; do
+  case "$arg" in
+    --claude|--pi|--zed)
+      [[ -z "$session" || "$session" == "${arg#--}" ]] || { usage >&2; exit 2; }
+      session="${arg#--}"
+      ;;
+    -h|--help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) positional+=("$arg") ;;
+  esac
+done
+[[ ${#positional[@]} -le 1 ]] || { usage >&2; exit 2; }
+session="${session:-claude}"
+
+required_commands=(podman ruby)
+[[ "$session" != zed ]] || required_commands+=(zed)
+for command in "${required_commands[@]}"; do
+  command -v "$command" >/dev/null || fail "Required command not found: $command"
+done
+
+identifier="${positional[0]:-}"
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# The primary checkout is where this script lives, not where it is run from.
+# The check is structural and runs before any git call: a clone's copy has its
+# own .git directory, and git run there would read the agent's config. It only
+# catches accidental use; the real control is running the primary's copy.
+primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+[[ -d "$primary_repo_root/.git" && ! -L "$primary_repo_root/.git" && "$primary_repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run this helper from the primary checkout, not from $primary_repo_root"
+
+# Where the user is, from paths alone: a clone's own git is never asked.
+invocation_repo_root="$(pwd -P)"
+clones_root="$primary_repo_root/.sandbox/worktrees/"
+if [[ "$invocation_repo_root" == "$clones_root"* ]]; then
+  clone_rest="${invocation_repo_root#"$clones_root"}"
+  invocation_repo_root="$clones_root${clone_rest%%/*}"
+elif [[ "$invocation_repo_root" == "$primary_repo_root"/* ]]; then
+  invocation_repo_root="$primary_repo_root"
+fi
+
+db_helper="$primary_repo_root/.sandbox/bin/db_helper"
+network_helper="$primary_repo_root/.sandbox/bin/sandbox-network"
+
+[[ -x "$db_helper" ]] || fail "Database helper is not executable: $db_helper"
+[[ -x "$network_helper" ]] || fail "Sandbox network helper is not executable: $network_helper"
+
+if [[ "$identifier" =~ ^#?([0-9]+)$ || "$identifier" =~ ^[Gg][Hh]-([0-9]+)$ || "$identifier" =~ ^https://github\.com/[^/]+/[^/]+/issues/([0-9]+) ]]; then
+  identifier="GH-${BASH_REMATCH[1]}"
+fi
+
+if [[ -n "$identifier" ]]; then
+  worktree_record="$("$db_helper" get_worktree "$identifier")"
+elif [[ "$invocation_repo_root" == "$primary_repo_root" ]]; then
+  worktree_record="$("$db_helper" get_worktree --latest)"
+else
+  worktree_record="$("$db_helper" get_worktree --worktree="$invocation_repo_root")"
+fi
+
+IFS=$'\t' read -r identifier repo_root ticket <<< "$worktree_record"
+[[ -n "$identifier" && -n "$repo_root" ]] \
+  || fail "Invalid sandbox worktree registry record. Run wt-init again."
+[[ -d "$repo_root" ]] || fail "Registered worktree no longer exists: $repo_root"
+
+if [[ -n "$ticket" ]]; then
+  [[ "$ticket" =~ ^GH-[0-9]+$ ]] || fail "Invalid issue metadata in the sandbox worktree registry"
+fi
+
+# The box may only be reached once the gateway and its firewall are in place and
+# the gateway holds its credentials. load-credentials reads 1Password on the host
+# first, so a signed-out op stops wt-attach before anything is touched. It never
+# signs in; the user does, in their own shell. The values never reach this
+# script, and the OP_* variables stop here so no later podman call inherits them.
+# wt-init has just done this and dropped the OP_* variables (the op session with
+# them) before it exec'd into this script; it marks that with its PID, which
+# exec keeps, so a value left in a shell never matches and never skips the read.
+if [[ "${SANDBOX_CREDENTIALS_LOADED_PID:-}" != "$$" ]]; then
+  "$network_helper" load-credentials
+fi
+unset SANDBOX_CREDENTIALS_LOADED_PID ${!OP_@}
+
+worktree_name="$(basename "$repo_root")"
+container_name="pipelines-dev-${worktree_name}"
+[[ "$container_name" =~ ^pipelines-[a-z0-9-]+$ ]] \
+  || fail "Invalid computed sandbox container name: $container_name"
+
+ready_marker=/run/pipelines-sandbox/ready
+retry_hint="Run: .sandbox/bin/wt-init $identifier"
+
+container_status="$(podman container inspect --format '{{.State.Status}}' "$container_name" 2>/dev/null || true)"
+[[ -n "$container_status" ]] || fail "No sandbox container for $identifier ($container_name). $retry_hint"
+[[ "$container_status" == running ]] \
+  || fail "The sandbox container for $identifier is $container_status, and wt-attach never starts one. $retry_hint"
+
+egress_label="$(podman container inspect --format '{{index .Config.Labels "io.pipelines.sandbox.egress"}}' "$container_name" 2>/dev/null || true)"
+[[ "$egress_label" == gateway ]] \
+  || fail "$container_name was not launched through the egress gateway. Remove it and run wt-init: $retry_hint"
+
+# Never replaced here: a box launched against an old gateway token, CA or address
+# keeps working for its open sessions until the user decides to recreate it. The
+# launch-config label ends with the gateway fingerprint it was created for.
+launch_label="$(podman container inspect --format '{{index .Config.Labels "io.pipelines.sandbox.launch-config"}}' "$container_name" 2>/dev/null || true)"
+agent_fingerprint="$("$network_helper" fingerprint 2>/dev/null || true)"
+if [[ -n "$agent_fingerprint" && "${launch_label: -16}" != "${agent_fingerprint:0:16}" ]]; then
+  printf 'Warning: %s was created for an older egress configuration (gateway token, CA or address). It keeps running as it is; run .sandbox/bin/wt-recreate %s to replace it.\n' \
+    "$container_name" "$identifier" >&2
+fi
+
+if ! podman exec "$container_name" test -f "$ready_marker" >/dev/null 2>&1; then
+  printf 'Warning: %s is not ready: its setup has not finished. Run .sandbox/bin/wt-init %s to finish it.\n' \
+    "$container_name" "$identifier" >&2
+fi
+
+# The agent is a full-screen TUI: it puts this terminal into raw mode, the
+# alternate screen, and application cursor-key mode. When it dies without
+# emitting its own restore sequences -- a crash, a dropped session -- the shell
+# we return to is left in raw mode, where navigation keys echo as stray symbols.
+# Save the terminal before handing it over and restore it afterwards, which
+# rules out exec'ing podman.
+saved_terminal_state=""
+
+restore_terminal() {
+  [[ -n "$saved_terminal_state" ]] || return 0
+
+  stty "$saved_terminal_state" 2>/dev/null || stty sane 2>/dev/null || true
+  if [[ -t 1 ]]; then
+    printf '\033[?1049l\033[?1l\033>\033[?25h\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[r\033[0m'
+  fi
+  saved_terminal_state=""
+}
+
+run_session() {
+  local status=0
+
+  # Nothing to protect when the terminal is not ours to begin with.
+  if [[ ! -t 0 ]]; then
+    "$@"
+    return
+  fi
+
+  saved_terminal_state="$(stty -g)"
+  trap restore_terminal EXIT HUP INT TERM
+  "$@" || status=$?
+  restore_terminal
+  trap - EXIT HUP INT TERM
+
+  return "$status"
+}
+
+# Written by the container itself (podman exec), never by a host write into the
+# clone: the agent owns that directory, and a symlink it planted would redirect
+# a host write. Only an absent file or one this script generated is replaced.
+write_zed_settings() {
+  local podman_path settings
+  podman_path="$(command -v podman)"
+  settings="$(ruby -rjson -e '
+    podman, workdir, container = ARGV
+    shell = { "program" => podman,
+              "args" => [ "exec", "-it", "--workdir", workdir, "--env", "TERM=xterm-256color",
+                          "--env", "COLORTERM=truecolor", container, "sandbox-shell" ] }
+    puts "// generated by wt-attach"
+    puts JSON.pretty_generate("terminal" => { "shell" => { "with_arguments" => shell } })
+  ' "$podman_path" "$repo_root" "$container_name")"
+
+  printf '%s\n' "$settings" | podman exec --interactive --workdir "$repo_root" "$container_name" sh -c '
+    set -eu
+    marker="$1"
+    mkdir -p .zed
+    if [ -L .zed/settings.json ]; then exit 3; fi
+    if [ -e .zed/settings.json ] && [ "$(head -n 1 .zed/settings.json)" != "$marker" ]; then exit 3; fi
+    cat > .zed/settings.json
+  ' sh "// generated by wt-attach" \
+    || fail "Refusing to replace $repo_root/.zed/settings.json: it was not generated by wt-attach (move it away to let wt-attach write its own)."
+}
+
+if [[ "$session" == zed ]]; then
+  write_zed_settings
+  printf 'Opening %s in Zed; its terminal runs inside %s\n' "$repo_root" "$container_name"
+  exec zed -n "$repo_root"
+fi
+
+# Inside a Herdr pane the pane's foreground process is podman, which hides the
+# agent from Herdr's process detection. HERDR_AGENT on the host-side command
+# names the agent, so Herdr reads its screen with that agent's rules (Herdr
+# docs, "VMs and sandbox wrappers"). Podman does not forward it into the box.
+if [[ "${HERDR_ENV:-}" == 1 ]]; then
+  export HERDR_AGENT="$session"
+fi
+
+# podman --tty sets TERM=xterm and no COLORTERM, which drops the agent's TUI to
+# 16 colours. The box gets the terminal it is launched from (bash itself
+# reports an unset TERM as dumb, which is worse than podman's default).
+terminal_env=()
+[[ "${TERM:-dumb}" == dumb ]] || terminal_env+=(--env "TERM=$TERM")
+[[ -z "${COLORTERM:-}" ]] || terminal_env+=(--env "COLORTERM=$COLORTERM")
+
+printf 'Starting %s in %s (http://127.0.0.1:%s)\n' "$session" "$container_name" \
+  "$("$db_helper" container_port "$identifier" 2>/dev/null || printf '?')"
+
+status_code=0
+run_session podman exec --interactive --tty --workdir "$repo_root" \
+  "${terminal_env[@]+"${terminal_env[@]}"}" \
+  "$container_name" "${session}-session" ${ticket:+"$ticket"} \
+  || status_code=$?
+exit "$status_code"

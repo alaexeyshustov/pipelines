@@ -1,0 +1,20 @@
+# zshrc of the editor terminal (sandbox-shell sets ZDOTDIR=/opt/sandbox-zsh):
+# oh-my-zsh with the user's prompt (robbyrussell, git plugin) and
+# zsh-autosuggestions. The image owns it; history lives on the home volume.
+export ZSH=/opt/oh-my-zsh
+ZSH_THEME="robbyrussell"
+plugins=(git)
+
+# oh-my-zsh is image-owned and pinned: no update check, no compinit warning
+# about /opt being owned by root, completion cache on the home volume.
+DISABLE_AUTO_UPDATE="true"
+ZSH_DISABLE_COMPFIX="true"
+ZSH_COMPDUMP="$HOME/.zcompdump"
+HISTFILE="$HOME/.zsh_history"
+HISTSIZE=50000
+SAVEHIST=50000
+
+source "$ZSH/oh-my-zsh.sh"
+source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+
+export LANG=C.UTF-8

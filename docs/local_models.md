@@ -2,6 +2,12 @@
 
 Run Ollama (`OLLAMA_API_BASE`, default `http://localhost:11434/v1`; `OLLAMA_API_KEY` optional behind auth proxy). Dev/test embeddings default to `ollama/qwen3-embedding:0.6b` ([ADR 0014](adr/0014-embedding-model.md)); chat models stay hosted unless set to `ollama/<model>`.
 
+## Timeouts (`config/initializers/ruby_llm.rb`)
+- `RUBYLLM_CONNECT_TIMEOUT` (10 s): a stopped Ollama box fails fast with `RubyLLM::ConnectionError` (`timeout?` true) instead of holding the request timeout.
+- `RUBYLLM_REQUEST_TIMEOUT` (300 s): raise it for large local models whose first token is slow on a cold load.
+- `RUBYLLM_MAX_RUN_TIME` (default request timeout × 4 attempts + 60): a persisted chat run without progress this long is treated as crashed and resumed; keep it above every retry of one request and the slowest tool call.
+- A timeout is retried on the same model (`max_retries`, 3), then a fallback or the job's transport retry takes over; pipeline action runs record it as `transport_error`.
+
 ## Model ids (`LlmModels.ref` -> `LlmModels::ModelRef`)
 - Only local provider slugs (`ollama`, `gpustack`) act as a `provider/model` prefix (split on first `/`, preserving tags/paths like `ollama/hf.co/org/model`). Hosted OpenRouter ids (`anthropic/claude-haiku-4.5`) stay bare and resolve via the registry.
 - Helpers (`declare_on`, `apply_to`, `chat_options`, `fallback`) pass `provider:` and `assume_model_exists: true` so local models work without syncing. Syncing records `/api/show` capabilities and offers `ollama/<model>` in pickers.

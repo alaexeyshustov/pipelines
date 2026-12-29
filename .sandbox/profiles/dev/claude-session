@@ -4,8 +4,6 @@ set -euo pipefail
 
 source /usr/local/lib/session-common.sh
 
-configure_sandbox_ca
-
 ticket="${1:-}"
 export CLAUDE_HOME="${CLAUDE_HOME:-/root/.claude}"
 
@@ -26,7 +24,6 @@ install_image_skills() {
 
 seed_claude_home
 install_image_skills
-install_workspace_dependencies
 configure_rtk
 configure_github_https
 load_claude_auth

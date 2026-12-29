@@ -489,6 +489,27 @@ RSpec.describe Orchestration::PipelineRunner do
       end
     end
 
+    # A connect or request timeout (config/initializers/ruby_llm.rb) through the real agent loop.
+    context "when every attempt at the provider times out" do
+      let(:agent_attributes) { { model: "mistral-small-latest" } }
+      let!(:provider) { stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_timeout }
+
+      before do
+        create(:orchestration_step_action, step: step1, action: action, position: 1)
+        allow(RubyLLM::Agent).to receive(:new).and_call_original
+      end
+
+      it "retries on the same model, then fails the action run as a transport error" do
+        described_class.new(pipeline_run).run
+
+        expect(provider).to have_been_requested.times(RubyLLM.config.max_retries + 1)
+        expect(Orchestration::ActionRun.last).to have_attributes(
+          status: "failed", error: "mistral transport error: execution expired",
+          error_details: a_hash_including("category" => "transport_error", "model" => "mistral-small-latest")
+        )
+      end
+    end
+
     context 'when a step is disabled' do
       let(:step_attributes) { { enabled: false } }
 

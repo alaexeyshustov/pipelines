@@ -23,7 +23,7 @@ STARTED_AT = Time.now.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 IMAGE = ARGV.fetch(0) { abort "Usage: ruby #{$PROGRAM_NAME} <agent-image-tag>" }
 
-# Serves on 3000 once the CA is installed; node ships in the profile images.
+# Serves on 3000 once the CA is installed; node ships in the dev image.
 AGENT_SCRIPT = <<~'BASH'
   source /usr/local/lib/session-common.sh
   configure_sandbox_ca

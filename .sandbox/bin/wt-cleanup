@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'USAGE'
+Usage: .sandbox/bin/wt-cleanup [--dry-run] [--yes]
+
+Removes stale sandbox worktrees, of every profile, with their boxes, volumes
+and clones:
+  - its GitHub issue is closed, or its pull request merged
+  - its box is marked finished
+  - its clone is gone
+  - a scratch worktree whose box is stopped or missing
+and orphaned boxes and volumes that no registered worktree owns. It lists them
+(with any unpushed commits) and asks before removing, then removes the agent
+images that no container uses. The egress gateway is never touched.
+
+Options:
+  --dry-run     Only list what is stale
+  --yes         Do not ask before removing
+  -h, --help    Show this help
+USAGE
+}
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+# The primary checkout is where this script lives, not where it is run from.
+# The check is structural and runs before any git call: a clone's copy has its
+# own .git directory, and git run there would read the agent's config. It only
+# catches accidental use; the real control is running the primary's copy.
+primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+[[ -d "$primary_repo_root/.git" && ! -L "$primary_repo_root/.git" && "$primary_repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run this helper from the primary checkout, not from $primary_repo_root"
+
+options=()
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run|--yes) options+=("$arg") ;;
+    -h|--help) usage; exit 0 ;;
+    *) fail "Unknown argument: $arg" ;;
+  esac
+done
+
+exec "$script_dir/db_helper" cleanup_stale ${options[@]+"${options[@]}"}

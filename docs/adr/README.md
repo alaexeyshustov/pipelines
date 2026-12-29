@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Numbering:** next = highest ever used + 1. Deleted numbers are never reused. Sandbox ADRs live under [`.sandbox/docs/adr/`](../../.sandbox/docs/adr/) with their own sequence (`sandbox ADR 0001`–`0004`).
+**Numbering:** next = highest ever used + 1. Deleted numbers are never reused. Sandbox ADRs live under [`.sandbox/docs/adr/`](../../.sandbox/docs/adr/) with their own sequence (`sandbox ADR 0001`–`0005`).
 
 ## Index
 

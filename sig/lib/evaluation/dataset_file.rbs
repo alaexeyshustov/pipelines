@@ -1,0 +1,35 @@
+module Evaluation
+  module DatasetFile
+    type sample = Hash[String | Symbol, ContentKey::json]
+
+    class Error < StandardError
+    end
+
+    class Parsed < Data
+      attr_reader header: Hash[String | Symbol, ContentKey::json]
+      attr_reader samples: Array[sample]
+
+      def self.new: (header: Hash[String | Symbol, ContentKey::json], samples: Array[sample]) -> Parsed
+    end
+
+    FORMAT: String
+    VERSION: Integer
+    HEADER_KEYS: Array[String]
+    SAMPLE_KEYS: Array[String]
+
+    def self?.parse: (String text) -> Parsed
+    def self?.dump: (header: Hash[String | Symbol, ContentKey::json], samples: Array[Hash[String | Symbol, ContentKey::json]]) -> String
+    def self?.path_for: (agent_name: String?, name: String?) -> String
+    def self?.agent_slug: (String? agent_name) -> String
+
+    private
+
+    def self?.split_lines: (String text) -> Array[String]
+    def self?.parse_header: (String line) -> Hash[String | Symbol, ContentKey::json]
+    def self?.check_header_keys: (Hash[String | Symbol, ContentKey::json] header) -> void
+    def self?.parse_sample: (String line, Integer number, Hash[String, Integer] seen) -> sample
+    def self?.check_key: (ContentKey::json given, String computed, Integer number, Hash[String, Integer] seen) -> void
+    def self?.row_for: (Hash[String | Symbol, ContentKey::json] sample) -> sample
+    def self?.parse_json: (String line, Integer number) -> ContentKey::json
+  end
+end

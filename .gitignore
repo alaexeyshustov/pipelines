@@ -66,3 +66,6 @@ node_modules/
 
 # Eval run artifacts
 /evals/runs/
+
+# Zed terminal settings written by wt-attach
+/.zed/

@@ -42,6 +42,15 @@ RSpec.describe Evaluation::DatasetCases do
       expect(names).to eq([ "sample-#{first_sample.id}", "sample-#{second_sample.id}" ])
     end
 
+    it "skips retired samples" do
+      retired = create(:evaluation_dataset_sample, dataset: dataset, input: { "q" => "old" }, retired_at: Time.current)
+
+      names = described_class.call(dataset: dataset).map(&:name)
+
+      expect(names).not_to include("sample-#{retired.id}")
+      expect(names.size).to eq(2)
+    end
+
     it "returns an empty array for an empty dataset" do
       expect(described_class.call(dataset: create(:evaluation_dataset, name: "empty"))).to eq([])
     end

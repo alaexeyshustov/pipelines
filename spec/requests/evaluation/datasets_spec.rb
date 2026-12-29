@@ -1,70 +1,24 @@
 require "rails_helper"
 
 RSpec.describe "Evaluation::Datasets" do
-  describe "POST /evaluation/datasets/:id/resync" do
-    let!(:dataset) { create(:evaluation_dataset, agent_name: "Emails::ClassifyAgent") }
-
-    it "calls DatasetSeeder with the dataset's agent_name" do
-      allow(Evaluation::DatasetSeeder).to receive(:call).and_return(nil)
-
-      post resync_evaluation_dataset_path(dataset), params: { count: 10 }
-
-      expect(Evaluation::DatasetSeeder).to have_received(:call).with(
-        agent_name: "Emails::ClassifyAgent", sample_size: 10
-      )
+  describe "resync (removed)" do
+    it "has no POST /evaluation/datasets/:id/resync route" do
+      expect { Rails.application.routes.recognize_path("/evaluation/datasets/1/resync", method: :post) }
+        .to raise_error(ActionController::RoutingError)
     end
 
-    it "returns a turbo_stream response" do
-      allow(Evaluation::DatasetSeeder).to receive(:call).and_return(nil)
-
-      post resync_evaluation_dataset_path(dataset), params: { count: 5 }
-      expect(response.media_type).to include("turbo-stream")
+    it "has no resync_evaluation_dataset_path helper" do
+      expect(Rails.application.routes.url_helpers).not_to respond_to(:resync_evaluation_dataset_path)
     end
 
-    it "includes an update for the dataset count element" do
-      allow(Evaluation::DatasetSeeder).to receive(:call).and_return(nil)
+    it "answers 404 to a POST to the old URL" do
+      post "/evaluation/datasets/#{create(:evaluation_dataset).id}/resync", params: { count: 5 }
 
-      post resync_evaluation_dataset_path(dataset), params: { count: 5 }
-      expect(response.body).to include("dataset-count-#{dataset.id}")
+      expect(response).to have_http_status(:not_found)
     end
 
-    context "with more completed runs than the cap" do
-      before do
-        create_completed_agent_runs("Emails::ClassifyAgent", 55)
-      end
-
-      def seeded_count = Evaluation::Dataset.find_by!(name: "Emails::ClassifyAgent").dataset_samples.count
-
-      { "0" => 1, "-5" => 1, "abc" => 20, "" => 20, "10.5" => 20, "010" => 10, "10000" => 50 }.each do |count, expected|
-        it "seeds #{expected} samples for count=#{count.inspect}" do
-          post resync_evaluation_dataset_path(dataset), params: { count: count }
-
-          expect(response).to have_http_status(:ok)
-          expect(seeded_count).to eq(expected)
-        end
-      end
-
-      it "seeds the default 20 when count is absent" do
-        post resync_evaluation_dataset_path(dataset)
-
-        expect(seeded_count).to eq(20)
-      end
-    end
-
-    context "when DatasetSeeder raises an error" do
-      before do
-        allow(Evaluation::DatasetSeeder).to receive(:call).and_raise(StandardError, "boom")
-      end
-
-      it "returns unprocessable_entity status" do
-        post resync_evaluation_dataset_path(dataset), params: { count: 5 }
-        expect(response).to have_http_status(:unprocessable_content)
-      end
-
-      it "renders a turbo_stream error message" do
-        post resync_evaluation_dataset_path(dataset), params: { count: 5 }
-        expect(response.body).to include("boom")
-      end
+    it "leaves the controller without a resync action" do
+      expect(Evaluation::DatasetsController.action_methods).not_to include("resync")
     end
   end
 

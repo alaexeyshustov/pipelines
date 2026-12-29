@@ -1,10 +1,17 @@
 module Evaluation
   class DatasetSample < ApplicationRecord
-    type relation = _Relation[DatasetSample, Integer]
+    interface _Scopes
+      def active: () -> relation
+      def retired: () -> relation
+    end
+
+    type relation = _Relation[DatasetSample, Integer] & _Scopes
 
     def self.table_name: () -> String
     def self.create!: (**top attrs) -> DatasetSample
     def self.find: (Integer id) -> DatasetSample
+    def self.active: () -> relation
+    def self.retired: () -> relation
     def self.find_or_initialize_by: (**top attrs) -> DatasetSample
 
     def dataset: () -> Evaluation::Dataset
@@ -14,6 +21,12 @@ module Evaluation
     def expected_tool_calls: () -> Array[json_object]?
     def expected_tool_calls=: (Array[json_object]?) -> Array[json_object]?
     def source_run_id: () -> Integer?
+    def content_key: () -> String?
+    def content_key=: (String?) -> String?
+    def retired_at: () -> Time?
+    def retired_at=: (Time?) -> Time?
+    def retired?: () -> bool
+    def update!: (**top attrs) -> bool
 
     def samples: () -> Sample::relation
   end

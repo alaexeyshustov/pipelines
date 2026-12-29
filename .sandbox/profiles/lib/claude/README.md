@@ -65,9 +65,9 @@ settings, so `--dangerously-skip-permissions` does not switch them off.
 - Git aliases, hooks and config an agent plants affect only the box's own
   standalone clone, not the primary checkout (sandbox ADR 0003).
 - Root in the container can edit `/etc/claude-code`.
-- The real control is keeping secrets out of the mount: `init-worktree` skips
+- The real control is keeping secrets out of the mount: `wt-init` skips
   `.env*`, `credentials.json` and `*token.yaml`, and agents get no 1Password
   value (the gateway holds the GitHub, OpenAI and Mistral credentials, ADR 0004),
-  and the copied dev database keeps its encrypted columns as ciphertext.
+  and each box seeds its own database instead of copying the primary's.
 
 Tests: `for t in .sandbox/test/*_test.rb; do ruby "$t" || exit 1; done`.

@@ -1,0 +1,34 @@
+module Evaluation
+  class DatasetFileImporter
+    @path: Pathname
+    @root: Pathname
+
+    class Result < Data
+      attr_reader dataset: Dataset
+      attr_reader created: Integer
+      attr_reader retired: Integer
+      attr_reader unretired: Integer
+
+      def self.new: (dataset: Dataset, created: Integer, retired: Integer, unretired: Integer) -> Result
+    end
+
+    def self.call: (path: String | Pathname, root: String | Pathname) -> Result
+
+    def initialize: (path: String | Pathname, root: String | Pathname) -> void
+    def call: () -> Result
+
+    private
+
+    def read: () -> [String, String]
+    def check_agent_directory: (Hash[String | Symbol, ContentKey::json] header, String relative) -> void
+    def sync: (DatasetFile::Parsed parsed, String relative) -> Result
+    def existing_samples: (Dataset dataset) -> Hash[String, DatasetSample]
+    def create_new: (Dataset dataset, Hash[String, DatasetFile::sample] wanted, Hash[String, DatasetSample] existing) -> Integer
+    def unretire_back: (Hash[String, DatasetFile::sample] wanted, Hash[String, DatasetSample] existing) -> Integer
+    def retire_gone: (Hash[String, DatasetFile::sample] wanted, Hash[String, DatasetSample] existing) -> Integer
+    def upsert_dataset: (Hash[String | Symbol, ContentKey::json] header, String relative) -> Dataset
+    def create_dataset: (Hash[String | Symbol, ContentKey::json] header, String relative) -> Dataset
+    def metadata_for: (Dataset? dataset, Hash[String | Symbol, ContentKey::json] header) -> Hash[String, ContentKey::json]
+    def create_sample: (Dataset dataset, DatasetFile::sample sample) -> DatasetSample
+  end
+end

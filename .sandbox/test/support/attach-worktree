@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-[[ -z "${STUB_TOOL_LOG:-}" ]] || printf 'attach-worktree\t%s\t%s\n' "$(pwd -P)" "$*" >> "$STUB_TOOL_LOG"
-exit "${STUB_ATTACH_STATUS:-0}"

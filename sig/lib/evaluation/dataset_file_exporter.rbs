@@ -1,0 +1,27 @@
+module Evaluation
+  class DatasetFileExporter
+    @dataset: Dataset
+    @root: Pathname
+
+    def self.call: (dataset: Dataset, root: String | Pathname) -> Pathname
+
+    def initialize: (dataset: Dataset, root: String | Pathname) -> void
+    def call: () -> Pathname
+
+    private
+
+    def agent_name: () -> String
+    def active_samples: () -> Array[DatasetSample]
+    def check_dataset: (Array[DatasetSample] samples) -> void
+    def check_samples: (Array[DatasetSample] samples) -> void
+    def check_path: (String relative) -> void
+    def check_content: (Array[DatasetSample] samples) -> void
+    def key_of: (DatasetSample sample) -> String
+    def write: (Pathname target, Pathname temp, String relative, Array[DatasetSample] samples) -> void
+    def temp_path: (Pathname target) -> Pathname
+    def mark_as_file: (String relative, Array[DatasetSample] samples) -> void
+    def file_text: (Array[DatasetSample] samples) -> String
+    def header: () -> Hash[String | Symbol, ContentKey::json]
+    def write_temp: (Pathname temp, String text) -> void
+  end
+end

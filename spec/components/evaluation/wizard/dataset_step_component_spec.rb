@@ -29,15 +29,12 @@ RSpec.describe Evaluation::Wizard::DatasetStepComponent, type: :component do
     expect(radio["checked"]).to be_present
   end
 
-  it "renders a Resync button for each dataset" do
-    resync_buttons = rendered.css("button[data-action='legacy-dialog#open']")
-    expect(resync_buttons.size).to eq(datasets.size)
-  end
-
-  it "renders a resync dialog for each dataset" do
-    datasets.each do |d|
-      expect(rendered.css("dialog").text).to include(d.name)
-    end
+  it "renders no Resync button, dialog or form", :aggregate_failures do
+    expect(rendered.text).not_to include("Resync")
+    expect(rendered.css("dialog")).to be_empty
+    expect(rendered.css("button[data-action='legacy-dialog#open']")).to be_empty
+    expect(rendered.css("[data-controller~='resync']")).to be_empty
+    expect(rendered.css("form[action*='resync']")).to be_empty
   end
 
   it "renders a synthetic dataset generation section" do
@@ -57,7 +54,7 @@ RSpec.describe Evaluation::Wizard::DatasetStepComponent, type: :component do
     expect(fields.map { |f| f.attributes.slice(*expected.keys).transform_values(&:value) }).to all(eq(expected))
   end
 
-  it "renders a count field for each dataset resync dialog and for synthetic generation" do
-    expect(rendered.css("input[type='number']").size).to eq(datasets.size + 1)
+  it "renders a single count field, for synthetic generation" do
+    expect(rendered.css("input[type='number']").size).to eq(1)
   end
 end

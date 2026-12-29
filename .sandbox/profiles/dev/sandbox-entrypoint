@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# PID 1 of the box (behind --init, which reaps). It trusts the egress gateway's
+# CA and checks HTTPS_PROXY (configure_sandbox_ca refuses to continue without
+# either), marks the box booted, and then only
+# stays alive: setup, the Rails server and agent sessions all arrive as
+# `podman exec`. sandbox-setup waits for the booted marker, because
+# update-ca-certificates takes seconds under Rosetta and an exec that arrives
+# earlier would see the gateway's certificates as untrusted.
+# The markers, locks and server pidfile live on /run/pipelines-sandbox, a tmpfs
+# wt-init mounts, so a `podman start` never shows the previous boot's state. A
+# box without it stops here: the directory does not exist in the image.
+source /usr/local/lib/session-common.sh
+
+configure_sandbox_ca
+
+: > /run/pipelines-sandbox/booted
+
+exec sleep infinity
