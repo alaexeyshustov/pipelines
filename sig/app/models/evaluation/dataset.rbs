@@ -13,6 +13,7 @@ module Evaluation
     def self.left_joins: (*top) -> relation
     def self.create!: (**top attrs) -> Dataset
     def self.with_record_counts: () -> relation
+    def self.for_agent: (String? name) -> relation
     def self.source_db: () -> relation
     def self.source_file: () -> relation
     def self.exists?: (**top attrs) -> bool

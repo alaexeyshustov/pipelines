@@ -1,0 +1,16 @@
+module Evaluation
+  module DatasetQuality
+    module Duplicates
+      type sample_attrs = { id: Integer, input: json, expected_tool_calls: json, source_run_id: Integer? }
+      type other_attrs = { dataset_id: Integer, sample_id: Integer, input: json }
+      type keyed = { id: Integer, input_key: String, full_key: String, seeded: bool, key: String }
+
+      def self.call: (samples: Array[sample_attrs], others: Array[other_attrs]?) -> duplicates_report
+      def self.keys_for: (sample_attrs sample) -> keyed
+      def self.exact: (Array[keyed] keyed) -> Array[duplicate_group]
+      def self.conflicting: (Array[keyed] keyed) -> Array[duplicate_group]
+      def self.cross_dataset: (Array[keyed] keyed, Array[other_attrs]? others) -> Array[cross_dataset_match]?
+      def self.id_groups: (Array[Array[keyed]] groups) -> Array[duplicate_group]
+    end
+  end
+end

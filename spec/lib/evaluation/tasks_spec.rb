@@ -303,6 +303,72 @@ RSpec.describe Evaluation::Tasks do
     end
   end
 
+  describe ".dataset_quality" do
+    let(:err) { StringIO.new }
+    let(:dataset) { create(:evaluation_dataset, agent_name:) }
+
+    before do
+      create(:orchestration_agent, name: agent_name, input_schema: { "type" => "object", "required" => [ "email" ] })
+      create(:evaluation_dataset_sample, dataset:, input: { "email" => "a" })
+      create(:evaluation_dataset_sample, dataset:, input: { "other" => "b" })
+    end
+
+    def run_task(id = dataset.id) = described_class.dataset_quality(id, out:, err:)
+
+    it "prints the report as pretty JSON on stdout" do
+      run_task
+
+      expect(out.string).to eq(JSON.pretty_generate(JSON.parse(Evaluation::DatasetQuality.call(dataset:).to_h.to_json)) + "\n")
+    end
+
+    it "prints one summary line on stderr and keeps it off stdout" do
+      run_task
+
+      expect(err.string.lines.size).to eq(1)
+      expect(err.string).to match(/finding/i).and match(/experiment/i).and match(/variant/i)
+      expect(out.string).not_to match(/finding/i)
+    end
+
+    it "accepts the id as a string" do
+      run_task(dataset.id.to_s)
+
+      expect(JSON.parse(out.string)).to include("dataset_id" => dataset.id)
+    end
+
+    it "does not fail on findings" do
+      expect { run_task }.not_to raise_error
+    end
+
+    it "writes nothing to the database" do
+      expect { run_task }.to not_change(Evaluation::DatasetSample, :count).and(not_change(Evaluation::Dataset, :count))
+    end
+
+    it "raises ArgumentError without an id" do
+      expect { run_task(nil) }.to raise_error(ArgumentError, "Usage: rake evaluation:dataset_quality[id]")
+    end
+
+    it "raises RecordNotFound for an unknown id" do
+      expect { run_task(0) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+  end
+
+  describe "rake evaluation:dataset_quality" do
+    let(:task) { Rake::Task["evaluation:dataset_quality"] }
+
+    before do
+      Rake::Task.define_task(:environment) unless Rake::Task.task_defined?(:environment)
+      load Rails.root.join("lib/tasks/evaluation.rake") unless Rake::Task.task_defined?("evaluation:dataset_quality")
+      task.reenable
+      allow(described_class).to receive(:dataset_quality)
+    end
+
+    it "passes the id to the task" do
+      task.invoke("5")
+
+      expect(described_class).to have_received(:dataset_quality).with("5")
+    end
+  end
+
   describe ".sweep_gate_cassettes" do
     let(:library) { Pathname(Dir.mktmpdir) }
     let(:dir) { library.join("evals") }

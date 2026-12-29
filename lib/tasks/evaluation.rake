@@ -13,4 +13,6 @@ namespace :evaluation do
   task(:import_datasets, [ :path ] => :environment) { |_, args| Evaluation::Tasks.import_datasets(args[:path]) }
   desc "Export a generated db dataset to a tracked file (e.g. rake evaluation:export_dataset[12])"
   task(:export_dataset, [ :id ] => :environment) { |_, args| Evaluation::Tasks.export_dataset(args[:id]) }
+  desc "Print a quality report for a dataset: input validity, duplicates, discrimination (e.g. rake evaluation:dataset_quality[12])"
+  task(:dataset_quality, [ :id ] => :environment) { |_, args| Evaluation::Tasks.dataset_quality(args[:id]) }
 end

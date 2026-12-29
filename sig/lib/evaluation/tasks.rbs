@@ -6,6 +6,8 @@ module Evaluation
     def self?.import_datasets: (?String? path, ?out: IO, ?root: Pathname) -> void
     def self?.export_dataset: (String? id, ?out: IO, ?root: Pathname) -> void
     def self?.draft_input_schema: (String? agent_name, ?out: IO, ?err: IO) -> void
+    def self?.dataset_quality: (String? id, ?out: IO, ?err: IO) -> void
+    def self?.quality_summary: (DatasetQuality::Report report) -> String
     def self?.run_inputs: (String agent_name) -> Array[json_object_value]
     def self?.dataset_files: (Pathname root) -> Array[Pathname]
     def self?.import_dataset_file: (Pathname file, Pathname root, IO out) -> String?
