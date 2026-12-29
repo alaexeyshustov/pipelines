@@ -1,8 +1,8 @@
 # Plan: evaluation measurements, tracked and DB-only datasets (GH #403)
 
-**Status:** PR 1 merged (#408), PR 2 open (#420); PR 3 to 5 not planned yet | **Issue:** #403 | **Decisions:** user, 2026-12-17
+**Status:** PR 1 to 3 merged (#408, #420, #454); PR 4 planned; PR 5 and 6 not planned yet | **Issue:** #403 | **Decisions:** user, 2026-12-17
 
-This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines from the issue body; plan each with the planner before starting it.
+This file keeps the handoff decisions and the PR split. PR 5 and 6 are outlines from the issue body; plan each with the planner before starting it.
 
 ## Decisions (user, 2026-12-17)
 
@@ -20,8 +20,8 @@ This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines f
 |---|---|---|
 | 1 | Per-sample measurements: `duration_ms`, `input_tokens`, `output_tokens`, `cost` on `Evaluation::Sample`; latency and cost in the experiment views; per-case gate report line | merged, #408 |
 | 2 | Content-addressed gate cassettes and the orphan sweep (design §3) | merged, #420 |
-| 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard, remove Resync | planned (below) |
-| 4 | Schema inference and generation-time validity | not planned |
+| 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard, remove Resync | merged, #454 |
+| 4 | Schema inference and generation-time validity | planned (below) |
 | 5 | Quality report v1 (validity, exact duplicates, discriminative power) | not planned |
 | 6 | Later work | not planned |
 
@@ -70,6 +70,20 @@ This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines f
 10. Docs: `docs/evals.md`, `docs/schemas.md`, ADR `docs/adr/0022-tracked-dataset-files.md`. Regenerate `archspec_facts/`.
 
 **Steps.** 1 migrations and scopes; 2 `DatasetFile`; 3 importer, `import_datasets`, seeder scoping; 4 guard, exporter, `export_dataset`, synthetic job provenance; 5 experiments use recorded samples; 6 remove Resync; 7 docs and ADR.
+
+## PR 4 (schema inference, generation-time validity)
+
+**Decisions (user, 2026-12-29).** Committed schemas are hand-written from the prompts, loose (no `enum`, `required` only for documented keys; fake data, the DB is empty). `RecordsNormalizer.records_to_normalize` has no declared item type (the prompt shows a placeholder list), so `items` stays open. Committed `input_schema` is also enforced on production runs by `ActionExecutor`. A generation where every input is rejected ends as an `error` draft.
+
+**Design.**
+1. `Orchestration::SchemaValidator` gains union `type` arrays, `"null"` and `enum` at any node (it skips non-String types today, so inferred schemas would check nothing). Check the `email_ingestion.json` `gmail`/`yahoo` enum against the CLI and `InitialInputCoercer`.
+2. `Evaluation::SchemaInference.call(inputs, max_enum: 5, min_repeats: 2)`, pure. Type is the union of seen types (integer + float = `number`, nil = `null`, single type stays a string); `required` when every object at the path has the key; strings become `enum` when at most `max_enum` (5) distinct and each distinct value is seen at least `min_repeats` (2) times; recurse objects and arrays (items merged; an always-empty array has no `items`); no `additionalProperties: false`; deep-sorted output. Empty input raises `ArgumentError`. Every input passes the schema it produced.
+3. `Evaluation::SchemaDraftAgent` (`AuxiliaryAgent`, temperature 0, free text) and `Evaluation::SchemaDrafter`: sends `Prompt.effective_system_prompt_for`, parses JSON, requires an object root, else `ArgumentError`. Persists nothing.
+4. Rake `evaluation:draft_input_schema[AgentName]` (`Evaluation::Tasks.draft_input_schema`): infers from active `source: db` samples with `source_run_id` of the agent's dataset, else the LLM draft. JSON on stdout, source line on stderr, no DB writes. Unknown agent or missing argument raises `ArgumentError`.
+5. `SyntheticDatasetJob`: reads `Orchestration::Agent.named(agent_name)&.input_schema`; drops invalid inputs; `metadata` gets `rejected_count` and `input_schema` (`validated` or `none`); the schema goes into the generator prompt; all rejected = `error` draft, no dataset; duplicates are counted after validation.
+6. `db/seeds.rb` `AGENT_DEFINITIONS` gets `input_schema` for EmailsClassifier and RecordsNormalizer (`config.key?(:input_schema)`, like `output_schema`). A spec checks the gate golden inputs pass the EmailsClassifier schema. `docs/evals.md` documents inference, the rake task, the review step and the new `metadata` keys; drafts using keywords the validator ignores (`oneOf`, `format`) pass unchecked.
+
+**Steps.** 1 validator; 2 inference; 3 drafter; 4 rake task; 5 job; 6 seeds and docs. Each is red specs first, then green.
 
 ## Housekeeping
 
