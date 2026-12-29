@@ -1,0 +1,451 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: .sandbox/bin/wt-init [<id>] [--claude|--pi|--zed] [--no-attach]
+
+<id> is a GitHub issue (42, #42, GH-42 or an issue URL) or the name of a scratch
+worktree wt-init made before. Without one, a new scratch worktree is made.
+
+Makes the sandbox for a worktree, once and then again whenever it is missing:
+  1. a standalone clone of the primary checkout's GitHub remote with its own .git,
+     under .sandbox/worktrees/, on a new branch from origin/main. An existing
+     clone is only reused: its branch stays and nothing is written into it. Its
+     branch reaches your checkout only through GitHub (git fetch, gh pr checkout).
+  2. ONE long-lived container per worktree from the dev image (Claude Code and
+     Pi, gems and node modules baked in), with the clone mounted at its host path.
+  3. a fresh, seeded development database and the Rails server on a stable
+     per-worktree port, ready at http://127.0.0.1:<port>. Login:
+     dev@example.com / password.
+  4. a session, by running wt-attach with the flag you gave (default --claude).
+
+A box that is already running and ready is only attached to. A stopped one is
+started and set up again. Setup stops at the first failing step and says which
+and where the log is; run wt-init again after fixing it.
+
+Options:
+  --claude     start Claude Code (default)
+  --pi         start Pi
+  --zed        open the clone in Zed, with a terminal into the container
+  --no-attach  stop after the box is ready; attach later with wt-attach
+Never run git in a clone on this machine: its config and hooks belong to the agent.
+USAGE
+}
+
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+session_flag=""
+attach=true
+positional=()
+for arg in "$@"; do
+  case "$arg" in
+    --claude|--pi|--zed)
+      [[ -z "$session_flag" || "$session_flag" == "$arg" ]] || { usage >&2; exit 2; }
+      session_flag="$arg"
+      ;;
+    --no-attach) attach=false ;;
+    -h|--help) usage; exit 0 ;;
+    -*) usage >&2; exit 2 ;;
+    *) positional+=("$arg") ;;
+  esac
+done
+[[ ${#positional[@]} -le 1 ]] || { usage >&2; exit 2; }
+[[ "$attach" == true || -z "$session_flag" ]] || { usage >&2; exit 2; }
+
+for command in git ruby podman; do
+  command -v "$command" >/dev/null || fail "Required command not found: $command"
+done
+
+identifier_argument="${positional[0]:-}"
+ticket=""
+scratch_worktree=false
+scratch_name=""
+
+if [[ -z "$identifier_argument" ]]; then
+  scratch_worktree=true
+elif [[ "$identifier_argument" =~ ^#?([0-9]+)$ || "$identifier_argument" =~ ^[Gg][Hh]-([0-9]+)$ || "$identifier_argument" =~ ^https://github\.com/[^/]+/[^/]+/issues/([0-9]+) ]]; then
+  ticket="GH-${BASH_REMATCH[1]}"
+elif [[ "$identifier_argument" =~ ^scratch-[0-9]{14}-[0-9]+$ ]]; then
+  scratch_name="$identifier_argument"
+else
+  fail "Give a GitHub issue number (42, #42, GH-42), an issue URL, or the name of a scratch worktree."
+fi
+
+# The primary checkout is where this script lives, not where it is run from.
+# Structural, before any git call: a clone's copy has its own .git directory,
+# and git run there would read the agent's config.
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+[[ -d "$repo_root/.git" && ! -L "$repo_root/.git" && "$repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run wt-init from the primary checkout, not from $repo_root"
+cd "$repo_root"
+
+db_helper="$repo_root/.sandbox/bin/db_helper"
+[[ -x "$db_helper" ]] || fail "Database helper is not executable: $db_helper"
+
+# An identifier the registry knows is an initiated worktree: its path and its
+# branch are whatever they are now. Only an unknown issue gets a new clone (new
+# branch from origin/main); an unknown scratch name is an error.
+registered_record=""
+registered_worktree=false
+lookup="${scratch_name:-$ticket}"
+if [[ -n "$lookup" ]]; then
+  if lookup_output="$("$db_helper" get_worktree "$lookup" 2>&1)"; then
+    registered_record="$lookup_output"
+    registered_worktree=true
+  elif [[ "$lookup_output" != *"No sandbox worktree is registered"* || -n "$scratch_name" ]]; then
+    printf '%s\n' "$lookup_output" >&2
+    exit 1
+  fi
+fi
+
+if [[ "$registered_worktree" == true ]]; then
+  IFS=$'\t' read -r container_identifier worktree_path registered_ticket <<< "$registered_record"
+  worktree_name="$(basename "$worktree_path")"
+  ticket="$registered_ticket"
+  branch_name=""
+elif [[ "$scratch_worktree" == true ]]; then
+  worktree_name="scratch-$(date +%Y%m%d%H%M%S)-${RANDOM}${RANDOM}"
+  branch_name="chore/$worktree_name"
+else
+  branch_name="$("$db_helper" issue_to_branch "$ticket")"
+  [[ "$branch_name" =~ ^(feat|fix|refactor|chore)/gh-[0-9]+(-[a-z0-9]+)*$ ]] \
+    || fail "issue_to_branch did not return a valid branch name."
+  worktree_name="${branch_name#*/}"
+fi
+
+if [[ "$registered_worktree" != true ]]; then
+  worktree_path="$repo_root/.sandbox/worktrees/$worktree_name"
+  container_identifier="${ticket:-$worktree_name}"
+fi
+
+# An existing branch carries agent-authored files, so host writes must never
+# follow a symlink out of the clone or fail mid-init on a file where a directory
+# belongs.
+clone_path_is_plain() {
+  local path="$1" current="$worktree_path" part index=0
+  local -a parts
+
+  [[ "$path" == "$worktree_path"/* ]] || return 1
+  IFS=/ read -r -a parts <<< "${path#"$worktree_path"/}"
+  for part in "${parts[@]}"; do
+    current="$current/$part"
+    index=$((index + 1))
+    [[ ! -L "$current" ]] || return 1
+    [[ -e "$current" ]] || return 0
+    [[ $index -eq ${#parts[@]} || -d "$current" ]] || return 1
+  done
+}
+
+refuse_symlink() {
+  printf 'Warning: refusing to write %s: a symlink or a file where a directory belongs.\n' "$1" >&2
+}
+
+# Secrets listed in .worktreeinclude are skipped because they reach the
+# gateway through SANDBOX_OP_ENVIRONMENT instead.
+install_sandbox_files() {
+  local include_list="$repo_root/.worktreeinclude"
+  local entry source destination
+
+  [[ -f "$include_list" ]] || return 0
+
+  while IFS= read -r entry || [[ -n "$entry" ]]; do
+    entry="${entry%/}"
+    [[ -n "$entry" && "$entry" != \#* ]] || continue
+    # node_modules lives on a per-container volume.
+    [[ "$entry" != node_modules ]] || continue
+    case "${entry##*/}" in
+      .env | .env.* | credentials.json | *token.yaml) continue ;;
+    esac
+    # The box creates and seeds its own database; a copy of the primary's would
+    # carry its data into every box.
+    case "$entry" in
+      storage/*.sqlite3*) continue ;;
+    esac
+
+    source="$repo_root/$entry"
+    destination="$worktree_path/$entry"
+    [[ -e "$source" && ! -e "$destination" ]] || continue
+
+    if ! clone_path_is_plain "$destination"; then
+      refuse_symlink "$destination"
+      continue
+    fi
+    mkdir -p "$(dirname "$destination")"
+    cp -R "$source" "$destination"
+  done < "$include_list"
+}
+
+register_clone() {
+  if [[ "$scratch_worktree" == true ]]; then
+    "$db_helper" register_worktree "$container_identifier" "$worktree_path"
+  else
+    "$db_helper" register_worktree "$container_identifier" "$worktree_path" --ticket="$ticket"
+  fi
+}
+
+# Runs in the new clone, while its config is still only what `git clone` wrote.
+create_clone() {
+  local origin_url remote_sha ahead key value
+
+  git fetch origin main
+  remote_sha="$(git ls-remote origin "refs/heads/$branch_name" | awk '{print $1; exit}')"
+  origin_url="$(git remote get-url origin)"
+
+  mkdir -p "$(dirname "$worktree_path")"
+  # --dissociate copies the objects, so the clone borrows nothing from the
+  # primary (no alternates, no gc hazard); --no-hardlinks keeps a local origin
+  # from sharing inodes with it.
+  git clone --reference-if-able "$repo_root" --dissociate --no-hardlinks --no-checkout \
+    --no-tags --single-branch --branch main "$origin_url" "$worktree_path"
+  # Only now is the directory this run's: a failed clone removes its own.
+  clone_in_progress=true
+  git -C "$worktree_path" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+  git -C "$worktree_path" config --unset remote.origin.tagOpt || true
+
+  if [[ -n "$remote_sha" ]]; then
+    git -C "$worktree_path" fetch origin "$branch_name"
+    git -C "$worktree_path" switch -c "$branch_name" --track "origin/$branch_name"
+    if git show-ref --verify --quiet "refs/heads/$branch_name"; then
+      ahead="$(git rev-list --count "$remote_sha..refs/heads/$branch_name" 2>/dev/null || echo unknown)"
+      if [[ "$ahead" == unknown ]]; then
+        printf 'Warning: could not compare the primary'"'"'s local branch %s with the remote; check it for unpushed commits.\n' "$branch_name" >&2
+      elif [[ "$ahead" != 0 ]]; then
+        printf 'Warning: the primary'"'"'s local branch %s has commits that are not in the clone; push them from the primary if you need them.\n' "$branch_name" >&2
+      fi
+    fi
+  elif git show-ref --verify --quiet "refs/heads/$branch_name"; then
+    # A branch only the primary has (made by an older wt-init).
+    git -C "$worktree_path" fetch "$repo_root" "refs/heads/$branch_name:refs/heads/$branch_name"
+    git -C "$worktree_path" switch "$branch_name"
+  else
+    # --no-track: otherwise the branch tracks origin/main and a plain
+    # `git push` from the box would push to main.
+    git -C "$worktree_path" switch --no-track -c "$branch_name" origin/main
+  fi
+
+  # A clone has no shared config: without the identity `git commit` in the
+  # box fails. Nothing else is copied (not push.default).
+  for key in user.name user.email; do
+    value="$(git config --get "$key" || true)"
+    [[ -z "$value" ]] || git -C "$worktree_path" config "$key" "$value"
+  done
+  git -C "$worktree_path" config push.autoSetupRemote true
+}
+
+# A clone that fails partway was made by this run, before any agent: remove it
+# so the retry does not meet a half-made directory.
+clone_in_progress=false
+remove_partial_clone() {
+  if [[ "$clone_in_progress" == true && "$worktree_path" == "$repo_root"/.sandbox/worktrees/?* ]]; then
+    rm -rf -- "$worktree_path"
+  fi
+}
+trap remove_partial_clone EXIT
+
+if [[ "$registered_worktree" == true ]]; then
+  printf 'Reusing existing worktree: %s\n' "$worktree_path"
+elif [[ -e "$worktree_path" || -L "$worktree_path" ]]; then
+  # The registry decides what an existing path is, and nothing runs in it. A
+  # path the registry does not know for this identifier is never adopted, whether
+  # it belongs to another identifier or to nobody.
+  owner="$("$db_helper" get_worktree --worktree="$worktree_path" 2>/dev/null | cut -f1 || true)"
+  fail "Refusing the existing path $worktree_path: it is not registered for $container_identifier${owner:+ (it is registered for $owner)}. Move it away or remove it, then run again."
+else
+  create_clone
+  register_clone
+  # Registration is part of making the clone: a failure above removes it.
+  clone_in_progress=false
+  install_sandbox_files
+fi
+
+if [[ -n "$ticket" ]]; then
+  printf 'Sandbox worktree ready for %s: %s\n' "$ticket" "$worktree_path"
+else
+  printf 'Sandbox worktree ready: %s\n' "$worktree_path"
+fi
+
+# ---- the container: one long-lived box per worktree ----
+
+network_helper="$repo_root/.sandbox/bin/sandbox-network"
+image_helper="$repo_root/.sandbox/bin/sandbox-image"
+attach_helper="$repo_root/.sandbox/bin/wt-attach"
+for helper in "$network_helper" "$image_helper"; do
+  [[ -x "$helper" ]] || fail "Sandbox helper is not executable: $helper"
+done
+
+# Nothing below may run before the gateway and its firewall are in place (the
+# firewall does not survive a VM reboot, and this reconciles it) and the gateway
+# holds its credentials. load-credentials reads 1Password on the host first, so a
+# signed-out op stops wt-init before any container is touched. It never signs in;
+# the user does, in their own shell (`eval "$(op signin)"`). The values never
+# reach this script, and the OP_* variables stop here so no later podman call
+# inherits them.
+"$network_helper" load-credentials
+unset ${!OP_@}
+
+"$db_helper" register_container "$container_identifier"
+
+# Each box gets its own forwarded host port: several run at once, so a single
+# fixed port would collide. The registry owns the allocation, so the URL stays
+# the same across restarts and recreations.
+host_port="$("$db_helper" container_port "$container_identifier")"
+[[ "$host_port" =~ ^[0-9]+$ ]] \
+  || fail "Sandbox registry returned an invalid forwarded host port: $host_port"
+
+container_name="pipelines-dev-${worktree_name}"
+[[ "$container_name" =~ ^pipelines-[a-z0-9-]+$ ]] \
+  || fail "Invalid computed sandbox container name: $container_name"
+
+IFS=$'\t' read -r bundle_volume node_modules_volume home_volume <<< "$("$db_helper" get_worktree "$container_identifier" --volumes=dev)"
+[[ -n "$bundle_volume" && -n "$node_modules_volume" && -n "$home_volume" ]] \
+  || fail "Sandbox registry returned invalid volume names for $container_name"
+
+auth_host_path="$HOME/.claude-container/oauth-token"
+[[ -f "$auth_host_path" ]] \
+  || fail "Host Claude Code authentication not found: $auth_host_path (run \`claude setup-token\` and save the token there)"
+
+# Sandboxes run as amd64, under Rosetta on Apple Silicon (see sandbox-image).
+sandbox_platform="linux/amd64"
+ready_marker=/var/lib/pipelines-sandbox/ready
+retry_command=".sandbox/bin/wt-init $container_identifier"
+
+image_tag="$("$image_helper" tag)"
+
+# What the box is created with. The launch-config label is a hash of exactly
+# this argument list plus the gateway fingerprint (the agent's egress
+# configuration: CA, gateway address, proxy token); a change to either makes an
+# existing box stale. The gateway's policy is not part of it. The label is 32 hex
+# characters, the argument hash then the first 16 of the fingerprint; wt-attach
+# compares that suffix.
+agent_fingerprint="$("$network_helper" fingerprint)"
+run_args=(
+  --init --detach
+  --platform "$sandbox_platform"
+  --label "io.pipelines.sandbox.agent-image=$image_tag"
+  --label "io.pipelines.sandbox.profile=dev"
+  --hostname "${container_name:0:63}"
+  --memory "${SANDBOX_MEMORY:-4g}"
+  --workdir "$worktree_path"
+  --env "SANDBOX_WORKSPACE=$worktree_path"
+  --env "SANDBOX_WORKTREE_NAME=$worktree_name"
+  --env "SANDBOX_HOST_PORT=$host_port"
+  --env 'BINDING=0.0.0.0'
+  --publish "127.0.0.1:$host_port:3000"
+  --mount "type=bind,src=$worktree_path,dst=$worktree_path"
+  --mount "type=volume,src=$bundle_volume,dst=/bundle"
+  --mount "type=volume,src=$node_modules_volume,dst=$worktree_path/node_modules"
+  --mount "type=volume,src=$home_volume,dst=/root"
+  --mount "type=bind,src=$auth_host_path,dst=/run/host-claude/oauth-token,ro"
+)
+arguments_hash="$(ruby -rdigest -e 'print Digest::SHA256.hexdigest(ARGV.join("\0"))[0, 16]' -- "${run_args[@]}" "$image_tag")"
+launch_config_tag="${arguments_hash}${agent_fingerprint:0:16}"
+
+container_state() {
+  podman container inspect --format '{{.State.Status}}' "$container_name" 2>/dev/null || true
+}
+
+container_label() {
+  podman container inspect --format "{{index .Config.Labels \"$1\"}}" "$container_name" 2>/dev/null || true
+}
+
+# An older box of the per-profile commands may still run on this clone; it is
+# not ours to stop.
+for legacy_profile in claude-matt pi; do
+  legacy_container="pipelines-${legacy_profile}-${worktree_name}"
+  legacy_state="$(podman container inspect --format '{{.State.Status}}' "$legacy_container" 2>/dev/null || true)"
+  if [[ "$legacy_state" == running ]]; then
+    printf 'Warning: the older sandbox box %s is still running on this clone. It is left as it is; stop it yourself (podman stop %s) so two agents do not edit the clone at once.\n' \
+      "$legacy_container" "$legacy_container" >&2
+  fi
+done
+
+create_box() {
+  if ! podman image exists "$image_tag"; then
+    printf 'Building the agent image: %s\n' "$image_tag"
+    "$image_helper" build || fail "Building the agent image failed."
+  fi
+  printf 'Creating sandbox container: %s\n' "$container_name"
+  # Two wt-init runs creating the same box at once: the second fails on the name
+  # at this point, and running it again finds the box.
+  "$network_helper" run-agent "$container_name" "${run_args[@]}" \
+    --label "io.pipelines.sandbox.launch-config=$launch_config_tag" \
+    -- "$image_tag" >/dev/null
+}
+
+box_is_ready() {
+  podman exec "$container_name" test -f "$ready_marker" >/dev/null 2>&1
+}
+
+warn_stale_running_box() {
+  printf 'Warning: %s was created for an older configuration (run arguments or egress settings). It keeps running as it is; run .sandbox/bin/wt-recreate %s to replace it.\n' \
+    "$container_name" "$container_identifier" >&2
+}
+
+need_setup=true
+container_status="$(container_state)"
+launch_config_label="$(container_label io.pipelines.sandbox.launch-config)"
+
+# The state is decided before anything is built: a box that is up costs no build.
+case "$container_status" in
+  running)
+    [[ "$launch_config_label" == "$launch_config_tag" ]] || warn_stale_running_box
+    if box_is_ready; then
+      need_setup=false
+      printf 'Sandbox container is running and ready: %s\n' "$container_name"
+    else
+      printf 'Sandbox container is running but not ready: %s\n' "$container_name"
+    fi
+    ;;
+  created|exited|stopped|configured)
+    if [[ "$launch_config_label" == "$launch_config_tag" ]]; then
+      printf 'Starting sandbox container: %s\n' "$container_name"
+      podman start "$container_name" >/dev/null
+    else
+      printf 'Replacing stopped sandbox container with the current configuration: %s\n' "$container_name"
+      podman container rm "$container_name" >/dev/null
+      create_box
+    fi
+    ;;
+  '')
+    create_box
+    ;;
+  paused|stopping)
+    fail "Sandbox container $container_name is $container_status. Wait for it to settle (or unpause or stop it yourself), then run again: $retry_command"
+    ;;
+  *)
+    fail "Unexpected sandbox container state for $container_name: $container_status"
+    ;;
+esac
+
+setup_output=""
+if [[ "$need_setup" == true ]]; then
+  printf 'Setting up the sandbox (dependencies, database, assets, Rails server); this can take a few minutes.\n'
+  # The step it stops at, and the log, are on its stderr, which passes through.
+  if ! setup_output="$(podman exec "$container_name" sandbox-setup)"; then
+    fail "Sandbox setup failed in $container_name (the failing step is above). The full log is $worktree_path/log/sandbox-setup.log. Fix the cause, then run again: $retry_command"
+  fi
+fi
+
+"$db_helper" update_container_status "$container_identifier" active
+
+printf 'Rails server: http://127.0.0.1:%s\n' "$host_port"
+[[ -z "$setup_output" ]] || printf '%s\n' "$setup_output"
+
+# The clone is done, so the EXIT trap has nothing left to clean up.
+trap - EXIT
+
+if [[ "$attach" != true ]]; then
+  printf '\nAttach with:\n  %q %q\n' "$attach_helper" "$container_identifier"
+  exit 0
+fi
+
+# From the primary, as wt-attach requires.
+# load-credentials ran above and the op session is gone with the OP_* variables;
+# tell wt-attach (same PID after exec) not to read 1Password a second time.
+SANDBOX_CREDENTIALS_LOADED_PID=$$ exec "$attach_helper" "$container_identifier" ${session_flag:+"$session_flag"}

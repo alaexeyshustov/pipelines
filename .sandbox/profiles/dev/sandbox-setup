@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# One-time (and re-runnable) setup of a box, started by wt-init as a single
+# `podman exec`: dependencies, a freshly created and seeded development
+# database, one-shot asset builds, the Rails server (sandbox-server), and finally the ready
+# marker. It is fail-fast: the first failing step stops it with that step's
+# name and the log, and the marker stays unset. Progress goes to stderr; the
+# only stdout is the login line, which wt-init prints.
+workspace="${SANDBOX_WORKSPACE:?SANDBOX_WORKSPACE is not set}"
+lib_dir="${SANDBOX_LIB_DIR:-/usr/local/lib}"
+state_dir="${SANDBOX_STATE_DIR:-/var/lib/pipelines-sandbox}"
+
+# shellcheck disable=SC1091
+source "$lib_dir/session-common.sh"
+
+cd -P "$workspace"
+mkdir -p "$state_dir" log
+log="$workspace/log/sandbox-setup.log"
+ready_marker="$state_dir/ready"
+server_timeout="${SANDBOX_SERVER_TIMEOUT:-180}"
+boot_timeout="${SANDBOX_BOOT_TIMEOUT:-120}"
+
+# The shared development login of every box (the database must have a user).
+login_email="dev@example.com"
+login_password="password"
+
+# Two wt-init runs against the same box wait for each other here; the second
+# finds the box ready and does nothing.
+exec 8>"$state_dir/setup.lock"
+flock -w 900 8 || { printf 'sandbox-setup: another setup holds the lock; try again later.\n' >&2; exit 1; }
+
+print_login() {
+  printf 'Login: %s / %s\n' "$login_email" "$login_password"
+}
+
+if [[ -e "$ready_marker" ]]; then
+  print_login
+  exit 0
+fi
+
+: > "$log"
+
+# Runs one named step with its output in the log. The command is deliberately
+# not tested with `if` or `||`: that would switch errexit off inside the
+# functions it runs. A failure ends the shell and report_failure names the step.
+current_step=""
+
+step() {
+  current_step="$1"
+  shift
+  printf '==> %s\n' "$current_step" >&2
+  printf '\n==> %s\n' "$current_step" >> "$log"
+  "$@" >> "$log" 2>&1
+  current_step=""
+}
+
+report_failure() {
+  [[ $? -ne 0 && -n "$current_step" ]] || return 0
+  printf 'sandbox-setup: step "%s" failed. Last log lines (full log: %s):\n' "$current_step" "$log" >&2
+  tail -n 20 "$log" >&2
+}
+trap report_failure EXIT
+
+# The entrypoint writes the booted marker once the gateway CA is trusted.
+wait_for_boot() {
+  local waited=0
+  until [[ -e "$state_dir/booted" ]]; do
+    waited=$(( waited + 1 ))
+    if (( waited >= boot_timeout )); then
+      printf 'The box did not finish trusting the gateway CA within %ss (no %s).\n' "$boot_timeout" "$state_dir/booted"
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+wait_for_server() {
+  local waited=0
+  until curl --silent --fail --max-time 2 --output /dev/null http://127.0.0.1:3000/up; do
+    waited=$(( waited + 1 ))
+    if (( waited >= server_timeout )); then
+      tail -n 20 log/sandbox-server.log >&2 2>/dev/null || true
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+step "gateway CA: wait for the box to boot" wait_for_boot
+step "dependencies: pnpm install" install_pnpm_dependencies
+step "dependencies: bundle install" install_bundle_dependencies
+step "git hooks" configure_git_hooks
+step "rbs collection" install_rbs_collection
+step "database: bin/rails db:prepare users:upsert" \
+  env ADMIN_EMAIL=dev@example.com ADMIN_PASSWORD=password bin/rails db:prepare users:upsert
+step "assets: pnpm run build" pnpm run build
+step "assets: bin/rails tailwindcss:build" bin/rails tailwindcss:build
+step "server: start" sandbox-server --background
+step "server: wait for /up" wait_for_server
+
+: > "$ready_marker"
+print_login

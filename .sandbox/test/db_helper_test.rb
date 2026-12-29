@@ -11,8 +11,9 @@ require_relative "sandbox_fixtures"
 
 module DbHelperTestSupport
   DB_HELPER = File.expand_path("../bin/db_helper", __dir__)
-  ATTACH_WORKTREE = File.expand_path("../bin/attach-worktree", __dir__)
-  RECREATE_WORKTREE = File.expand_path("../bin/recreate-worktree", __dir__)
+  WT_INIT = File.expand_path("../bin/wt-init", __dir__)
+  WT_ATTACH = File.expand_path("../bin/wt-attach", __dir__)
+  WT_RECREATE = File.expand_path("../bin/wt-recreate", __dir__)
   SANDBOX_NETWORK = File.expand_path("../bin/sandbox-network", __dir__)
   STUB_BIN = File.expand_path("support", __dir__)
 
@@ -79,8 +80,30 @@ module DbHelperTestSupport
     sandbox = File.join(@temporary_directory, ".sandbox")
     FileUtils.mkdir_p(sandbox)
     %w[bin gateway].each { FileUtils.cp_r(File.expand_path("../#{_1}", __dir__), File.join(sandbox, _1)) }
-    File.symlink(File.expand_path("../profiles", __dir__), File.join(sandbox, "profiles"))
-    File.join(sandbox, "bin", "attach-worktree")
+    File.symlink(File.expand_path("../profiles", __dir__), File.join(sandbox, "profiles")) unless File.exist?(File.join(sandbox, "profiles"))
+    File.join(sandbox, "bin", "wt-init")
+  end
+
+  # The fixture primary's own copy of a toolkit script, run the way a user runs it. A script that does not exist
+  # yet fails the test here, not with a spawn error.
+  def toolkit(name)
+    install_toolkit_in_primary unless File.directory?(File.join(@temporary_directory, ".sandbox", "bin"))
+    ensure_origin_main
+    script = File.join(@temporary_directory, ".sandbox", "bin", name)
+    flunk "#{name} does not exist yet: #{script}" unless File.executable?(script)
+    script
+  end
+
+  # The image is built from the lockfiles on origin/main (sandbox-image), so the fixture primary needs that ref.
+  def ensure_origin_main
+    return if system("git", "-C", @temporary_directory, "rev-parse", "--verify", "-q", "refs/remotes/origin/main", out: File::NULL, err: File::NULL)
+
+    %w[Gemfile Gemfile.lock package.json pnpm-lock.yaml pnpm-workspace.yaml].each do |file|
+      File.write(File.join(@temporary_directory, file), file == "package.json" ? %({"packageManager":"pnpm@11.28.9"}\n) : "# #{file}\n")
+    end
+    git(@temporary_directory, "add", "Gemfile", "Gemfile.lock", "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml")
+    git(@temporary_directory, "commit", "-q", "-m", "lockfiles")
+    git(@temporary_directory, "update-ref", "refs/remotes/origin/main", "HEAD")
   end
 
   def tool_log
@@ -126,9 +149,9 @@ module DbHelperTestSupport
     worktree_path
   end
 
-  def register_container(identifier, profile, status = nil)
-    run_helper("register_container", identifier, profile)
-    run_helper("update_container_status", identifier, status, "--profile=#{profile}") if status
+  def register_container(identifier, profile = nil, status = nil)
+    run_helper("register_container", identifier, *profile)
+    run_helper("update_container_status", identifier, status, *(profile && "--profile=#{profile}")) if status
   end
 
   def run_helper(*arguments)
@@ -144,14 +167,19 @@ module DbHelperTestSupport
     )
   end
 
-  def run_attach(*arguments)
+  def run_wt_init(*arguments)
     environment = arguments.last.is_a?(Hash) ? arguments.pop : {}
-    Open3.capture3(attach_environment.merge(environment), ATTACH_WORKTREE, *arguments)
+    Open3.capture3(attach_environment.merge(environment), toolkit("wt-init"), *arguments)
+  end
+
+  def run_wt_attach(*arguments)
+    environment = arguments.last.is_a?(Hash) ? arguments.pop : {}
+    Open3.capture3(attach_environment.merge(environment), toolkit("wt-attach"), *arguments)
   end
 
   def run_recreate(*arguments)
     environment = arguments.last.is_a?(Hash) ? arguments.pop : {}
-    Open3.capture3(attach_environment.merge(environment), RECREATE_WORKTREE, *arguments)
+    Open3.capture3(attach_environment.merge(environment), toolkit("wt-recreate"), *arguments)
   end
 
   def attach_environment
@@ -183,13 +211,17 @@ module DbHelperTestSupport
     end
   end
 
-  # The launch of the agent itself, as opposed to the gateway's `run --detach`.
+  # The creation of the worktree's box, as opposed to the gateway's `run --detach --name pipelines-sandbox-gateway`.
   def agent_run(calls)
-    calls.find { _1.start_with?("run ") && _1.include?("--interactive") }
+    calls.find { _1.start_with?("run --name pipelines-dev-") }
   end
 
   def agent_container_name
-    "pipelines-claude-matt-#{File.basename(File.realpath(worktree_root))}"
+    "pipelines-dev-#{File.basename(File.realpath(worktree_root))}"
+  end
+
+  def launch_config_of(run)
+    run[/io\.pipelines\.sandbox\.launch-config=(\S+)/, 1]
   end
 
   def agent_state_path
@@ -206,11 +238,12 @@ module DbHelperTestSupport
     File.write(agent_state_path, JSON.generate(state))
   end
 
-  def attach_logging_podman(identifier, environment = {})
+  # wt-init stops after the setup (--no-attach): the box is what these tests look at.
+  def init_logging_podman(identifier, environment = {})
     run_helper("register_worktree", identifier, worktree_root, "--ticket=#{identifier}")
     log = File.join(@temporary_directory, "podman.log")
-    attached = run_attach(identifier, { "STUB_PODMAN_LOG" => log }.merge(environment))
-    [ attached, File.exist?(log) ? File.readlines(log, chomp: true) : [] ]
+    initiated = run_wt_init(identifier, "--no-attach", { "STUB_PODMAN_LOG" => log }.merge(environment))
+    [ initiated, File.exist?(log) ? File.readlines(log, chomp: true) : [] ]
   end
 
   def assert_success(result, expected_stdout)
@@ -339,6 +372,8 @@ class DbHelperWorktreeTest < Minitest::Test
     assert_success removed, ""
     refute retrieved.fetch(2).success?
     assert_includes retrieved.fetch(1), "No sandbox worktree is registered for #{identifier}."
+    assert_includes retrieved.fetch(1), "wt-init"
+    refute_includes retrieved.fetch(1), "init-worktree"
     refute status.fetch(2).success?
   end
 end
@@ -363,13 +398,22 @@ class DbHelperWorktreeClassifierTest < Minitest::Test
     end
   end
 
-  def test_get_worktree_volumes_names_the_per_box_volumes_attach_mounts
+  def test_get_worktree_volumes_names_the_per_box_volumes_wt_init_mounts
     clone = make_clone(sandbox_worktree_path("gh-406"))
     run_helper("register_worktree", "GH-406", clone, "--ticket=GH-406")
 
     volumes = run_helper("get_worktree", "GH-406", "--volumes=claude-omcc")
 
     assert_success volumes, "pipelines-claude-omcc-gh-406-bundle-amd64\tpipelines-claude-omcc-gh-406-node-modules-amd64\tpipelines-claude-omcc-gh-406-home\n"
+  end
+
+  def test_get_worktree_volumes_names_the_dev_boxes_volumes
+    clone = make_clone(sandbox_worktree_path("gh-411"))
+    run_helper("register_worktree", "GH-411", clone, "--ticket=GH-411")
+
+    volumes = run_helper("get_worktree", "GH-411", "--volumes=dev")
+
+    assert_success volumes, "pipelines-dev-gh-411-bundle-amd64\tpipelines-dev-gh-411-node-modules-amd64\tpipelines-dev-gh-411-home\n"
   end
 
   def test_get_worktree_volumes_refuses_a_reserved_profile_and_an_invalid_container_name
@@ -399,7 +443,8 @@ class DbHelperWorktreeClassifierTest < Minitest::Test
 
     refute legacy_result.fetch(2).success?
     assert_includes legacy_result.fetch(1), "legacy linked worktree"
-    assert_includes legacy_result.fetch(1), "init-worktree"
+    assert_includes legacy_result.fetch(1), "wt-init"
+    refute_includes legacy_result.fetch(1), "init-worktree"
     refute gone_result.fetch(2).success?
     assert_includes gone_result.fetch(1), "no longer exists"
   end
@@ -465,10 +510,64 @@ class DbHelperContainerTest < Minitest::Test
   end
 
   def test_container_port_requires_a_registered_container
-    missing = run_helper("container_port", "GH-130", "--profile=claude-matt")
+    missing = run_helper("container_port", "GH-130")
 
     refute missing.fetch(2).success?
-    assert_includes missing.fetch(1), "No sandbox container is registered for GH-130 (claude-matt)."
+    assert_includes missing.fetch(1), "No sandbox container is registered for GH-130 (dev)."
+    assert_includes missing.fetch(1), "wt-init"
+    refute_includes missing.fetch(1), "init-worktree"
+  end
+
+  def test_the_dev_profile_is_the_default_for_every_container_command
+    register_issue_worktree("GH-126", File.join(@temporary_directory, "gh-126"))
+
+    registered = run_helper("register_container", "GH-126")
+    created = run_helper("get_container_status", "GH-126")
+    updated = run_helper("update_container_status", "GH-126", "active")
+    explicit = run_helper("get_container_status", "GH-126", "--profile=dev")
+    other = run_helper("get_container_status", "GH-126", "--profile=claude-matt")
+
+    assert_success registered, ""
+    assert_success created, "created\n"
+    assert_success updated, ""
+    assert_success explicit, "active\n"
+    refute other.fetch(2).success?, "the default registered no legacy profile"
+  end
+
+  def test_container_port_defaults_to_the_dev_profile_and_is_stable_per_worktree
+    register_issue_worktree("GH-127", File.join(@temporary_directory, "gh-127"))
+    register_issue_worktree("GH-128", File.join(@temporary_directory, "gh-128"))
+    register_container("GH-127")
+    register_container("GH-128")
+
+    first = default_container_port("GH-127")
+    again = default_container_port("GH-127")
+    other = default_container_port("GH-128")
+
+    assert_equal first, again, "the worktree keeps its port across runs"
+    assert_equal first, container_port("GH-127", "dev"), "the default is the dev profile"
+    refute_equal first, other, "each worktree has its own port"
+    assert_includes 3001..3099, first
+  end
+
+  def test_a_legacy_profile_row_keeps_its_port_next_to_the_dev_row
+    register_issue_worktree("GH-129", File.join(@temporary_directory, "gh-129"))
+    register_container("GH-129", "claude-matt")
+    legacy = container_port("GH-129", "claude-matt")
+    register_container("GH-129")
+
+    default = default_container_port("GH-129")
+
+    refute_equal legacy, default
+    assert_equal legacy, container_port("GH-129", "claude-matt"), "legacy rows are untouched"
+  end
+
+  def test_register_container_points_an_unregistered_worktree_at_wt_init
+    registered = run_helper("register_container", "GH-131")
+
+    refute registered.fetch(2).success?
+    assert_includes registered.fetch(1), "wt-init"
+    refute_includes registered.fetch(1), "init-worktree"
   end
 
   private
@@ -478,57 +577,65 @@ class DbHelperContainerTest < Minitest::Test
     assert status.success?, stderr
     Integer(stdout.strip)
   end
+
+  def default_container_port(identifier)
+    stdout, stderr, status = run_helper("container_port", identifier)
+    assert status.success?, stderr
+    Integer(stdout.strip)
+  end
 end
 
-class DbHelperAttachTest < Minitest::Test
+class DbHelperWtInitTest < Minitest::Test
   include DbHelperTestSupport
 
-  def test_attach_marks_the_registered_container_active
+  def test_wt_init_marks_the_registered_container_active
     registered = run_helper("register_worktree", "GH-125", worktree_root, "--ticket=GH-125")
 
-    attached = run_attach("GH-125")
-    status = run_helper("get_container_status", "GH-125", "--profile=claude-matt")
+    initiated = run_wt_init("GH-125", "--no-attach")
+    status = run_helper("get_container_status", "GH-125")
 
     assert_success registered, ""
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     assert_success status, "active\n"
   end
 
   # sqlite-vec publishes no gem Linux Ruby on arm64 can select, so sandboxes
   # run as amd64 (Rosetta on Apple Silicon) with per-arch images and volumes.
-  def test_attach_builds_and_runs_the_sandbox_as_amd64
-    attached, calls = attach_logging_podman("GH-132", "STUB_PODMAN_IMAGE_MISSING" => "true")
+  def test_wt_init_builds_and_runs_the_sandbox_as_amd64
+    initiated, calls = init_logging_podman("GH-132", "STUB_PODMAN_IMAGE_MISSING" => "true")
     builds = calls.select { _1.start_with?("build ") }
     build = builds.first
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     assert_equal 1, builds.size, "only the agent image builds while the gateway is current"
     assert_includes build, "--platform linux/amd64"
-    assert_match %r{--tag pipelines-claude-matt-agent-amd64:\h{64}}, build
+    assert_match %r{--tag pipelines-dev-agent-amd64:\h{64}}, build
+    assert_includes build, "--build-context deps="
+    assert_includes build, "--build-context lib="
     assert_amd64_run(agent_run(calls))
   end
 
   # Claude Code keys its project state by path, so the clone is mounted where
   # the host sees it; the primary's .git is not mounted at all.
-  def test_attach_mounts_the_worktree_at_its_host_path
+  def test_wt_init_mounts_the_worktree_at_its_host_path
     worktree_path = File.realpath(worktree_root)
-    attached, calls = attach_logging_podman("GH-133")
+    initiated, calls = init_logging_podman("GH-133")
     run = agent_run(calls)
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     assert_includes run, "--workdir #{worktree_path}"
     assert_includes run, "type=bind,src=#{worktree_path},dst=#{worktree_path}"
     assert_includes run, "SANDBOX_WORKSPACE=#{worktree_path}"
     refute_includes run, "/workspace"
   end
 
-  def test_attach_mounts_nothing_of_the_primary_checkout
+  def test_wt_init_mounts_nothing_of_the_primary_checkout
     clone = File.realpath(worktree_root)
-    attached, calls = attach_logging_podman("GH-133")
+    initiated, calls = init_logging_podman("GH-133")
     mounts = agent_run(calls).scan(/--mount (\S+)/).flatten
     binds = mounts.map { |mount| mount.split(",").to_h { |pair| pair.split("=", 2).then { |key, value| [ key, value ] } } }.select { _1["type"] == "bind" }
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     assert_path_exists File.join(@temporary_directory, ".git"), "the fixture primary must have a .git to leak"
     assert clone.start_with?("#{@temporary_directory}/.sandbox/worktrees/"), "the fixture clone must sit inside the primary"
     assert_equal [ clone, File.join(@sandbox_state, "ca", "ca-cert.pem"), File.join(@home_directory, ".claude-container", "oauth-token") ].sort,
@@ -536,17 +643,241 @@ class DbHelperAttachTest < Minitest::Test
     binds.each { refute_match(%r{(?:\A|/)\.git(?:/|\z)}, _1.fetch("src").delete_prefix(clone), "no .git bind mount") }
   end
 
-  def test_attach_refuses_a_legacy_linked_worktree
+  # One long-lived box: detached, with an init as PID 1 and the entrypoint baked into the image.
+  def test_wt_init_creates_one_detached_box_with_an_init_and_no_terminal
+    initiated, calls = init_logging_podman("GH-136")
+    run = agent_run(calls)
+
+    assert initiated.fetch(2).success?, initiated.fetch(1)
+    assert run, "the box was not created: #{calls}"
+    before_boundary = run.split(" -- ").first
+    assert_includes before_boundary, " --detach"
+    assert_includes before_boundary, " --init"
+    refute_includes before_boundary, "--interactive"
+    refute_includes before_boundary, "--tty"
+    assert_match(%r{--publish 127\.0\.0\.1:30\d\d:3000}, run)
+    assert_includes run, "BINDING=0.0.0.0"
+  end
+
+  def test_wt_init_refuses_a_legacy_linked_worktree
     legacy = add_legacy_worktree(sandbox_worktree_path("gh-180"), "feat/gh-180")
     run_helper("register_worktree", "GH-180", legacy, "--ticket=GH-180")
     log = File.join(@temporary_directory, "podman.log")
 
-    attached = run_attach("GH-180", "STUB_PODMAN_LOG" => log)
+    initiated = run_wt_init("GH-180", "STUB_PODMAN_LOG" => log)
 
-    refute attached.fetch(2).success?, "attach must refuse a linked worktree: #{attached.first}"
-    assert_includes attached.fetch(1), "init-worktree"
+    refute initiated.fetch(2).success?, "wt-init must refuse a linked worktree: #{initiated.first}"
+    assert_includes initiated.fetch(1), "wt-init"
     assert_nil agent_run(File.exist?(log) ? File.readlines(log, chomp: true) : []), "nothing may be launched"
   end
+
+  def test_profiles_and_the_reserved_sandbox_name_are_not_a_wt_init_option
+    run_helper("register_worktree", "GH-170", worktree_root, "--ticket=GH-170")
+    log = File.join(@temporary_directory, "podman.log")
+
+    [ "--profile=sandbox", "--profile=pi", "--codex" ].each do |option|
+      initiated = run_wt_init("GH-170", option, "STUB_PODMAN_LOG" => log)
+
+      refute initiated.fetch(2).success?, option
+      assert_nil agent_run(File.exist?(log) ? File.readlines(log, chomp: true) : []), option
+    end
+  end
+
+  # The agent writes the clone's .git/config and hooks; running git, mise or
+  # bundle in it on the host would run them there.
+  def test_wt_init_and_recreate_run_nothing_inside_the_clone
+    clone = File.realpath(worktree_root)
+    run_helper("register_worktree", "GH-182", clone, "--ticket=GH-182")
+
+    initiated = run_wt_init("GH-182", "--no-attach", "STUB_TOOL_LOG" => tool_log)
+    recreated = run_recreate("GH-182", "--no-attach", "--dry-run", "STUB_TOOL_LOG" => tool_log)
+
+    assert initiated.fetch(2).success?, initiated.fetch(1)
+    assert recreated.fetch(2).success?, recreated.fetch(1)
+    assert_empty tool_calls_in(clone), "host tools ran inside the clone"
+  end
+
+  # Nothing an agent writes to its home should survive into another box; the whole /root is the box's own volume.
+  def test_wt_init_mounts_a_per_box_home_and_no_shared_pnpm_store
+    initiated, calls = init_logging_podman("GH-183")
+    run = agent_run(calls)
+
+    assert initiated.fetch(2).success?, initiated.fetch(1)
+    assert_includes run, "type=volume,src=#{agent_container_name}-home,dst=/root"
+    refute_includes run, "dst=/root/.claude"
+    refute_includes run, "/pnpm/store"
+    refute_includes run, "pipelines-sandbox-pnpm-store"
+  end
+
+  # cwd and latest resolution stay with wt-attach and wt-recreate; wt-init takes an issue or a registered name.
+  def test_wt_attach_without_an_identifier_uses_the_clone_it_runs_in_or_the_latest
+    here = register_issue_worktree("GH-190", sandbox_worktree_path("gh-190"))
+    latest = register_issue_worktree("GH-191", sandbox_worktree_path("gh-191"))
+    nested = File.join(here, "app", "models")
+    FileUtils.mkdir_p(nested)
+    FileUtils.mkdir_p(File.join(@temporary_directory, "docs"))
+    log = File.join(@temporary_directory, "podman.log")
+
+    { "GH-190" => nested, "GH-191" => File.join(@temporary_directory, "docs") }.each do |identifier, directory|
+      container = "pipelines-dev-#{identifier.downcase}"
+      FileUtils.rm_rf(@podman_state)
+      FileUtils.rm_f(log)
+      initiated = run_wt_init(identifier, "--no-attach", "STUB_PODMAN_LOG" => log)
+      assert initiated.fetch(2).success?, initiated.fetch(1)
+
+      attached = Open3.capture3(attach_environment.merge("STUB_PODMAN_LOG" => log), toolkit("wt-attach"), chdir: directory)
+
+      assert attached.fetch(2).success?, attached.fetch(1)
+      session = File.readlines(log, chomp: true).find { _1.start_with?("exec ") && _1.include?("claude-session") }
+      assert session, "no session was started from #{directory}"
+      assert_includes session, "#{container} claude-session"
+    end
+    assert_path_exists latest
+  end
+
+  # The launch config is a hash of what the box is created with, not of the script's bytes: a comment edit
+  # (or an agent's edit of the clone's copy) must not recreate every box.
+  def test_the_launch_config_follows_the_run_arguments_not_the_script_bytes
+    run_helper("register_worktree", "GH-193", worktree_root, "--ticket=GH-193")
+    script = toolkit("wt-init")
+    log = File.join(@temporary_directory, "podman.log")
+    first = launch_config_of(agent_run(init_logging_podman("GH-193", "STUB_PODMAN_LOG" => log).last))
+
+    FileUtils.rm_rf(@podman_state)
+    File.write(script, "#{File.read(script)}\n# a comment only\n")
+    FileUtils.rm_f(log)
+    same = launch_config_of(agent_run(init_logging_podman("GH-193", "STUB_PODMAN_LOG" => log).last))
+
+    FileUtils.rm_rf(@podman_state)
+    FileUtils.rm_f(log)
+    changed = launch_config_of(agent_run(init_logging_podman("GH-193", "STUB_PODMAN_LOG" => log, "SANDBOX_MEMORY" => "7g").last))
+
+    assert first, "no launch-config label"
+    assert_equal first, same
+    refute_equal first, changed, "different run arguments are a different launch config"
+  end
+
+  def test_wt_init_wt_attach_and_wt_recreate_copies_inside_a_clone_refuse_to_run
+    clone = make_clone(sandbox_worktree_path("gh-192"))
+    FileUtils.mkdir_p(File.join(clone, ".sandbox"))
+    FileUtils.cp_r(File.expand_path("../bin", __dir__), File.join(clone, ".sandbox", "bin"))
+
+    %w[wt-init wt-attach wt-recreate].each do |script|
+      path = File.join(clone, ".sandbox", "bin", script)
+      assert File.executable?(path), "#{script} does not exist yet"
+      _, stderr, status = Open3.capture3(attach_environment, path, "GH-192")
+
+      refute status.success?, script
+      assert_includes stderr, "primary checkout", script
+    end
+  end
+
+  def test_recreate_removes_exactly_the_volumes_wt_init_mounts
+    initiated, calls = init_logging_podman("GH-184")
+    mounted = agent_run(calls).scan(/type=volume,src=([^,\s]+)/).flatten
+    recreated = run_recreate("GH-184", "--dry-run")
+    removed = recreated.first.scan(/would run: podman volume rm (\S+)/).flatten
+
+    assert initiated.fetch(2).success?, initiated.fetch(1)
+    assert recreated.fetch(2).success?, recreated.fetch(1)
+    assert_equal mounted.sort, removed.sort
+  end
+
+  # A cgroup cap keeps an overrun (e.g. steep workers) inside one sandbox
+  # instead of triggering a VM-wide OOM that kills other sessions' agents.
+  def test_wt_init_caps_the_container_memory_at_4g_unless_told_otherwise
+    run_helper("register_worktree", "GH-132", worktree_root, "--ticket=GH-132")
+    log = File.join(@temporary_directory, "podman.log")
+
+    run_wt_init("GH-132", "--no-attach", "STUB_PODMAN_LOG" => log)
+    FileUtils.rm_f(agent_state_path) # the first container would be kept, not relaunched
+    run_wt_init("GH-132", "--no-attach", "STUB_PODMAN_LOG" => log, "SANDBOX_MEMORY" => "5g")
+    default_run, overridden_run = File.readlines(log, chomp: true).select { _1.start_with?("run --name pipelines-dev-") }
+
+    assert_includes default_run, "--memory 4g"
+    assert_includes overridden_run, "--memory 5g"
+  end
+
+  private
+
+  def assert_amd64_run(run)
+    assert_includes run, "--platform linux/amd64"
+    assert_match %r{src=pipelines-dev-[a-z0-9-]+-bundle-amd64,dst=/bundle}, run
+    assert_match %r{src=pipelines-dev-[a-z0-9-]+-node-modules-amd64,dst=#{Regexp.escape(File.realpath(worktree_root))}/node_modules}, run
+  end
+end
+
+class DbHelperWtAttachTest < Minitest::Test
+  include DbHelperTestSupport
+
+  def test_wt_attach_starts_the_session_in_the_box_wt_init_made_without_warnings
+    init_logging_podman("GH-185")
+    log = File.join(@temporary_directory, "podman.log")
+    FileUtils.rm_f(log)
+
+    attached = run_wt_attach("GH-185", "STUB_PODMAN_LOG" => log)
+    calls = File.readlines(log, chomp: true)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert(calls.any? { _1.start_with?("exec ") && _1.end_with?("#{agent_container_name} claude-session GH-185") }, calls.inspect)
+    assert_nil agent_run(calls), "attach never creates a box"
+    refute_match(/stale|wt-recreate|not ready/i, attached.fetch(1))
+  end
+
+  def test_wt_attach_to_a_box_made_for_another_egress_config_warns_and_keeps_it
+    init_logging_podman("GH-186")
+    log = File.join(@temporary_directory, "podman.log")
+    FileUtils.rm_f(log)
+    SandboxFixtures.write_ca(File.join(@sandbox_state, "ca"))
+    @gateway_fingerprint = nil
+
+    attached = run_wt_attach("GH-186", "STUB_PODMAN_LOG" => log)
+    calls = File.readlines(log, chomp: true)
+
+    assert attached.fetch(2).success?, attached.fetch(1)
+    assert_includes attached.fetch(1), "wt-recreate"
+    assert_nil calls.find { _1.start_with?("run ", "rm ", "stop ", "container rm", "container stop") }, calls.inspect
+    assert(calls.any? { _1.include?("claude-session") }, calls.inspect)
+  end
+
+  def test_wt_attach_without_a_box_says_to_run_wt_init
+    run_helper("register_worktree", "GH-187", worktree_root, "--ticket=GH-187")
+    log = File.join(@temporary_directory, "podman.log")
+
+    attached = run_wt_attach("GH-187", "STUB_PODMAN_LOG" => log)
+    calls = File.exist?(log) ? File.readlines(log, chomp: true) : []
+
+    refute attached.fetch(2).success?
+    assert_includes attached.fetch(1), "wt-init"
+    assert_nil agent_run(calls)
+    assert_empty calls.grep(/\A(?:start|run|rm|stop)\b/)
+  end
+
+  def test_wt_attach_refuses_a_legacy_linked_worktree
+    legacy = add_legacy_worktree(sandbox_worktree_path("gh-188"), "feat/gh-188")
+    run_helper("register_worktree", "GH-188", legacy, "--ticket=GH-188")
+
+    attached = run_wt_attach("GH-188")
+
+    refute attached.fetch(2).success?, "attach must refuse a linked worktree: #{attached.first}"
+    assert_includes attached.fetch(1), "wt-init"
+  end
+
+  def test_wt_attach_marks_nothing_and_refuses_to_run_without_credentials
+    init_logging_podman("GH-189")
+    log = File.join(@temporary_directory, "podman.log")
+    FileUtils.rm_f(log)
+
+    attached = run_wt_attach("GH-189", "STUB_PODMAN_LOG" => log, "STUB_OP_FAILURE" => "true")
+
+    refute attached.fetch(2).success?
+    assert_includes attached.fetch(1), 'eval "$(op signin)"'
+    refute_path_exists log, "podman ran after a failed credential read"
+  end
+end
+
+class DbHelperWtRecreateTest < Minitest::Test
+  include DbHelperTestSupport
 
   def test_recreate_refuses_a_legacy_linked_worktree
     legacy = add_legacy_worktree(sandbox_worktree_path("gh-181"), "feat/gh-181")
@@ -555,137 +886,77 @@ class DbHelperAttachTest < Minitest::Test
     recreated = run_recreate("GH-181", "--dry-run")
 
     refute recreated.fetch(2).success?, "recreate must refuse a linked worktree: #{recreated.first}"
-    assert_includes recreated.fetch(1), "init-worktree"
+    assert_includes recreated.fetch(1), "wt-init"
   end
 
-  # The agent writes the clone's .git/config and hooks; running git, mise or
-  # bundle in it on the host would run them there.
-  def test_attach_and_recreate_run_nothing_inside_the_clone
+  def test_recreate_takes_no_profile
+    run_helper("register_worktree", "GH-171", worktree_root, "--ticket=GH-171")
+
+    [ "--profile=sandbox", "--profile=dev", "--profile=pi" ].each do |option|
+      recreated = run_recreate("GH-171", option, "--dry-run")
+
+      refute recreated.fetch(2).success?, option
+    end
+  end
+
+  def test_dry_run_names_the_box_its_volumes_and_the_uncached_rebuild_and_changes_nothing
+    initiated, calls = init_logging_podman("GH-194")
+    log = File.join(@temporary_directory, "podman.log")
+    FileUtils.rm_f(log)
     clone = File.realpath(worktree_root)
-    run_helper("register_worktree", "GH-182", clone, "--ticket=GH-182")
 
-    attached = run_attach("GH-182", "STUB_TOOL_LOG" => tool_log)
-    recreated = run_recreate("GH-182", "--no-attach", "--dry-run", "STUB_TOOL_LOG" => tool_log)
+    recreated = run_recreate("GH-194", "--dry-run", "STUB_PODMAN_LOG" => log, "STUB_TOOL_LOG" => tool_log)
+    after = File.exist?(log) ? File.readlines(log, chomp: true) : []
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
+    assert_equal 1, calls.count { _1.start_with?("run --name pipelines-dev-") }
     assert recreated.fetch(2).success?, recreated.fetch(1)
-    assert_empty tool_calls_in(clone), "host tools ran inside the clone"
+    assert_includes recreated.first, "pipelines-dev-#{File.basename(clone)}"
+    assert_match(/would run: \S*sandbox-image build --no-cache/, recreated.first)
+    refute_includes recreated.first, "claude-matt"
+    assert_empty after.grep(/\A(?:container )?(?:rm|stop)\b|\Avolume rm|\Abuild /), "a dry run changes nothing"
   end
 
-  # Nothing an agent writes to its home should survive into another box.
-  def test_attach_mounts_a_per_box_claude_home_and_no_pnpm_store
-    attached, calls = attach_logging_podman("GH-183")
-    run = agent_run(calls)
+  def test_keep_image_skips_the_rebuild
+    init_logging_podman("GH-195")
 
-    assert attached.fetch(2).success?, attached.fetch(1)
-    assert_includes run, "type=volume,src=#{agent_container_name}-home,dst=/root/.claude"
-    refute_includes run, "/pnpm/store"
-    refute_includes run, "pipelines-sandbox-pnpm-store"
-    refute_includes run, "pipelines-claude-matt-home"
-  end
+    recreated = run_recreate("GH-195", "--keep-image", "--dry-run")
 
-  def test_attach_without_an_identifier_uses_the_clone_it_runs_in_or_the_latest
-    here = register_issue_worktree("GH-190", sandbox_worktree_path("gh-190"))
-    latest = register_issue_worktree("GH-191", sandbox_worktree_path("gh-191"))
-    nested = File.join(here, "app", "models")
-    FileUtils.mkdir_p(nested)
-    FileUtils.mkdir_p(File.join(@temporary_directory, "docs"))
-    script = install_toolkit_in_primary
-
-    { nested => "pipelines-claude-matt-gh-190", File.join(@temporary_directory, "docs") => "pipelines-claude-matt-gh-191" }.each do |directory, container|
-      FileUtils.rm_rf(@podman_state)
-      log = File.join(@temporary_directory, "podman.log")
-      FileUtils.rm_f(log)
-      attached = Open3.capture3(attach_environment.merge("STUB_PODMAN_LOG" => log), script, chdir: directory)
-
-      assert attached.fetch(2).success?, attached.fetch(1)
-      assert_includes File.read(log), "run --name #{container} ", directory
-    end
-    assert_path_exists latest
-  end
-
-  # The launch config includes the cksum of attach-worktree itself. Run by a
-  # relative path from the primary, the script must read its own file, not
-  # whatever copy sits at the same relative path inside the clone it cd'd to.
-  # (Run as `bash <relative path>`: macOS hands a directly executed script
-  # its absolute path, Linux and `bash script` keep it relative.)
-  def test_attach_launch_config_comes_from_the_primarys_script_not_the_clones_copy
-    clone = register_issue_worktree("GH-193", sandbox_worktree_path("gh-193"))
-    script = install_toolkit_in_primary
-    FileUtils.mkdir_p(File.join(clone, ".sandbox", "bin"))
-    File.write(File.join(clone, ".sandbox", "bin", "attach-worktree"), "#!/usr/bin/env bash\n# an agent's edit\n")
-    log = File.join(@temporary_directory, "podman.log")
-    cksum, size = File.read(script).then { Open3.capture2("cksum", stdin_data: _1).first.split }
-
-    attached = Open3.capture3(attach_environment.merge("STUB_PODMAN_LOG" => log), "bash",
-                              ".sandbox/bin/attach-worktree", "GH-193", chdir: @temporary_directory)
-
-    assert attached.fetch(2).success?, attached.fetch(1)
-    label = File.read(log)[/io\.pipelines\.sandbox\.launch-config=(\S+)/, 1]
-    assert label, "no launch-config label in #{File.read(log)}"
-    assert label.start_with?("#{cksum}-#{size}-"), "launch config #{label} was not computed from the primary's script (#{cksum}-#{size})"
-  end
-
-  def test_attach_and_recreate_copies_inside_a_clone_refuse_to_run
-    clone = make_clone(sandbox_worktree_path("gh-192"))
-    FileUtils.mkdir_p(File.join(clone, ".sandbox"))
-    FileUtils.cp_r(File.expand_path("../bin", __dir__), File.join(clone, ".sandbox", "bin"))
-
-    %w[attach-worktree recreate-worktree].each do |script|
-      _, stderr, status = Open3.capture3(attach_environment, File.join(clone, ".sandbox", "bin", script), "GH-192")
-
-      refute status.success?, script
-      assert_includes stderr, "primary checkout", script
-    end
-  end
-
-  def test_recreate_removes_exactly_the_volumes_attach_mounts
-    attached, calls = attach_logging_podman("GH-184")
-    mounted = agent_run(calls).scan(/type=volume,src=([^,\s]+)/).flatten
-    recreated = run_recreate("GH-184", "--dry-run")
-    removed = recreated.first.scan(/would run: podman volume rm (\S+)/).flatten
-
-    assert attached.fetch(2).success?, attached.fetch(1)
     assert recreated.fetch(2).success?, recreated.fetch(1)
-    assert_equal mounted.sort, removed.sort
+    refute_match(/sandbox-image build/, recreated.first)
   end
 
-  # A cgroup cap keeps an overrun (e.g. steep workers) inside one sandbox
-  # instead of triggering a VM-wide OOM that kills other sessions' agents.
-  def test_attach_caps_the_container_memory
-    run_helper("register_worktree", "GH-132", worktree_root, "--ticket=GH-132")
+  def test_recreate_replaces_the_box_through_wt_init_and_never_touches_legacy_resources
+    init_logging_podman("GH-196")
     log = File.join(@temporary_directory, "podman.log")
+    FileUtils.rm_f(log)
+    legacy = "pipelines-claude-matt-#{File.basename(File.realpath(worktree_root))}"
 
-    run_attach("GH-132", "STUB_PODMAN_LOG" => log)
-    FileUtils.rm_f(agent_state_path) # the first container would be restarted, not relaunched
-    run_attach("GH-132", "STUB_PODMAN_LOG" => log, "SANDBOX_MEMORY" => "5g")
-    default_run, overridden_run = File.readlines(log, chomp: true).select { _1.start_with?("run ") && _1.include?("--interactive") }
+    recreated = run_recreate("GH-196", "--no-attach", "STUB_PODMAN_LOG" => log,
+                                       "STUB_PODMAN_VOLUMES" => "#{legacy}-home,#{legacy}-bundle-amd64")
+    calls = File.readlines(log, chomp: true)
 
-    assert_includes default_run, "--memory 3g"
-    assert_includes overridden_run, "--memory 5g"
-  end
-
-  private
-
-  def assert_amd64_run(run)
-    assert_includes run, "--platform linux/amd64"
-    assert_match %r{src=pipelines-claude-matt-[a-z0-9-]+-bundle-amd64,dst=/bundle}, run
-    assert_match %r{src=pipelines-claude-matt-[a-z0-9-]+-node-modules-amd64,dst=#{Regexp.escape(File.realpath(worktree_root))}/node_modules}, run
+    assert recreated.fetch(2).success?, recreated.fetch(1)
+    assert(calls.any? { _1.match?(/\A(?:container )?rm\b.*#{agent_container_name}/) }, calls.inspect)
+    assert(calls.any? { _1.start_with?("build ") && _1.include?("--no-cache") }, calls.inspect)
+    assert_equal 1, calls.count { _1.start_with?("run --name #{agent_container_name} ") }, "wt-init created the new box"
+    assert_empty calls.grep(/claude-matt/).reject { _1.include?("inspect") }, "legacy containers, volumes and images remain as they are"
+    refute(calls.any? { _1.include?("claude-session") }, "--no-attach stops after the setup")
   end
 end
 
-# attach never signs in and never hands an agent a 1Password value (GH #268, R1-R3): `sandbox-network
+# wt-init and wt-attach never sign in and never hand an agent a 1Password value (GH #268, R1-R3): `sandbox-network
 # load-credentials` reads the Environment on the host, pushes the gateway's three credentials to the gateway
 # and checks them. The agent holds only the phantoms.
-class DbHelperAttachCredentialsTest < Minitest::Test
+class DbHelperWtInitCredentialsTest < Minitest::Test
   include DbHelperTestSupport
 
   ENVIRONMENT_SECRETS = GATEWAY_SECRETS.merge(OTHER_SECRETS).freeze
 
   # R1 (rewrites the by-name passing test): the Environment holds the three credentials and two more secrets;
   # none of them reaches the agent, by name, by value or through the environment podman is given.
-  def test_attach_gives_the_agent_no_environment_value
-    attached, calls = attach_with_environment("GH-134", ENVIRONMENT_SECRETS)
+  def test_wt_init_gives_the_agent_no_environment_value
+    attached, calls = init_with_environment("GH-134", ENVIRONMENT_SECRETS)
     run = agent_run(calls)
     environment = podman_environment.to_h { _1.split("=", 2) }
 
@@ -705,12 +976,12 @@ class DbHelperAttachCredentialsTest < Minitest::Test
 
   # R1 (rewrites the invalid-name refusal): names that used to be refused are now just ignored, since nothing
   # but the three capture names is ever read.
-  def test_attach_ignores_secrets_with_unusual_names_instead_of_refusing_or_passing_them
+  def test_wt_init_ignores_secrets_with_unusual_names_instead_of_refusing_or_passing_them
     marker = File.join(@temporary_directory, "bash-env-sourced")
     File.write(bash_env = File.join(@temporary_directory, "bash-env"), "touch #{marker}\n")
     secrets = GATEWAY_SECRETS.merge("BAD-NAME" => "test-bad", "BASH_ENV" => bash_env, "HOME" => "/tmp/elsewhere", "OP_SERVICE_ACCOUNT_TOKEN" => "ops_test_leak",
                                     "HTTPS_PROXY" => "http://override.invalid", "https_proxy" => "override")
-    attached, calls = attach_with_environment("GH-138", secrets)
+    attached, calls = init_with_environment("GH-138", secrets)
     run = agent_run(calls)
 
     assert attached.fetch(2).success?, attached.fetch(1)
@@ -723,8 +994,8 @@ class DbHelperAttachCredentialsTest < Minitest::Test
   end
 
   # R1 (rewrites the skip-the-gateway-credentials test): the real values reach the gateway's store, never the agent.
-  def test_attach_gives_the_real_gateway_credentials_to_the_gateway_only
-    attached, calls = attach_with_environment("GH-250", ENVIRONMENT_SECRETS)
+  def test_wt_init_gives_the_real_gateway_credentials_to_the_gateway_only
+    attached, calls = init_with_environment("GH-250", ENVIRONMENT_SECRETS)
 
     assert attached.fetch(2).success?, attached.fetch(1)
     assert_equal GATEWAY_SECRETS, pushed_values
@@ -733,14 +1004,27 @@ class DbHelperAttachCredentialsTest < Minitest::Test
     assert_equal 1, calls.count { _1.start_with?("exec -i pipelines-sandbox-gateway gateway-cred-store ") }
   end
 
-  def test_attach_pushes_the_credentials_on_the_launch_restart_and_running_paths
-    attach_with_environment("GH-140", ENVIRONMENT_SECRETS)
+  # wt-init reads 1Password and then drops the OP_* variables (the op session with them) before it hands over
+  # to wt-attach; a second read there would fail on a signed-in host. wt-attach trusts that handover only.
+  def test_wt_init_hands_over_to_wt_attach_with_one_1password_read
+    run_helper("register_worktree", "GH-254", worktree_root, "--ticket=GH-254")
+    environment = environment_for(ENVIRONMENT_SECRETS, "STUB_OP_REQUIRE_SESSION" => "true", "OP_SESSION_my" => "signed-in")
+
+    _, stderr, status = run_wt_init("GH-254", environment)
+
+    assert status.success?, stderr
+    assert_equal 1, File.readlines(op_log).size, "only wt-init reads 1Password"
+    assert_equal GATEWAY_SECRETS, pushed_values
+  end
+
+  def test_credentials_are_pushed_on_the_launch_restart_and_attach_paths
+    init_with_environment("GH-140", ENVIRONMENT_SECRETS)
     assert_equal GATEWAY_SECRETS, pushed_values, "launch"
 
     { "exited" => "restart", "running" => "attach" }.each do |status, path|
       set_agent_status(status)
       FileUtils.rm_f(stdin_log)
-      again = run_attach("GH-140", environment_for(ENVIRONMENT_SECRETS))
+      again = path == "restart" ? run_wt_init("GH-140", "--no-attach", environment_for(ENVIRONMENT_SECRETS)) : run_wt_attach("GH-140", environment_for(ENVIRONMENT_SECRETS))
 
       assert again.fetch(2).success?, "#{path}: #{again.fetch(1)}"
       assert_equal GATEWAY_SECRETS, pushed_values, path
@@ -755,36 +1039,36 @@ class DbHelperAttachCredentialsTest < Minitest::Test
 
     assert_equal first, second
     assert_equal first, third
-    assert_match(/\Aio\.pipelines\.sandbox\.launch-config=\d+-\d+-\h{16}\z/, first, "the tag has no 1Password part")
+    assert_match(/\Aio\.pipelines\.sandbox\.launch-config=\h+\z/, first, "the tag has no 1Password part")
   end
 
   # D2 (rewrites the unreadable-environment test): attach stops before it touches anything.
-  def test_attach_stops_before_touching_anything_when_op_cannot_be_read
-    attached, calls = attach_with_environment("GH-135", {}, "STUB_OP_FAILURE" => "true")
+  def test_wt_init_stops_before_touching_anything_when_op_cannot_be_read
+    attached, calls = init_with_environment("GH-135", {}, "STUB_OP_FAILURE" => "true")
 
     refute attached.fetch(2).success?
     assert_includes attached.fetch(1), 'eval "$(op signin)"'
     assert_empty calls, "podman ran: #{calls}"
-    refute run_helper("get_container_status", "GH-135", "--profile=claude-matt").fetch(2).success?, "the container was registered"
+    refute run_helper("get_container_status", "GH-135").fetch(2).success?, "the container was registered"
     refute_path_exists File.join(@temporary_directory, "nft.log")
     refute_path_exists File.join(@sandbox_state, "lock")
   end
 
-  def test_attach_stops_before_touching_anything_when_op_is_not_installed
+  def test_wt_init_stops_before_touching_anything_when_op_is_not_installed
     bin = File.join(@temporary_directory, "no-op-bin")
     FileUtils.mkdir_p(bin)
     File.symlink(File.join(STUB_BIN, "podman"), File.join(bin, "podman"))
     File.symlink(RbConfig.ruby, File.join(bin, "ruby"))
-    attached, calls = attach_with_environment("GH-139", {}, "PATH" => "#{bin}:/usr/bin:/bin")
+    attached, calls = init_with_environment("GH-139", {}, "PATH" => "#{bin}:/usr/bin:/bin")
 
     refute attached.fetch(2).success?
     assert_includes attached.fetch(1), "op is not installed"
     assert_empty calls
-    refute run_helper("get_container_status", "GH-139", "--profile=claude-matt").fetch(2).success?
+    refute run_helper("get_container_status", "GH-139").fetch(2).success?
   end
 
-  def test_attach_reconciles_the_gateway_before_the_image_check_and_the_build
-    attached, calls = attach_with_environment("GH-141", ENVIRONMENT_SECRETS, "STUB_PODMAN_IMAGE_MISSING" => "true")
+  def test_wt_init_reconciles_the_gateway_before_the_image_check_and_the_build
+    attached, calls = init_with_environment("GH-141", ENVIRONMENT_SECRETS, "STUB_PODMAN_IMAGE_MISSING" => "true")
     firewall = calls.index { _1.start_with?("machine ssh") }
     image = calls.index { _1.start_with?("image exists") }
     build = calls.index { _1.start_with?("build ") }
@@ -797,21 +1081,21 @@ class DbHelperAttachCredentialsTest < Minitest::Test
   end
 
   # A leftover session in the caller's environment reaches op only; attach's own podman calls drop it too.
-  def test_attach_hands_podman_no_op_variables
+  def test_wt_init_hands_podman_no_op_variables
     op_env_log = File.join(@temporary_directory, "podman-op-env.log")
-    attached, = attach_with_environment("GH-142", GATEWAY_SECRETS, "OP_SESSION_stub" => "session-sentinel", "STUB_PODMAN_OP_ENV_LOG" => op_env_log)
+    attached, = init_with_environment("GH-142", GATEWAY_SECRETS, "OP_SESSION_stub" => "session-sentinel", "STUB_PODMAN_OP_ENV_LOG" => op_env_log)
 
     assert attached.fetch(2).success?, attached.fetch(1)
     assert_equal [], File.readlines(op_env_log, chomp: true), "podman saw OP_* variables"
   end
 
   # The boundary: nothing after `--` can be read as a podman flag.
-  def test_attach_passes_the_boundary_just_before_the_image
-    attached, calls = attach_with_environment("GH-143", GATEWAY_SECRETS)
+  def test_wt_init_passes_the_boundary_just_before_the_image
+    attached, calls = init_with_environment("GH-143", GATEWAY_SECRETS)
     run = agent_run(calls)
 
     assert attached.fetch(2).success?, attached.fetch(1)
-    assert_match(/ -- pipelines-claude-matt-agent-amd64:\h{64}(?: GH-143)?\z/, run)
+    assert_match(/ -- pipelines-dev-agent-amd64:\h{64}\z/, run)
     assert_equal 1, run.scan(" -- ").size
   end
 
@@ -832,14 +1116,14 @@ class DbHelperAttachCredentialsTest < Minitest::Test
   end
 
   # Registers the worktree and attaches with the Environment set explicitly, as a user's shell would.
-  def attach_with_environment(identifier, secrets, extra = {})
-    attach_logging_podman(identifier, environment_for(secrets, extra))
+  def init_with_environment(identifier, secrets, extra = {})
+    init_logging_podman(identifier, environment_for(secrets, extra))
   end
 
   def launch_config_for(identifier, secrets)
-    attached, calls = attach_with_environment(identifier, secrets)
+    attached, calls = init_with_environment(identifier, secrets)
     assert attached.fetch(2).success?, attached.fetch(1)
-    calls.reverse.find { _1.start_with?("run ") && _1.include?("--interactive") }[/io\.pipelines\.sandbox\.launch-config=\S+/]
+    agent_run(calls)[/io\.pipelines\.sandbox\.launch-config=\S+/]
   end
 
   def podman_environment_log
@@ -857,53 +1141,53 @@ class DbHelperAttachCredentialsTest < Minitest::Test
   end
 end
 
-class DbHelperAttachGatewayTest < Minitest::Test
+class DbHelperWtInitGatewayTest < Minitest::Test
   include DbHelperTestSupport
 
-  def test_attach_reconciles_the_gateway_before_inspecting_the_container
-    attached, calls = attach_logging_podman("GH-150")
+  def test_wt_init_reconciles_the_gateway_before_inspecting_the_container
+    initiated, calls = init_logging_podman("GH-150")
     firewall = calls.index { _1.start_with?("machine ssh") }
     status_inspect = calls.index { _1.include?("inspect") && _1.include?(".State.Status") && _1.end_with?(agent_container_name) }
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     assert firewall, "the nft ruleset was never applied: #{calls}"
     assert status_inspect, "the container status was never inspected: #{calls}"
     assert_operator firewall, :<, status_inspect
   end
 
-  def test_attach_restart_and_running_paths_reconcile_first
-    attach_logging_podman("GH-151")
+  def test_the_restart_and_attach_paths_reconcile_first
+    init_logging_podman("GH-151")
     log = File.join(@temporary_directory, "podman.log")
 
     set_agent_status("exited")
     File.delete(log)
-    restarted = run_attach("GH-151", "STUB_PODMAN_LOG" => log)
+    restarted = run_wt_init("GH-151", "--no-attach", "STUB_PODMAN_LOG" => log)
     restart_calls = File.readlines(log, chomp: true)
 
     set_agent_status("running")
     File.delete(log)
-    reattached = run_attach("GH-151", "STUB_PODMAN_LOG" => log)
+    reattached = run_wt_attach("GH-151", "STUB_PODMAN_LOG" => log)
     attach_calls = File.readlines(log, chomp: true)
 
     assert restarted.fetch(2).success?, restarted.fetch(1)
     assert reattached.fetch(2).success?, reattached.fetch(1)
-    assert_applied_before(restart_calls, "start --interactive --attach #{agent_container_name}")
-    assert_applied_before(attach_calls, "attach #{agent_container_name}")
+    assert_applied_before(restart_calls) { _1 == "start #{agent_container_name}" }
+    assert_applied_before(attach_calls) { _1.start_with?("exec ") && _1.include?("claude-session") }
   end
 
-  def test_attach_launches_through_the_gateway
+  def test_wt_init_launches_through_the_gateway
     environment_log = File.join(@temporary_directory, "podman-env.log")
-    attached, calls = attach_logging_podman("GH-152", "STUB_PODMAN_ENV_LOG" => environment_log)
+    initiated, calls = init_logging_podman("GH-152", "STUB_PODMAN_ENV_LOG" => environment_log)
     run = agent_run(calls)
     environment = File.exist?(environment_log) ? File.read(environment_log).split("\0").to_h { _1.split("=", 2) } : {}
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     assert run, "the agent was not launched: #{calls}"
     [
       "--network pipelines-sandbox-net", "--dns=127.0.0.1", "--add-host sandbox-gateway:10.89.7.2",
       "--cap-drop ALL", "--cap-add CHOWN,DAC_OVERRIDE,FOWNER,FSETID", "--pids-limit 2048",
       "--security-opt no-new-privileges", "--restart=no", "--http-proxy=false",
-      "dst=/run/sandbox-ca.crt,ro"
+      "dst=/run/sandbox-ca.crt,ro", "--detach", "--init"
     ].each { assert_includes run, _1 }
     refute_includes run, "ca-key.pem"
     {
@@ -916,56 +1200,75 @@ class DbHelperAttachGatewayTest < Minitest::Test
 
   # Boxes used to receive the real PAT from gh-token. A leftover file must never
   # reach the agent or any podman call.
-  def test_attach_never_passes_a_leftover_gh_token_to_podman
+  def test_wt_init_never_passes_a_leftover_gh_token_to_podman
     SandboxFixtures.write_secret(File.join(@sandbox_state, "gh-token"), "github_pat_real\n")
     environment_log = File.join(@temporary_directory, "podman-env.log")
-    attached, calls = attach_logging_podman("GH-155", "STUB_PODMAN_ENV_LOG" => environment_log)
+    initiated, calls = init_logging_podman("GH-155", "STUB_PODMAN_ENV_LOG" => environment_log)
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     assert agent_run(calls), "the agent was not launched: #{calls}"
     refute_includes File.read(environment_log), "github_pat_real"
     refute_includes calls.join("\n"), "github_pat_real"
     assert_includes File.read(environment_log), "GH_TOKEN=github_pat_sandbox_phantom\0"
   end
 
-  def test_attach_no_longer_asks_host_gh_for_a_token
+  def test_wt_init_no_longer_asks_host_gh_for_a_token
     bin = File.join(@temporary_directory, "bin")
     FileUtils.mkdir_p(bin)
     File.write(File.join(bin, "gh"), "#!/usr/bin/env bash\necho \"$*\" >> \"#{@temporary_directory}/gh-calls\"\nexit 1\n")
     File.chmod(0o755, File.join(bin, "gh"))
     run_helper("register_worktree", "GH-153", worktree_root, "--ticket=GH-153")
 
-    attached = run_attach("GH-153", "PATH" => "#{bin}:#{STUB_BIN}:#{ENV.fetch("PATH")}")
+    initiated = run_wt_init("GH-153", "--no-attach", "PATH" => "#{bin}:#{STUB_BIN}:#{ENV.fetch("PATH")}")
 
-    assert attached.fetch(2).success?, attached.fetch(1)
+    assert initiated.fetch(2).success?, initiated.fetch(1)
     refute_path_exists File.join(@temporary_directory, "gh-calls")
-    refute_includes attached.fetch(1), "gh auth login"
+    refute_includes initiated.fetch(1), "gh auth login"
   end
 
-  def test_attach_launch_config_follows_the_ca_not_the_policy
-    attach_logging_podman("GH-154")
+  # A new CA replaces a stopped box; a gateway policy edit (not part of the agent's launch config) does not.
+  # A running box is never replaced under the user's feet: it is warned about.
+  def test_the_launch_config_follows_the_ca_not_the_policy
+    init_logging_podman("GH-154")
     first = agent_labels.fetch("io.pipelines.sandbox.launch-config")
 
     SandboxFixtures.write_ca(File.join(@sandbox_state, "ca"))
     @gateway_fingerprint = nil
-    attached = run_attach("GH-154")
+    set_agent_status("exited")
+    replaced = run_wt_init("GH-154", "--no-attach")
     second = agent_labels.fetch("io.pipelines.sandbox.launch-config")
 
-    assert attached.fetch(2).success?, attached.fetch(1)
-    refute_equal first, second, "a new CA must replace the agent"
+    assert replaced.fetch(2).success?, replaced.fetch(1)
+    refute_equal first, second, "a new CA must replace the stopped agent"
 
     log = File.join(@temporary_directory, "podman.log")
-    File.delete(log) # the earlier launches also logged a `run --interactive`
-    restarted = run_attach("GH-154", "STUB_PODMAN_LOG" => log, "STUB_GATEWAY_FINGERPRINT" => "policy-edited")
+    FileUtils.rm_f(log)
+    set_agent_status("exited")
+    restarted = run_wt_init("GH-154", "--no-attach", "STUB_PODMAN_LOG" => log, "STUB_GATEWAY_FINGERPRINT" => "policy-edited")
     calls = File.readlines(log, chomp: true)
 
     assert restarted.fetch(2).success?, restarted.fetch(1)
     assert_equal second, agent_labels.fetch("io.pipelines.sandbox.launch-config")
-    assert_nil agent_run(calls), "the agent must not be relaunched: #{calls}"
-    assert(calls.any? { _1.start_with?("start --interactive --attach") }, calls.inspect)
+    assert_nil agent_run(calls), "the agent must not be recreated: #{calls}"
+    assert_includes calls, "start #{agent_container_name}"
   end
 
-  def test_attach_refuses_to_launch_without_the_egress_prerequisites
+  def test_a_running_box_with_an_old_ca_is_warned_about_and_never_replaced
+    init_logging_podman("GH-156")
+    SandboxFixtures.write_ca(File.join(@sandbox_state, "ca"))
+    @gateway_fingerprint = nil
+    log = File.join(@temporary_directory, "podman.log")
+    FileUtils.rm_f(log)
+
+    initiated = run_wt_init("GH-156", "--no-attach", "STUB_PODMAN_LOG" => log)
+    calls = File.readlines(log, chomp: true)
+
+    assert initiated.fetch(2).success?, initiated.fetch(1)
+    assert_includes initiated.fetch(1), "wt-recreate"
+    assert_nil calls.find { _1.start_with?("run ", "rm ", "stop ", "start ", "container rm", "container stop") }, calls.inspect
+  end
+
+  def test_wt_init_refuses_to_launch_without_the_egress_prerequisites
     {
       "missing CA" => -> { FileUtils.rm_rf(File.join(@sandbox_state, "ca")) },
       "CA key readable by others" => -> { File.chmod(0o644, File.join(@sandbox_state, "ca", "ca-key.pem")) },
@@ -980,31 +1283,13 @@ class DbHelperAttachGatewayTest < Minitest::Test
       SandboxFixtures.install(@home_directory)
       environment = breakage.is_a?(Hash) ? breakage : (breakage.call && {})
 
-      attached, calls = attach_logging_podman(identifier, environment)
+      initiated, calls = init_logging_podman(identifier, environment)
 
-      refute attached.fetch(2).success?, "#{description}: attach must refuse"
+      refute initiated.fetch(2).success?, "#{description}: wt-init must refuse"
       assert_nil agent_run(calls), "#{description}: nothing may be launched"
-      refute run_helper("get_container_status", identifier, "--profile=claude-matt").fetch(2).success?, "#{description}: a refused attach must leave the registry unchanged"
+      refute run_helper("get_container_status", identifier).fetch(2).success?, "#{description}: a refused wt-init must leave the registry unchanged"
       File.delete(File.join(@temporary_directory, "podman.log")) if File.exist?(File.join(@temporary_directory, "podman.log"))
     end
-  end
-
-  def test_attach_refuses_the_reserved_sandbox_profile
-    run_helper("register_worktree", "GH-170", worktree_root, "--ticket=GH-170")
-
-    attached = run_attach("GH-170", "--profile=sandbox")
-
-    refute attached.fetch(2).success?
-    assert_includes attached.fetch(1), "reserved"
-  end
-
-  def test_recreate_worktree_refuses_the_reserved_sandbox_profile
-    run_helper("register_worktree", "GH-171", worktree_root, "--ticket=GH-171")
-
-    recreated = run_recreate("GH-171", "--profile=sandbox", "--dry-run")
-
-    refute recreated.fetch(2).success?
-    assert_includes recreated.fetch(1), "reserved"
   end
 
   def test_register_container_refuses_the_reserved_sandbox_profile
@@ -1027,13 +1312,13 @@ class DbHelperAttachGatewayTest < Minitest::Test
     }
   end
 
-  def assert_applied_before(calls, launch)
+  def assert_applied_before(calls, &action)
     firewall = calls.index { _1.start_with?("machine ssh") }
-    action = calls.index(launch)
+    index = calls.index(&action)
 
-    assert action, "expected `podman #{launch}`, got #{calls}"
+    assert index, "the expected podman call never happened: #{calls}"
     assert firewall, "the nft ruleset was never applied: #{calls}"
-    assert_operator firewall, :<, action
+    assert_operator firewall, :<, index
   end
 end
 
@@ -1272,6 +1557,21 @@ class DbHelperCleanupFinishedTest < Minitest::Test
     cleaned = cleanup_finished
 
     assert_match(/unpushed.*chore\/#{identifier}/i, cleaned)
+  end
+
+  def test_cleanup_finished_removes_the_dev_box_of_a_finished_worktree_and_its_volumes
+    register_issue_worktree("GH-304", sandbox_worktree_path("gh-304"))
+    register_container("GH-304")
+    run_helper("update_container_status", "GH-304", "finished")
+    container = "pipelines-dev-gh-304"
+    volumes = %W[#{container}-bundle-amd64 #{container}-node-modules-amd64 #{container}-home]
+
+    cleaned = cleanup_finished(nil, "STUB_PODMAN_LOG" => podman_log, "STUB_PODMAN_VOLUMES" => volumes.join(","))
+
+    assert_includes cleaned, "Cleaned up GH-304 (dev)."
+    assert_equal volumes.sort, podman_calls.grep(/\Avolume rm /).map { _1.split.last }.sort
+    assert_includes podman_calls.join("\n"), container
+    refute worktree_registered?("GH-304")
   end
 
   def test_cleanup_finished_removes_the_per_box_home_volume

@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# The one dev agent image: `tag` prints its full reference, `build` builds it.
+# The tag is a hash of this repository's image definition only (profiles/dev and
+# profiles/lib); the dependency files are build inputs, not part of the tag.
+
+usage() {
+  cat <<'USAGE'
+Usage: .sandbox/bin/sandbox-image tag
+       .sandbox/bin/sandbox-image build [--no-cache]
+
+tag    print the image reference, e.g. pipelines-dev-agent-amd64:<sha256>
+build  build it for linux/amd64. Gems and the pnpm store come from the
+       dependency files on origin/main (Gemfile, Gemfile.lock, package.json,
+       pnpm-lock.yaml, pnpm-workspace.yaml), never from a working tree or a clone.
+       --no-cache ignores the layer cache, which is how dependencies are refreshed.
+USAGE
+}
+
+fail() {
+  printf 'Error: %s\n' "$*" >&2
+  exit 1
+}
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+profile_dir="$primary_repo_root/.sandbox/profiles/dev"
+lib_dir="$primary_repo_root/.sandbox/profiles/lib"
+
+# Sandboxes run as amd64, under Rosetta on Apple Silicon. sqlite-vec ships its
+# Linux ARM gem tagged arm64-linux, which Linux Ruby (aarch64-linux) never
+# selects, so the app cannot bundle on native arm64. The architecture is part
+# of the image tag and of the volume names. Must match db_helper's SANDBOX_ARCH.
+sandbox_arch="amd64"
+sandbox_platform="linux/$sandbox_arch"
+dependency_files=(Gemfile Gemfile.lock package.json pnpm-lock.yaml pnpm-workspace.yaml)
+
+directory_fingerprint() {
+  local dir
+  for dir in "$@"; do
+    (cd "$dir" && find . -type f -exec sha256sum {} +)
+  done | LC_ALL=C sort | sha256sum | awk '{print $1}'
+}
+
+image_tag() {
+  [[ -f "$profile_dir/Containerfile" ]] || fail "Image definition not found: $profile_dir/Containerfile"
+  [[ -d "$lib_dir" ]] || fail "Shared profile library not found: $lib_dir"
+  printf 'pipelines-dev-agent-%s:%s\n' "$sandbox_arch" "$(directory_fingerprint "$profile_dir" "$lib_dir")"
+}
+
+build_image() {
+  local cache_flags=() file tag
+
+  for arg in "$@"; do
+    case "$arg" in
+      --no-cache) cache_flags=(--no-cache) ;;
+      *) usage >&2; exit 2 ;;
+    esac
+  done
+
+  tag="$(image_tag)"
+  git -C "$primary_repo_root" rev-parse --verify --quiet refs/remotes/origin/main >/dev/null \
+    || fail "origin/main is not available in $primary_repo_root; run: git fetch origin main"
+
+  # Global, not local: the EXIT trap runs after this function has returned.
+  deps_dir="$(mktemp -d)"
+  trap 'rm -rf "$deps_dir"' EXIT
+  for file in "${dependency_files[@]}"; do
+    git -C "$primary_repo_root" show "origin/main:$file" > "$deps_dir/$file" \
+      || fail "$file is not on origin/main"
+  done
+
+  printf 'Building agent image: %s\n' "$tag" >&2
+  podman build --platform "$sandbox_platform" --tag "$tag" \
+    "${cache_flags[@]+"${cache_flags[@]}"}" \
+    --file "$profile_dir/Containerfile" \
+    --build-context "lib=$lib_dir" \
+    --build-context "deps=$deps_dir" \
+    "$profile_dir"
+}
+
+case "${1:-}" in
+  tag) [[ $# -eq 1 ]] || { usage >&2; exit 2; }; image_tag ;;
+  build) shift; build_image "$@" ;;
+  -h|--help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

@@ -20,7 +20,9 @@ module DbHelper
   # pipelines-sandbox-* container and network names belong to the egress gateway.
   RESERVED_PROFILES = %w[sandbox].freeze
   CONTAINER_STATUSES = %w[created active finished].freeze
-  # Must match attach-worktree.
+  # The one agent box per worktree; legacy per-profile rows keep their own names.
+  DEV_PROFILE = 'dev'
+  # Must match wt-init and sandbox-image.
   SANDBOX_ARCH = 'amd64'
 
   LABEL_BRANCH_TYPES = {
@@ -115,7 +117,7 @@ module DbHelper
       raise Error, "Status must be one of: #{CONTAINER_STATUSES.join(', ')}."
     end
 
-    # Shared by attach, recreate and cleanup so all three target the exact same per-box volumes.
+    # Shared by wt-init, wt-recreate and cleanup so all three target the exact same per-box volumes.
     def box_volumes(container_name)
       unless container_name.match?(/\Apipelines-[a-z0-9]+(?:-[a-z0-9]+)*\z/)
         raise Error, "Invalid sandbox container name: #{container_name}"
@@ -129,7 +131,7 @@ module DbHelper
     end
 
     def not_registered_error(identifier, profile)
-      Error.new("No sandbox container is registered for #{identifier} (#{profile}). Run init-worktree first.")
+      Error.new("No sandbox container is registered for #{identifier} (#{profile}). Run wt-init first.")
     end
   end
 
@@ -359,7 +361,7 @@ module DbHelper
 
         database = Database.open
         record, missing_mapping = find_record(database, identifier, worktree)
-        raise Error, "No sandbox worktree is registered for #{missing_mapping}. Run init-worktree first." unless record
+        raise Error, "No sandbox worktree is registered for #{missing_mapping}. Run wt-init first." unless record
 
         ensure_clone(record)
         if volumes
@@ -375,15 +377,15 @@ module DbHelper
       private
 
       # Only a standalone clone is handed out. A path an agent could have
-      # forged, or a pre-#340 linked worktree, is refused here so attach and
-      # recreate need no checks of their own.
+      # forged, or a pre-#340 linked worktree, is refused here so wt-attach and
+      # wt-recreate need no checks of their own.
       def ensure_clone(record)
         identifier, path, = record
         case Worktree.classify(path)
         when :clone then nil
         when :legacy
           raise Error, "#{identifier} is a legacy linked worktree (#{path}). Push its branch, run cleanup_finished " \
-                       "or `git worktree remove` it, then run init-worktree again."
+                       "or `git worktree remove` it, then run wt-init again."
         when :missing then raise Error, "Registered worktree no longer exists: #{path}"
         else raise Error, "Refusing #{identifier}: #{path} is not a sandbox clone directly under .sandbox/worktrees."
         end
@@ -413,15 +415,15 @@ module DbHelper
       desc 'Register (or touch) the sandbox container lifecycle row for a worktree profile'
 
       argument :identifier, required: true, desc: 'GH-<number> or generated scratch name'
-      argument :profile, required: true, desc: 'Sandbox profile name'
+      argument :profile, required: false, default: DEV_PROFILE, desc: 'Sandbox profile name (default: dev)'
 
-      def call(identifier:, profile:, **)
+      def call(identifier:, profile: DEV_PROFILE, **)
         identifier = Container.validate_identifier(identifier)
         profile = Container.validate_profile(profile)
 
         database = Database.open
         unless database.get_first_value('SELECT 1 FROM worktrees WHERE identifier = ? LIMIT 1;', [ identifier ])
-          raise Error, "No sandbox worktree is registered for #{identifier}. Run init-worktree first."
+          raise Error, "No sandbox worktree is registered for #{identifier}. Run wt-init first."
         end
 
         database.execute(UPSERT_CONTAINER, [ identifier, profile ])
@@ -436,9 +438,9 @@ module DbHelper
       desc 'Get the current lifecycle status for a sandbox container'
 
       argument :identifier, required: true, desc: 'GH-<number> or generated scratch name'
-      option :profile, required: true, type: :string, desc: 'Sandbox profile name'
+      option :profile, type: :string, default: DEV_PROFILE, desc: 'Sandbox profile name (default: dev)'
 
-      def call(identifier:, profile:, **)
+      def call(identifier:, profile: DEV_PROFILE, **)
         identifier = Container.validate_identifier(identifier)
         profile = Container.validate_profile(profile)
         database = Database.open
@@ -459,9 +461,9 @@ module DbHelper
 
       argument :identifier, required: true, desc: 'GH-<number> or generated scratch name'
       argument :status, required: true, desc: 'created, active, or finished'
-      option :profile, required: true, type: :string, desc: 'Sandbox profile name'
+      option :profile, type: :string, default: DEV_PROFILE, desc: 'Sandbox profile name (default: dev)'
 
-      def call(identifier:, status:, profile:, **)
+      def call(identifier:, status:, profile: DEV_PROFILE, **)
         identifier = Container.validate_identifier(identifier)
         status = Container.validate_status(status)
         profile = Container.validate_profile(profile)
@@ -479,9 +481,9 @@ module DbHelper
       desc 'Get the host port forwarded to a sandbox container, allocating one on first use'
 
       argument :identifier, required: true, desc: 'GH-<number> or generated scratch name'
-      option :profile, required: true, type: :string, desc: 'Sandbox profile name'
+      option :profile, type: :string, default: DEV_PROFILE, desc: 'Sandbox profile name (default: dev)'
 
-      def call(identifier:, profile:, **)
+      def call(identifier:, profile: DEV_PROFILE, **)
         identifier = Container.validate_identifier(identifier)
         profile = Container.validate_profile(profile)
         database = Database.open
@@ -663,8 +665,8 @@ module DbHelper
         end
       end
 
-      # A concurrent attach that just built an image without starting its
-      # container yet can lose it here; that attach fails safely and a retry rebuilds.
+      # A concurrent wt-init that just built an image without starting its
+      # container yet can lose it here; that wt-init fails safely and a retry rebuilds.
       def remove_unused_agent_images
         tags = begin
           podman_lines('image', 'list', '--format', '{{.Repository}}:{{.Tag}}')

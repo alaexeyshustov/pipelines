@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# The shell of an editor's terminal (Zed): the clone's directory, a login zsh
+# with the image's zshrc (oh-my-zsh, robbyrussell, autosuggestions).
+cd -P "${SANDBOX_WORKSPACE:-$PWD}"
+export ZDOTDIR=/opt/sandbox-zsh
+exec zsh -l "$@"
