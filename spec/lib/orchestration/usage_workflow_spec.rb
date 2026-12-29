@@ -5,15 +5,6 @@ RSpec.describe Orchestration::UsageWorkflow do
   let(:step)     { create(:orchestration_step, pipeline:, name: "classify", position: 1) }
   let(:run)      { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
 
-  def stub_openai
-    stub_request(:post, "https://api.openai.com/v1/chat/completions").to_return(
-      status: 200, headers: { "Content-Type" => "application/json" },
-      body: { id: "c", object: "chat.completion", model: "gpt-4o-mini",
-              choices: [ { index: 0, message: { role: "assistant", content: "hi" }, finish_reason: "stop" } ],
-              usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }.to_json
-    )
-  end
-
   def ask
     RubyLLM.chat(model: "gpt-4o-mini", provider: :openai, assume_model_exists: true).ask("hello")
   end
@@ -45,7 +36,7 @@ RSpec.describe Orchestration::UsageWorkflow do
     end
 
     it "names the workflow after the pipeline and gives it the run id", :aggregate_failures do
-      stub_openai
+      stub_replies "hi"
 
       described_class.run(run) { ask }
 
@@ -63,7 +54,7 @@ RSpec.describe Orchestration::UsageWorkflow do
   describe ".step" do
     context "when called outside a run" do
       it "yields without a workflow, returns the block value and writes no step-stamped rows", :aggregate_failures do
-        stub_openai
+        stub_replies "hi"
 
         value = described_class.step(step) { ask && :value }
 
@@ -77,7 +68,7 @@ RSpec.describe Orchestration::UsageWorkflow do
     end
 
     it "stamps rows with the workflow and the step id and name" do
-      stub_openai
+      stub_replies "hi"
 
       described_class.run(run) { described_class.step(step) { ask } }
 
@@ -86,7 +77,7 @@ RSpec.describe Orchestration::UsageWorkflow do
     end
 
     it "reaches rows written in parallel Async::Helpers.with_semaphore children", :aggregate_failures do
-      stub_openai
+      stub_replies "hi"
 
       described_class.run(run) do
         described_class.step(step) { Async::Helpers.with_semaphore(concurrency: 2, items: [ 1, 2 ]) { ask } }
@@ -97,7 +88,7 @@ RSpec.describe Orchestration::UsageWorkflow do
     end
 
     it "reaches rows written in a nested semaphore inside a parallel child", :aggregate_failures do
-      stub_openai
+      stub_replies "hi"
 
       described_class.run(run) do
         described_class.step(step) do
@@ -112,7 +103,7 @@ RSpec.describe Orchestration::UsageWorkflow do
     end
 
     it "keeps the steps of one run apart", :aggregate_failures do
-      stub_openai
+      stub_replies "hi"
       other = create(:orchestration_step, pipeline:, name: "extract", position: 2)
 
       described_class.run(run) do

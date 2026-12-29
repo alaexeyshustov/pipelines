@@ -1,5 +1,4 @@
-# Mistral is stubbed at the WebMock level with a canned JSON response —
-# VCR is NOT used here, removing the "VCR cassette state inside a fiber" risk.
+# The model's reply is scripted (stub_replies); the script is process-wide, so it reaches the app server's thread.
 
 require "rails_helper"
 
@@ -31,22 +30,12 @@ RSpec.describe "Pipeline run flow", :js do
            step: step,
            action: classify_action,
            position: 1)
-    # No input_mapping needed — the WebMock stub fires regardless of request body.
+    # No input_mapping needed — the scripted reply answers whatever is asked.
   end
 
-  def stub_mistral_classification
-    stub_request(:post, %r{api\.mistral\.ai/v1/chat/completions}).to_return(
-      status: 200, headers: { "Content-Type" => "application/json" },
-      body: {
-        id: "cmpl-test", object: "chat.completion", model: "mistral-large-latest",
-        choices: [ {
-          index: 0, finish_reason: "stop",
-          message: { role: "assistant", content: '{"results":[{"id":"email-1","tags":["job","application"]}]}', tool_calls: nil }
-        } ],
-        usage: { prompt_tokens: 50, completion_tokens: 20, total_tokens: 70 }
-      }.to_json
-    )
-  end
+  def script_classification = stub_replies('{"results":[{"id":"email-1","tags":["job","application"]}]}')
+
+  def model_replies = Message.where(role: "assistant")
 
   def run_from_dialog
     visit orchestration_pipeline_path(pipeline)
@@ -58,16 +47,16 @@ RSpec.describe "Pipeline run flow", :js do
   end
 
   it "runs a pipeline through the dialog UI and completes it" do
-    mistral_stub = stub_mistral_classification
+    script_classification
     run_from_dialog
 
     expect(page).to have_content("Pipeline run triggered", wait: 5)
-    expect(mistral_stub).to have_been_requested.times(1)
+    expect(model_replies.count).to eq(1)
     expect(Orchestration::PipelineRun.last.status).to eq("completed")
   end
 
   it "shows the completed run in the run history" do
-    stub_mistral_classification
+    script_classification
     run_from_dialog
     expect(page).to have_content("Pipeline run triggered", wait: 5)
 
@@ -96,14 +85,14 @@ RSpec.describe "Pipeline run flow", :js do
                     output: { "results" => [] }, started_at: Time.zone.local(2026, 3, 1, 10), finished_at: completed_at)
       failed = create(:orchestration_action_run, pipeline_run: run, step_action: second_step_action, status: "failed",
                       error: "boom", finished_at: 50.minutes.ago)
-      mistral_stub = stub_mistral_classification
+      script_classification
 
       open_run_page(run)
       click_button "Resume"
 
       expect(page).to have_content("Completed", wait: 5)
       expect(run.reload).to have_attributes(status: "completed", error: nil)
-      expect(mistral_stub).to have_been_requested.times(1)
+      expect(model_replies.count).to eq(1)
       expect(done.reload).to have_attributes(status: "completed", finished_at: completed_at)
       expect(failed.reload.status).to eq("completed")
       expect(Orchestration::ActionRun.where(pipeline_run: run).count).to eq(2)
@@ -149,7 +138,7 @@ RSpec.describe "Pipeline run flow", :js do
     before { second_step_action }
 
     it "runs step 2 once step 1 completed and lists it in the history as a single-step run", :aggregate_failures do # rubocop:disable RSpec/ExampleLength
-      stub_mistral_classification
+      script_classification
       earlier = create(:orchestration_pipeline_run, pipeline: pipeline, status: "completed")
       create(:orchestration_action_run, pipeline_run: earlier, step_action: first_step_action,
                                         status: "completed", output: { "results" => [] })
