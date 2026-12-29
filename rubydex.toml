@@ -1,0 +1,5 @@
+# Rubydex workspace config (https://github.com/Shopify/rubydex). Built-in excludes already
+# cover .bundle, .claude, .git, .github, .ruby-lsp, .vscode, log, node_modules and tmp.
+# Gems live outside the workspace and stay indexed for constant resolution.
+[graph]
+exclude = [".sandbox/worktrees", ".agents/worktrees", "coverage", "storage"]

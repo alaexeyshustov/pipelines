@@ -5,7 +5,7 @@ FROM ruby:4.0.10-trixie
 
 ARG CLAUDE_CODE_VERSION=2.1.303
 ARG PI_VERSION=1.5.0
-ARG RUBYDEX_VERSION=0.2.7
+ARG RUBYDEX_VERSION=0.4.4
 
 COPY --from=node /usr/local /usr/local
 

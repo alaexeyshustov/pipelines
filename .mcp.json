@@ -2,8 +2,8 @@
   "mcpServers": {
     "rubydex": {
       "type": "stdio",
-      "command": "${HOME}/.cargo/bin/rubydex_mcp",
-      "args": [],
+      "command": "bundle",
+      "args": ["exec", "rdx", "mcp"],
       "env": {}
     }
   }
