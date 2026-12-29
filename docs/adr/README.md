@@ -31,3 +31,4 @@
 | 0023 | [Ingestion steps in the pipeline](0023-ingestion-steps-in-pipeline.md) | Accepted (numbered 0018 until GH #421) |
 | 0024 | [LLM tool sandboxing and untrusted input](0024-llm-tool-sandboxing-and-untrusted-input.md) | Accepted |
 | 0025 | [Google OAuth tokens in an encrypted table](0025-google-oauth-tokens-in-an-encrypted-table.md) | Accepted |
+| 0026 | [rubydex for agent navigation; `rdx lint` and `dead_code` stay manual](0026-rubydex-for-agents-lint-and-dead-code-manual.md) | Accepted |
