@@ -49,14 +49,18 @@ if [[ -n "${TERM:-}" ]] && ! infocmp "$TERM" >/dev/null 2>&1; then
   export TERM=xterm-256color
 fi
 
+# pi-mcp-adapter skips unapproved project servers (.mcp.json: rubydex) and
+# nobody answers its prompt in a box; --mcp-project-servers allow admits them
+# while Pi trusts the project, without saving an approval.
+
 # Resume the last conversation for this directory when one is saved; otherwise
 # start fresh with the issue overview (see has_saved_conversation).
 if has_saved_conversation pi; then
-  exec pi --continue
+  exec pi --mcp-project-servers allow --continue
 fi
 
 if [[ "$ticket" =~ ^GH-([0-9]+)$ ]]; then
-  exec pi "Make an overview of GitHub issue #${BASH_REMATCH[1]} (use \`gh issue view ${BASH_REMATCH[1]} --comments\`)."
+  exec pi --mcp-project-servers allow "Make an overview of GitHub issue #${BASH_REMATCH[1]} (use \`gh issue view ${BASH_REMATCH[1]} --comments\`)."
 fi
 
-exec pi
+exec pi --mcp-project-servers allow
