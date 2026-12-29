@@ -24,12 +24,7 @@ RSpec.describe "RubyLLM monitoring of workflow events", type: :request do
   end
 
   it "still records a regular LLM request" do
-    stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_return(
-      status: 200, headers: { "Content-Type" => "application/json" },
-      body: { id: "cmpl-test", object: "chat.completion", model: "mistral-large-latest",
-              choices: [ { index: 0, message: { role: "assistant", content: "hi" }, finish_reason: "stop" } ],
-              usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }.to_json
-    )
+    stub_replies "hi"
 
     expect {
       RubyLLM.chat(model: "mistral-large-latest", provider: :mistral).ask("hello")
