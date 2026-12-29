@@ -38,44 +38,33 @@ RSpec.describe Evaluation::Sampler do
 
   let(:final_output) { '{"results":[{"id":"1","tags":["job"]}]}' }
 
-  let(:mistral_tool_call_response) do
-    {
-      id: "chatcmpl-1", object: "chat.completion", model: "mistral-large-latest",
-      choices: [ {
-        index: 0,
-        message: {
-          role: "assistant", content: nil,
-          tool_calls: [ { id: "call_abc", type: "function",
-                          function: { name: "temp_file",
-                                      arguments: { action: "write", filename: "output.txt", content: "data" }.to_json } } ]
-        },
-        finish_reason: "tool_calls"
-      } ],
-      usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 }
-    }
-  end
-
-  let(:mistral_final_response) do
-    {
-      id: "chatcmpl-2", object: "chat.completion", model: "mistral-large-latest",
-      choices: [ {
-        index: 0,
-        message: { role: "assistant", content: final_output },
-        finish_reason: "stop"
-      } ],
-      usage: { prompt_tokens: 150, completion_tokens: 30, total_tokens: 180 }
-    }
-  end
+  # Each scripted reply reports one input token, one output token and this cost.
+  let(:replies) { [ tool_call(:temp_file, action: "write", filename: "output.txt", content: "data"), final_output ] }
 
   before do
     orchestration_agent
     step_action
-    stub_request(:post, "https://api.mistral.ai/v1/chat/completions")
-      .to_return(
-        { status: 200, body: mistral_tool_call_response.to_json, headers: { "Content-Type" => "application/json" } }
-      ).then.to_return(
-        { status: 200, body: mistral_final_response.to_json, headers: { "Content-Type" => "application/json" } }
-      )
+    stub_replies(*replies, cost: 0.01) if replies.any?
+  end
+
+  # Registry pricing and RubyLLM's transport retry work on a parsed provider response, which scripted replies skip,
+  # so the examples about them set `replies` to [] and stub the chat endpoint instead.
+  def completion(model, message, prompt_tokens, completion_tokens)
+    { status: 200, headers: { "Content-Type" => "application/json" },
+      body: { id: "chatcmpl-#{SecureRandom.hex(4)}", object: "chat.completion", model:,
+              choices: [ { index: 0, message: { role: "assistant", **message },
+                           finish_reason: message[:tool_calls] ? "tool_calls" : "stop" } ],
+              usage: { prompt_tokens:, completion_tokens:, total_tokens: prompt_tokens + completion_tokens } }.to_json }
+  end
+
+  def tool_call_message(name, arguments)
+    { content: nil, tool_calls: [ { id: "call_#{name}", type: "function", function: { name:, arguments: arguments.to_json } } ] }
+  end
+
+  def mistral_cost(input, output)
+    price = RubyLLM.models.find("mistral-large-latest").pricing.text_tokens.standard
+    rates = [ price.input_per_million, price.output_per_million ].map { |rate| BigDecimal(rate.to_s) }
+    ((input * rates.first) + (output * rates.last)) / 1_000_000
   end
 
   describe ".call" do
@@ -109,40 +98,34 @@ RSpec.describe Evaluation::Sampler do
       expect(sample.output).to eq(final_output)
     end
 
-    it "stores the agent's non-cached input and output tokens summed over both calls" do
-      expect(sample).to have_attributes(input_tokens: 250, output_tokens: 50)
+    it "stores the agent's input and output tokens summed over both calls" do
+      expect(sample).to have_attributes(input_tokens: 2, output_tokens: 2)
     end
 
     it "stores the trial duration as non-negative integer milliseconds" do
       expect(sample.duration_ms).to be_an(Integer).and be >= 0
     end
 
-    it "stores the agent cost as a BigDecimal when the model has registry pricing" do
-      expect(sample.cost).to be_a(BigDecimal).and be > 0
+    it "stores the agent cost summed over both calls as a BigDecimal" do
+      expect(sample.cost).to be_a(BigDecimal).and eq(BigDecimal("0.02"))
     end
 
     # A dropped connection is retried by RubyLLM and recorded as a failed usage entry with no tokens (cost nil),
     # which makes Trial#task_cost.total nil. (A plain HTTP 500 is recorded with zero tokens, so it does not.)
     context "when a provider attempt failed before the call that succeeded" do
-      let(:json) { { "Content-Type" => "application/json" } }
+      let(:replies) { [] }
 
       before do
+        write_call = tool_call_message("temp_file", action: "write", filename: "output.txt", content: "data")
         stub_request(:post, "https://api.mistral.ai/v1/chat/completions")
           .to_raise(Faraday::ConnectionFailed.new("connection dropped after the request was sent"))
-          .then.to_return({ status: 200, body: mistral_tool_call_response.to_json, headers: json })
-          .then.to_return({ status: 200, body: mistral_final_response.to_json, headers: json })
+          .then.to_return(completion("mistral-large-latest", write_call, 100, 20))
+          .then.to_return(completion("mistral-large-latest", { content: final_output }, 150, 30))
       end
 
       it "prices only the succeeded attempts, so the failed one does not nil the cost" do
-        expected = BigDecimal("0")
-        price = RubyLLM.models.find("mistral-large-latest").pricing.text_tokens.standard
-        [ [ 100, 20 ], [ 150, 30 ] ].each do |input, output|
-          expected += ((BigDecimal(input.to_s) * BigDecimal(price.input_per_million.to_s)) +
-                       (BigDecimal(output.to_s) * BigDecimal(price.output_per_million.to_s))) / 1_000_000
-        end
-
         expect(sample).to have_attributes(input_tokens: 250, output_tokens: 50)
-        expect(sample.cost).to be_a(BigDecimal).and eq(expected)
+        expect(sample.cost).to be_a(BigDecimal).and eq(mistral_cost(100, 20) + mistral_cost(150, 30))
       end
     end
 
@@ -151,13 +134,11 @@ RSpec.describe Evaluation::Sampler do
         create(:evaluation_experiment, prompt: classify_prompt, sample_model: "ollama/qwen3")
       end
 
+      let(:replies) { [] }
+
       before do
-        stub_request(:post, "#{RubyLLM.config.ollama_api_base}/chat/completions").to_return(
-          status: 200, headers: { "Content-Type" => "application/json" },
-          body: { id: "chatcmpl-3", object: "chat.completion", model: "qwen3",
-                  choices: [ { index: 0, message: { role: "assistant", content: final_output }, finish_reason: "stop" } ],
-                  usage: { prompt_tokens: 40, completion_tokens: 8, total_tokens: 48 } }.to_json
-        )
+        stub_request(:post, "#{RubyLLM.config.ollama_api_base}/chat/completions")
+          .to_return(completion("qwen3", { content: final_output }, 40, 8))
       end
 
       it "stores nil cost but keeps tokens and duration" do
@@ -169,61 +150,45 @@ RSpec.describe Evaluation::Sampler do
     # Emails::ClassifyTool asks a separate classifier chat from inside execute. The evaluation runner counts every
     # usage event raised during the task (task_tokens, duration), so the stored cost must cover that call too.
     context "when a tool makes its own LLM request on a separate chat" do
-      let(:json) { { "Content-Type" => "application/json" } }
       let(:orchestration_agent) do
         create(:orchestration_agent, name: "Emails::ClassifyAgent", model: "mistral-large-latest",
                                      tools: [ "Emails::ClassifyTool" ])
       end
-      let(:classify_tool_call_response) do
-        mistral_tool_call_response.deep_merge(
-          choices: [ { message: { tool_calls: [ { id: "call_abc", type: "function",
-                                                  function: { name: "classify_emails",
-                                                              arguments: { emails: [ { id: "1", subject: "Job offer" } ] }.to_json } } ] } } ]
-        )
-      end
-      let(:nested_response) do
-        { id: "chatcmpl-nested", object: "chat.completion", model: "mistral-large-latest",
-          choices: [ { index: 0, message: { role: "assistant", content: final_output }, finish_reason: "stop" } ],
-          usage: { prompt_tokens: 70, completion_tokens: 9, total_tokens: 79 } }
-      end
-
-      def call_cost(input, output)
-        price = RubyLLM.models.find("mistral-large-latest").pricing.text_tokens.standard
-        rates = [ price.input_per_million, price.output_per_million ].map { |rate| BigDecimal(rate.to_s) }
-        ((input * rates.first) + (output * rates.last)) / 1_000_000
-      end
-
-      before do
-        stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_return(
-          { status: 200, body: classify_tool_call_response.to_json, headers: json },
-          { status: 200, body: nested_response.to_json, headers: json },
-          { status: 200, body: mistral_final_response.to_json, headers: json }
-        )
-      end
+      # Outer tool call, the classifier's own reply, then the outer final answer.
+      let(:replies) { [ tool_call(:classify_emails, emails: [ { id: "1", subject: "Job offer" } ]), final_output, final_output ] }
 
       it "stores a cost covering the outer agent's calls and the nested call, matching the stored tokens" do
-        expect(sample).to have_attributes(input_tokens: 100 + 70 + 150, output_tokens: 20 + 9 + 30)
-        expect(sample.cost).to eq(call_cost(100, 20) + call_cost(70, 9) + call_cost(150, 30))
+        expect(sample).to have_attributes(input_tokens: 3, output_tokens: 3)
+        expect(sample.cost).to eq(BigDecimal("0.03"))
       end
+    end
+
+    # Prices come from the model registry, so this one needs a parsed provider response per model.
+    context "when a tool's own LLM request runs on an unpriced model" do
+      let(:orchestration_agent) do
+        create(:orchestration_agent, name: "Emails::ClassifyAgent", model: "mistral-large-latest",
+                                     tools: [ "Emails::ClassifyTool" ])
+      end
+      let(:replies) { [] }
 
       # EmailsClassifier fixes its model when the class loads, so a Setting change in the example would come too late.
-      def use_ollama_classifier
+      before do
         stub_const("OllamaClassifier", Class.new(Orchestration::Agents::EmailsClassifier))
         LlmModels.ref("ollama/qwen3").declare_on(OllamaClassifier)
         stub_const("Orchestration::ToolResolver::REGISTRY",
                    Orchestration::ToolResolver::REGISTRY.merge(
                      "Emails::ClassifyTool" => Emails::ClassifyTool.with_classifier(OllamaClassifier)
                    ).freeze)
+        classify_call = tool_call_message("classify_emails", emails: [ { id: "1", subject: "Job offer" } ])
         stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_return(
-          { status: 200, body: classify_tool_call_response.to_json, headers: json },
-          { status: 200, body: mistral_final_response.to_json, headers: json }
+          completion("mistral-large-latest", classify_call, 100, 20),
+          completion("mistral-large-latest", { content: final_output }, 150, 30)
         )
       end
 
-      it "stores nil cost when the nested call runs on an unpriced model, since part of the cost is unknown" do
-        use_ollama_classifier
+      it "stores nil cost, since part of the cost is unknown" do
         ollama = stub_request(:post, "#{RubyLLM.config.ollama_api_base}/chat/completions")
-                 .to_return(status: 200, headers: json, body: nested_response.merge(model: "qwen3").to_json)
+                 .to_return(completion("qwen3", { content: final_output }, 70, 9))
 
         expect(sample.cost).to be_nil
         expect(ollama).to have_been_requested
@@ -274,22 +239,7 @@ RSpec.describe Evaluation::Sampler do
                tools: [ "Records::ReadRowsTool" ])
       end
 
-      let(:mistral_tool_call_response) do
-        {
-          id: "chatcmpl-1", object: "chat.completion", model: "mistral-large-latest",
-          choices: [ {
-            index: 0,
-            message: {
-              role: "assistant", content: nil,
-              tool_calls: [ { id: "call_abc", type: "function",
-                              function: { name: "read_rows",
-                                          arguments: { table: "emails", filters: {} }.to_json } } ]
-            },
-            finish_reason: "tool_calls"
-          } ],
-          usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 }
-        }
-      end
+      let(:replies) { [ tool_call(:read_rows, table: "emails", filters: {}), final_output ] }
 
       it "does not return the sentinel for read-only tools" do
         expect(sample.tool_calls.first["result"]).not_to eq("[write tool blocked during sampling]")
@@ -312,20 +262,10 @@ RSpec.describe Evaluation::Sampler do
                input: { "emails" => [ { "id" => "msg_unlisted", "provider" => "gmail" } ] })
       end
 
-      def tool_call_response(call_id, name, arguments)
-        {
-          id: "chatcmpl-#{call_id}", object: "chat.completion", model: "mistral-large-latest",
-          choices: [ {
-            index: 0,
-            message: {
-              role: "assistant", content: nil,
-              tool_calls: [ { id: call_id, type: "function",
-                              function: { name: name, arguments: arguments.to_json } } ]
-            },
-            finish_reason: "tool_calls"
-          } ],
-          usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 }
-        }
+      let(:replies) do
+        [ tool_call(:add_labels, provider: "gmail", message_id: "msg_unlisted", label_ids: [ "STARRED" ]),
+          tool_call(:get_email, provider: "gmail", message_id: "msg_unlisted"),
+          final_output ]
       end
 
       before do
@@ -333,12 +273,6 @@ RSpec.describe Evaluation::Sampler do
           .to_return(status: 200, body: gmail_message_json(id: "msg_unlisted"), headers: { "Content-Type" => "application/json" })
         stub_request(:post, %r{gmail\.googleapis\.com/gmail/v1/users/me/messages/msg_unlisted/modify})
           .to_return(status: 200, body: { id: "msg_unlisted", labelIds: [ "STARRED" ] }.to_json, headers: { "Content-Type" => "application/json" })
-        responses = [
-          tool_call_response("call_1", "add_labels", { provider: "gmail", message_id: "msg_unlisted", label_ids: [ "STARRED" ] }),
-          tool_call_response("call_2", "get_email", { provider: "gmail", message_id: "msg_unlisted" }),
-          mistral_final_response
-        ].map { |body| { status: 200, body: body.to_json, headers: { "Content-Type" => "application/json" } } }
-        stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_return(*responses)
       end
 
       it "still blocks the write tool with the sentinel" do
@@ -356,26 +290,7 @@ RSpec.describe Evaluation::Sampler do
     end
 
     context "when the agent returns output without calling any tools" do
-      let(:mistral_no_tool_response) do
-        {
-          id: "chatcmpl-1", object: "chat.completion", model: "mistral-large-latest",
-          choices: [ {
-            index: 0,
-            message: { role: "assistant", content: final_output },
-            finish_reason: "stop"
-          } ],
-          usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 }
-        }
-      end
-
-      before do
-        stub_request(:post, "https://api.mistral.ai/v1/chat/completions")
-          .to_return(
-            status: 200,
-            body: mistral_no_tool_response.to_json,
-            headers: { "Content-Type" => "application/json" }
-          )
-      end
+      let(:replies) { [ final_output ] }
 
       it "creates the sample with an empty tool_calls array" do
         expect(sample.tool_calls).to eq([])
