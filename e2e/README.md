@@ -29,7 +29,7 @@ OLLAMA_API_BASE=http://localhost:11434/v1 pnpm e2e email-ingestion-run   # OLLAM
 
 The classifier (`RubyLLM::Judge`) needs a decision model (Clef); a chat model such as `qwen3:8b` is rejected.
 
-The expected emails and attachments come from `fixtures/mailbox.json` (the messages of both mailboxes in the run's date range), so adding a message there needs no change to the spec. After the run the spec checks, in the UI: no item `failed` in the classify, embed and ingest outputs, as many embedded as tagged emails and documents, one `/emails` row per message with status `tagged` or `untagged`, and `/documents` listing exactly the attachments of the tagged emails. Which tags the model picks varies and is not checked.
+The expected emails and attachments come from `fixtures/mailbox.json` (the messages of both mailboxes in the run's date range), so adding a message there needs no change to the spec. After the run the spec checks, in the UI: no item `failed` in the classify, embed and ingest outputs, as many embedded as tagged emails and documents, one `/emails` row per message with status `tagged` or `untagged`, and `/documents` listing exactly the attachments of the tagged emails. Each compared list must also be non-empty (`support/assertions.ts`, `nonEmpty`), so an empty fixture or date range fails instead of passing as `[]` equal to `[]`. The run must therefore tag at least one email with an attachment and at least one document. Which tags the model picks varies and is not checked.
 
 ## Screenshots
 

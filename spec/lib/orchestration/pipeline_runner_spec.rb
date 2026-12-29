@@ -17,6 +17,12 @@ RSpec.describe Orchestration::PipelineRunner do
     msg
   end
 
+  # Runs the real agent loop (model, schema, provider errors) on scripted replies instead of stub_agent.
+  def script_agent(*replies)
+    allow(RubyLLM::Agent).to receive(:new).and_call_original
+    stub_replies(*replies)
+  end
+
   before do
     allow(RubyLLM::Agent).to receive(:new).and_return(stub_agent)
     allow(stub_agent).to receive_messages(ask: build_message("classification result"), chat: create(:chat))
@@ -411,8 +417,7 @@ RSpec.describe Orchestration::PipelineRunner do
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
         allow(Rails.logger).to receive(:error)
-        allow(stub_agent).to receive(:with_model).and_return(stub_agent)
-        allow(stub_agent).to receive(:ask).and_raise(RubyLLM::Error.new("An unknown error occurred", response: response))
+        script_agent RubyLLM::Error.new("An unknown error occurred", response: response)
       end
 
       it "persists structured provider diagnostics on the action run" do
@@ -466,8 +471,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        allow(stub_agent).to receive(:with_model).and_return(stub_agent)
-        allow(stub_agent).to receive(:ask).and_raise(RubyLLM::ConnectionError.new("execution expired"))
+        script_agent RubyLLM::ConnectionError.new("execution expired")
       end
 
       it "persists transport diagnostics" do
@@ -588,7 +592,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        allow(stub_agent).to receive_messages(with_schema: stub_agent, ask: build_message("I need more information."))
+        script_agent "I need more information."
       end
 
       it 'marks the ActionRun as failed with invalid model output diagnostics' do
@@ -624,7 +628,7 @@ RSpec.describe Orchestration::PipelineRunner do
     context 'when the agent returns a JSON array string and no output_schema is expected' do
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        allow(stub_agent).to receive(:ask).and_return(build_message("[1,2,3]"))
+        script_agent "[1,2,3]"
       end
 
       it 'treats the parseable non-object as unstructured and wraps the raw string' do
@@ -638,7 +642,7 @@ RSpec.describe Orchestration::PipelineRunner do
     context 'when the agent returns a JSON scalar string and no output_schema is expected' do
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        allow(stub_agent).to receive(:ask).and_return(build_message("42"))
+        script_agent "42"
       end
 
       it 'treats the parseable number as unstructured and wraps the raw string' do
@@ -658,7 +662,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        allow(stub_agent).to receive_messages(with_schema: stub_agent, ask: build_message("[1,2,3]"))
+        script_agent "[1,2,3]"
       end
 
       it 'rejects the non-object JSON with invalid model output diagnostics' do
@@ -680,10 +684,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        generic_agent = RubyLLM::Agent.allocate
-        allow(generic_agent).to receive(:chat).and_return(create(:chat))
-        allow(RubyLLM::Agent).to receive(:new).and_return(generic_agent)
-        allow(generic_agent).to receive_messages(with_schema: generic_agent, ask: build_message({ "result" => "not an array" }))
+        script_agent '{"result":"not an array"}'
       end
 
       it 'marks the ActionRun as failed with a schema error from the agent record' do
@@ -705,10 +706,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        allow(stub_agent).to receive_messages(
-          with_schema: stub_agent,
-          ask: build_message({ "result" => [ { "id" => 1 } ] })
-        )
+        script_agent '{"result":[{"id":1}]}'
       end
 
       it 'marks the ActionRun as completed with the parsed JSON result' do
@@ -739,7 +737,7 @@ RSpec.describe Orchestration::PipelineRunner do
 
       before do
         create(:orchestration_step_action, step: step1, action: action, position: 1)
-        allow(stub_agent).to receive_messages(with_schema: stub_agent, ask: build_message('{"x":1}'))
+        script_agent '{"x":1}'
       end
 
       it 'wraps output in { "result" => ... } because an empty hash is not present?' do
@@ -2168,16 +2166,7 @@ RSpec.describe Orchestration::PipelineRunner do
     let(:step_two) { add_step(2) }
     let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
 
-    def stub_openai
-      stub_request(:post, "https://api.openai.com/v1/chat/completions").to_return(
-        status: 200, headers: { "Content-Type" => "application/json" },
-        body: { id: "c", object: "chat.completion", model: "gpt-4o-mini",
-                choices: [ { index: 0, message: { role: "assistant", content: "hi" }, finish_reason: "stop" } ],
-                usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }.to_json
-      )
-    end
-
-    # The executor makes one real (stubbed over HTTP) chat call, as an agent action does.
+    # The executor makes one real (scripted) chat call, as an agent action does.
     def ask_in_executor
       allow(sync).to receive(:call) do |**input|
         calls << input
@@ -2191,7 +2180,7 @@ RSpec.describe Orchestration::PipelineRunner do
     def rows = RubyLLM::ActiveRecord::Usage.order(:id)
 
     before do
-      stub_openai
+      stub_replies "hi"
       ask_in_executor
     end
 

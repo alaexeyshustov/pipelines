@@ -13,14 +13,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
     ]
   end
 
-  let(:llm_response_body) do
-    {
-      id: "cmpl-test", object: "chat.completion",
-      model: "gpt-5.4",
-      choices: [ { index: 0, message: { role: "assistant", content: JSON.generate(generated_inputs) }, finish_reason: "stop" } ],
-      usage: { prompt_tokens: 150, completion_tokens: 80, total_tokens: 230 }
-    }.to_json
-  end
+  let(:reply) { JSON.generate(generated_inputs) }
 
   let(:params) { { draft_token: draft_token, agent_name: agent_name, dataset_name: "Synthetic emails v1", count: 3 } }
 
@@ -28,9 +21,10 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
     instructions = "You are an email classifier. Classify emails."
     create(:orchestration_prompt, name: agent_name, system_prompt: instructions)
 
-    stub_request(:post, %r{api\.openai\.com})
-      .to_return(status: 200, body: llm_response_body, headers: { "Content-Type" => "application/json" })
+    stub_replies reply
   end
+
+  def sent_text = sent_texts.join("\n")
 
   describe "#perform" do
     it "creates a Evaluation::Dataset with the given name" do
@@ -83,20 +77,14 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
     it "sends agent instructions in the LLM request" do
       described_class.perform_now(**params)
 
-      expect(WebMock).to(have_requested(:post, %r{api\.openai\.com}).with { |req|
-        body = JSON.parse(req.body)
-        body["messages"].any? { |m| m["content"].to_s.include?("You are an email classifier. Classify emails.") }
-      })
+      expect(sent_text).to include("You are an email classifier. Classify emails.")
     end
 
     context "when optional hints are provided" do
       it "includes hints in the LLM user message" do
         described_class.perform_now(**params, hints: "focus on spam")
 
-        expect(WebMock).to(have_requested(:post, %r{api\.openai\.com}).with { |req|
-          body = JSON.parse(req.body)
-          body["messages"].any? { |m| m["content"].to_s.include?("focus on spam") }
-        })
+        expect(sent_text).to include("focus on spam")
       end
     end
 
@@ -118,10 +106,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
       it "includes few-shot samples in the LLM user message" do
         described_class.perform_now(**params)
 
-        expect(WebMock).to(have_requested(:post, %r{api\.openai\.com}).with { |req|
-          body = JSON.parse(req.body)
-          body["messages"].any? { |m| m["content"].to_s.include?("few-shot") }
-        })
+        expect(sent_text).to include("few-shot")
       end
     end
 
@@ -175,16 +160,10 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
         create(:evaluation_dataset_sample, dataset: file_dataset, input: { "subject" => "File sample" }, source_run_id: 13)
       end
 
-      def user_message
-        text = nil
-        WebMock.assert_requested(:post, %r{api\.openai\.com}) { |req| text = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }.join("\n") }
-        text
-      end
-
       it "uses only active samples of the db dataset that came from a run" do
         described_class.perform_now(**params)
 
-        expect(user_message).to include("Kept sample").and(satisfy { |t| %w[Retired Synthetic File].none? { |w| t.include?("#{w} sample") } })
+        expect(sent_text).to include("Kept sample").and(satisfy { |t| %w[Retired Synthetic File].none? { |w| t.include?("#{w} sample") } })
       end
 
       it "records the run ids of the few-shots it used" do
@@ -346,14 +325,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
     end
 
     context "when LLM returns invalid JSON" do
-      let(:llm_response_body) do
-        {
-          id: "cmpl-test", object: "chat.completion",
-          model: "gpt-5.4",
-          choices: [ { index: 0, message: { role: "assistant", content: "not json" }, finish_reason: "stop" } ],
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }
-        }.to_json
-      end
+      let(:reply) { "not json" }
 
       it "does not create any records" do
         expect {
@@ -379,11 +351,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
     end
 
     describe "count" do
-      def user_message_count
-        messages = nil
-        WebMock.assert_requested(:post, %r{api\.openai\.com}) { |req| messages = JSON.parse(req.body)["messages"] }
-        messages.filter_map { |m| m["content"].to_s[/## Number of examples to generate\n(\S+)/, 1] }.first
-      end
+      def user_message_count = sent_text[/## Number of examples to generate\n(\S+)/, 1]
 
       { 0 => "1", -5 => "1", "0" => "1", "-5" => "1", "abc" => "20", "" => "20", nil => "20",
         "10.5" => "20", "010" => "10", "10000" => "50", 10_000 => "50", "7" => "7" }.each do |count, expected|
@@ -396,13 +364,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
     end
 
     describe "hints" do
-      def hints_in_prompt
-        text = nil
-        WebMock.assert_requested(:post, %r{api\.openai\.com}) do |req|
-          text = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }.join("\n")
-        end
-        text[/## Additional hints\n(.*?)(\n\n##|\z)/m, 1]
-      end
+      def hints_in_prompt = sent_text[/## Additional hints\n(.*?)(\n\n##|\z)/m, 1]
 
       it "truncates hints to 1000 characters" do
         described_class.perform_now(**params, hints: "h" * 1500)
@@ -432,7 +394,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
       it "does not call the LLM" do
         described_class.perform_now(**params, agent_name: "Not::AnAgent")
 
-        expect(WebMock).not_to have_requested(:post, %r{api\.openai\.com})
+        expect(asked_chats).to be_empty
       end
     end
 
@@ -447,14 +409,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
     end
 
     context "when LLM returns a non-array JSON value" do
-      let(:llm_response_body) do
-        {
-          id: "cmpl-test", object: "chat.completion",
-          model: "gpt-5.4",
-          choices: [ { index: 0, message: { role: "assistant", content: '{"not":"array"}' }, finish_reason: "stop" } ],
-          usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 }
-        }.to_json
-      end
+      let(:reply) { '{"not":"array"}' }
 
       it "updates WizardDraft payload with error status" do
         described_class.perform_now(**params)

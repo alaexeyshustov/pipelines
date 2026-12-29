@@ -20,5 +20,5 @@ Run Ollama (`OLLAMA_API_BASE`, default `http://localhost:11434/v1`; `OLLAMA_API_
 
 ## Live tests (`LLM_TEST_BACKEND=ollama`)
 `LLM_TEST_BACKEND=ollama bundle exec rspec` runs `:llm`-tagged specs against local Ollama (`OLLAMA_TEST_MODEL`, default `qwen3`; `spec/support/llm_test_backend.rb`).
-- Routes `LlmModels.*` to `ollama/$OLLAMA_TEST_MODEL`, clears `EVALUATION_FALLBACK_MODELS`, bypasses VCR/WebMock for Ollama while raising on hosted LLM requests (Gmail/GitHub cassettes still replay).
+- Routes `LlmModels.*` to `ollama/$OLLAMA_TEST_MODEL`, clears `EVALUATION_FALLBACK_MODELS`, bypasses VCR/WebMock for Ollama while raising on hosted LLM requests (Gmail/GitHub cassettes still replay), and skips `stub_replies` scripts in `:llm` examples.
 - Unreachable Ollama, unpulled model, or unsupported structured output (e.g. `501` on MLX) skips examples; assertions check output shape only (`LlmTestBackend.live?`). Default `bundle exec rspec` stays offline.

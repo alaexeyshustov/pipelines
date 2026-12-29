@@ -33,17 +33,7 @@ RSpec.describe Orchestration::ActionExecutor do
       create(:orchestration_action_run, pipeline_run: pipeline_run, step_action: step_action, status: "pending", input: { "emails" => [] })
     end
 
-    before do
-      stub_request(:post, "https://api.mistral.ai/v1/chat/completions").to_return(
-        status: 200,
-        headers: { "Content-Type" => "application/json" },
-        body: {
-          id: "chatcmpl-1", object: "chat.completion", model: "mistral-large-latest",
-          choices: [ { index: 0, message: { role: "assistant", content: "done" }, finish_reason: "stop" } ],
-          usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 }
-        }.to_json
-      )
-    end
+    before { stub_replies "done" }
 
     it "stores the tool class names in the agent snapshot, not tool instances" do
       executor.call

@@ -20,15 +20,10 @@ RSpec.describe Evaluation::MetricSuggester do
 
   before do
     create(:orchestration_agent, name: agent_name, prompt: instructions)
-    stub_request(:post, %r{api\.openai\.com}).to_return(
-      status: 200, headers: { "Content-Type" => "application/json" },
-      body: {
-        id: "cmpl-test", object: "chat.completion", model: "gpt-5.4",
-        choices: [ { index: 0, message: { role: "assistant", content: content }, finish_reason: "stop" } ],
-        usage: { prompt_tokens: 100, completion_tokens: 50, total_tokens: 150 }
-      }.to_json
-    )
+    stub_replies content
   end
+
+  def sent_schema = asked_chats.sole.schema.deep_stringify_keys.fetch("schema")
 
   describe ".call" do
     it "delegates to a new instance", :llm do
@@ -57,12 +52,9 @@ RSpec.describe Evaluation::MetricSuggester do
 
     it "requests structured output with the metric schema and sends the agent prompt" do
       suggester.call
-      expect(WebMock).to(have_requested(:post, %r{api\.openai\.com}).with { |req|
-        body = JSON.parse(req.body)
-        item = body.dig("response_format", "json_schema", "schema", "properties", "metrics", "items", "properties")
-        item.key?("levels") && item.key?("options") && item.dig("kind", "enum") == %w[probability score choice] &&
-          body["messages"].any? { |m| m["content"].to_s.include?(instructions) }
-      })
+      item = sent_schema.dig("properties", "metrics", "items", "properties")
+      expect(item).to include("levels", "options", "kind" => a_hash_including("enum" => %w[probability score choice]))
+      expect(sent_texts).to include(a_string_including(instructions))
     end
 
     it "does not persist any metrics", :llm do
@@ -80,19 +72,15 @@ RSpec.describe Evaluation::MetricSuggester do
 
       it "sends the active version instead of the agent prompt" do
         described_class.call(agent_name: agent_name)
-        expect(WebMock).to(have_requested(:post, %r{api\.openai\.com}).with { |req|
-          texts = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }
-          texts.any? { |t| t.include?("ACTIVE VERSION TEXT") } && texts.none? { |t| t.include?(instructions) }
-        })
+        expect(sent_texts).to include(a_string_including("ACTIVE VERSION TEXT"))
+        expect(sent_texts).not_to include(a_string_including(instructions))
       end
 
       it "ignores a newer inactive draft" do
         create(:orchestration_prompt, name: agent_name, system_prompt: "DRAFT TEXT", version: 2)
         described_class.call(agent_name: agent_name)
-        expect(WebMock).to(have_requested(:post, %r{api\.openai\.com}).with { |req|
-          texts = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }
-          texts.any? { |t| t.include?("ACTIVE VERSION TEXT") } && texts.none? { |t| t.include?("DRAFT TEXT") }
-        })
+        expect(sent_texts).to include(a_string_including("ACTIVE VERSION TEXT"))
+        expect(sent_texts).not_to include(a_string_including("DRAFT TEXT"))
       end
     end
 
@@ -101,10 +89,8 @@ RSpec.describe Evaluation::MetricSuggester do
 
       it "uses the agent prompt, not the draft" do
         described_class.call(agent_name: agent_name)
-        expect(WebMock).to(have_requested(:post, %r{api\.openai\.com}).with { |req|
-          texts = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }
-          texts.any? { |t| t.include?(instructions) } && texts.none? { |t| t.include?("DRAFT TEXT") }
-        })
+        expect(sent_texts).to include(a_string_including(instructions))
+        expect(sent_texts).not_to include(a_string_including("DRAFT TEXT"))
       end
     end
 

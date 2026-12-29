@@ -1,9 +1,11 @@
 require "rails_helper"
 
+# Stays on WebMock: replies are read from `extraction` when the request arrives, after examples change it, and
+# examples count requests; scripted replies are fixed when stubbed and can't be counted.
 RSpec.describe Interviews::EmailExtractor do
-  include RecordsAgentHelpers
-
   subject(:result) { described_class.call(email) }
+
+  let(:mistral_completions_url) { "https://api.mistral.ai/v1/chat/completions" }
 
   let(:email) do
     create(:email, subject: "Your application", from_address: "jobs@acme.com", body: "We received your application.",
