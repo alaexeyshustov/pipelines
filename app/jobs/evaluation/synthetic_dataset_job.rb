@@ -6,7 +6,7 @@ module Evaluation
       You are a data generator. Given an AI agent's description and task, generate realistic
       input examples that the agent would receive in production.
       Return ONLY a JSON array of input objects. Each element must be a JSON object matching
-      the agent's expected input schema. Do not include any explanation or markdown.
+      the agent's expected input format. Do not include any explanation or markdown.
     PROMPT
 
     DEFAULT_MODEL = LlmModels.evaluation
@@ -17,9 +17,9 @@ module Evaluation
       raise ArgumentError, "Unknown agent: #{agent_name}" unless Evaluation::Prompt.exists?(name: agent_name)
 
       few_shot = fetch_few_shot_samples(agent_name)
-      inputs = generate_inputs(agent_name, count, hints, few_shot.map(&:first), model)
-      metadata = { "generator" => self.class.name, "model" => model, "few_shot_run_ids" => few_shot.map(&:last) }
-      persist_results(draft_token, agent_name, dataset_name, inputs, metadata)
+      schema = Orchestration::Agent.named(agent_name)&.input_schema
+      inputs, rejected = generate_accepted(agent_name, count, hints, few_shot.map(&:first), schema, model)
+      persist_results(draft_token, agent_name, dataset_name, inputs, build_metadata(model, few_shot, rejected, schema))
     rescue StandardError => e
       logger.error("[SyntheticDatasetJob] Failed for draft #{draft_token}: #{e.message}")
       update_draft(draft_token, status: "error", error_message: e.message)
@@ -27,11 +27,40 @@ module Evaluation
 
     private
 
-    def generate_inputs(agent_name, count, hints, few_shot, model)
+    def generate_inputs(agent_name, count, hints, few_shot, schema, model)
       call_llm(build_user_message(
         system_prompt_text: fetch_system_prompt(agent_name),
-        count: clamp_count(count), hints: hints.to_s.truncate(MAX_HINTS_LENGTH), few_shot:
+        count: clamp_count(count), hints: hints.to_s.truncate(MAX_HINTS_LENGTH), few_shot:, schema:
       ), model)
+    end
+
+    def build_metadata(model, few_shot, rejected_count, schema)
+      { "generator" => self.class.name, "model" => model, "few_shot_run_ids" => few_shot.map(&:last),
+        "rejected_count" => rejected_count, "input_schema" => schema ? "validated" : "none" }
+    end
+
+    # Drops inputs the agent's input schema rejects; no schema keeps all. Raises when nothing is left to keep.
+    def accepted_inputs(generated, schema)
+      return generated unless schema
+
+      accepted = generated.select { |input| valid_input?(schema, input) }
+      raise ArgumentError, "All #{generated.size} generated inputs were rejected by the agent input schema" if accepted.empty?
+
+      accepted
+    end
+
+    # The accepted inputs and how many generated ones were dropped.
+    def generate_accepted(agent_name, count, hints, few_shot, schema, model)
+      generated = generate_inputs(agent_name, count, hints, few_shot, schema, model)
+      accepted = accepted_inputs(generated, schema)
+      [ accepted, generated.size - accepted.size ]
+    end
+
+    def valid_input?(schema, input)
+      Orchestration::SchemaValidator.new(schema).validate!(input)
+      true
+    rescue Orchestration::SchemaValidator::Error
+      false
     end
 
     def clamp_count(count)
@@ -39,8 +68,7 @@ module Evaluation
     end
 
     def persist_results(draft_token, agent_name, dataset_name, inputs, metadata)
-      dataset = create_dataset_with_records(dataset_name, agent_name, inputs, metadata)
-      update_draft(draft_token, status: "complete", dataset_id: dataset.id)
+      update_draft(draft_token, status: "complete", dataset_id: create_dataset_with_records(dataset_name, agent_name, inputs, metadata).id)
     end
 
     def fetch_system_prompt(agent_name)
@@ -56,9 +84,10 @@ module Evaluation
       pairs.reject { |input, _| input.nil? }
     end
 
-    def build_user_message(system_prompt_text:, count:, hints:, few_shot:)
+    def build_user_message(system_prompt_text:, count:, hints:, few_shot:, schema: nil)
       parts = [] # : Array[String]
       parts << "## Agent System Prompt\n#{system_prompt_text}" if system_prompt_text.present?
+      parts << "## Input schema (every example must satisfy it)\n#{JSON.pretty_generate(schema)}" if schema
       parts << "## Number of examples to generate\n#{count}"
       parts << "## Additional hints\n#{hints}" if hints.present?
       if few_shot.any?
@@ -76,6 +105,8 @@ module Evaluation
 
       parsed = JSON.parse(response.content.to_s)
       raise ArgumentError, "Expected JSON array from LLM" unless parsed.is_a?(Array)
+
+      raise ArgumentError, "LLM returned an empty array of inputs" if parsed.empty?
 
       parsed
     end

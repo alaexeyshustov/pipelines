@@ -187,5 +187,110 @@ RSpec.describe Orchestration::SchemaValidator do
         expect { validator.validate!({ "meta" => "anything" }) }.not_to raise_error
       end
     end
+
+    context 'with a union type' do
+      let(:schema) { { "type" => "object", "properties" => { "v" => { "type" => %w[string null] } } } }
+
+      it 'passes for each listed type' do
+        expect { validator.validate!({ "v" => "x" }) }.not_to raise_error
+        expect { validator.validate!({ "v" => nil }) }.not_to raise_error
+      end
+
+      it 'raises for a type outside the union' do
+        expect { validator.validate!({ "v" => 5 }) }
+          .to raise_error(described_class::Error, /data\.v must be/)
+      end
+
+      it 'accepts integer and number members together' do
+        union = described_class.new({ "type" => %w[integer boolean] })
+
+        expect { union.validate!(true) }.not_to raise_error
+        expect { union.validate!(1) }.not_to raise_error
+        expect { union.validate!(1.5) }.to raise_error(described_class::Error)
+      end
+
+      it 'accepts null and a conforming object for an object member' do
+        union = described_class.new({ "type" => %w[object null], "required" => [ "id" ] })
+
+        expect { union.validate!(nil) }.not_to raise_error
+        expect { union.validate!({ "id" => 1 }) }.not_to raise_error
+      end
+
+      it 'validates the object member and rejects other types' do
+        union = described_class.new({ "type" => %w[object null], "required" => [ "id" ] })
+
+        expect { union.validate!({}) }.to raise_error(described_class::Error, /missing required key: id/)
+        expect { union.validate!("text") }.to raise_error(described_class::Error)
+      end
+    end
+
+    context 'with the null type' do
+      let(:schema) { { "type" => "object", "properties" => { "v" => { "type" => "null" } } } }
+
+      it 'passes for nil' do
+        expect { validator.validate!({ "v" => nil }) }.not_to raise_error
+      end
+
+      it 'raises for a non-nil value' do
+        expect { validator.validate!({ "v" => "x" }) }
+          .to raise_error(described_class::Error, /data\.v must be (a )?null/)
+      end
+    end
+
+    context 'with an enum at a property' do
+      let(:schema) { { "type" => "object", "properties" => { "kind" => { "type" => "string", "enum" => %w[a b] } } } }
+
+      it 'passes for a listed value' do
+        expect { validator.validate!({ "kind" => "a" }) }.not_to raise_error
+      end
+
+      it 'raises for an unlisted value, naming the path' do
+        expect { validator.validate!({ "kind" => "c" }) }
+          .to raise_error(described_class::Error, /data\.kind must be one of/)
+      end
+    end
+
+    context 'with an enum at the root' do
+      let(:schema) { { "type" => "string", "enum" => %w[gmail yahoo] } }
+
+      it 'passes for a listed value' do
+        expect { validator.validate!("gmail") }.not_to raise_error
+      end
+
+      it 'raises for an unlisted value' do
+        expect { validator.validate!("outlook") }.to raise_error(described_class::Error, /data must be one of/)
+      end
+    end
+
+    context 'with an enum and no type' do
+      let(:schema) { { "enum" => [ 1, "x", nil ] } }
+
+      it 'checks membership of any value' do
+        expect { validator.validate!(nil) }.not_to raise_error
+        expect { validator.validate!("y") }.to raise_error(described_class::Error, /one of/)
+      end
+    end
+
+    context 'with an enum in array items' do
+      let(:schema) do
+        { "type" => "object",
+          "properties" => { "tags" => { "type" => "array", "items" => { "type" => "string", "enum" => %w[x y] } } } }
+      end
+
+      it 'passes when every item is listed' do
+        expect { validator.validate!({ "tags" => %w[x y x] }) }.not_to raise_error
+      end
+
+      it 'raises for an unlisted item, naming its index' do
+        expect { validator.validate!({ "tags" => %w[x z] }) }
+          .to raise_error(described_class::Error, /data\.tags\[1\] must be one of/)
+      end
+    end
+
+    it 'is checked together with the type' do
+      strict = described_class.new({ "type" => "string", "enum" => %w[a] })
+
+      expect { strict.validate!(1) }.to raise_error(described_class::Error, /must be a string/)
+    end
   end
 end

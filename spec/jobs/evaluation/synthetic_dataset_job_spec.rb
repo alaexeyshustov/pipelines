@@ -195,6 +195,156 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
       end
     end
 
+    shared_context "with an input schema" do
+      let(:input_schema) do
+        { "type" => "object", "required" => [ "subject" ], "properties" => { "subject" => { "type" => "string" } } }
+      end
+      let(:generated_inputs) { [ { "subject" => "Hello" }, { "body" => "no subject" }, { "subject" => 5 }, { "subject" => "Invoice" } ] }
+      let(:dataset) { Evaluation::Dataset.find_by!(name: "Synthetic emails v1") }
+
+      def prompt_text
+        text = nil
+        WebMock.assert_requested(:post, %r{api\.openai\.com}) { |req| text = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }.join("\n") }
+        text
+      end
+    end
+
+    context "when the agent has an input_schema" do
+      include_context "with an input schema"
+
+      before { create(:orchestration_agent, name: agent_name, input_schema: input_schema) }
+
+      it "keeps only the inputs that pass the schema" do
+        described_class.perform_now(**params)
+
+        expect(dataset.dataset_samples.map(&:input)).to contain_exactly({ "subject" => "Hello" }, { "subject" => "Invoice" })
+        expect(wizard_draft.reload.payload["dataset_generation"]["status"]).to eq("complete")
+      end
+
+      it "records the rejected count and that the schema was validated" do
+        described_class.perform_now(**params)
+
+        expect(dataset.metadata).to include("rejected_count" => 2, "input_schema" => "validated")
+      end
+
+      it "puts the schema in the generator prompt" do
+        described_class.perform_now(**params)
+
+        expect(prompt_text).to include("subject").and include("required")
+        expect(prompt_text).to include(JSON.pretty_generate(input_schema)).or include(JSON.generate(input_schema))
+      end
+
+      it "keeps the generator and few-shot metadata" do
+        described_class.perform_now(**params)
+
+        expect(dataset.metadata).to include("generator" => described_class.name, "few_shot_run_ids" => [])
+      end
+    end
+
+    context "when the LLM repeats a valid input and sends an invalid one" do
+      include_context "with an input schema"
+
+      let(:generated_inputs) { [ { "subject" => "Hello" }, { "subject" => "Hello" }, { "body" => "x" } ] }
+
+      before { create(:orchestration_agent, name: agent_name, input_schema: input_schema) }
+
+      it "counts duplicates after validation, so only invalid inputs are rejected" do
+        described_class.perform_now(**params)
+
+        expect(dataset.dataset_samples.count).to eq(1)
+        expect(dataset.metadata["rejected_count"]).to eq(1)
+      end
+    end
+
+    context "when every generated input fails the input_schema" do
+      include_context "with an input schema"
+
+      let(:generated_inputs) { [ { "body" => "a" }, { "subject" => 1 } ] }
+
+      before { create(:orchestration_agent, name: agent_name, input_schema: input_schema) }
+
+      it "ends as an error draft and creates no dataset or samples" do
+        expect { described_class.perform_now(**params) }
+          .to not_change(Evaluation::Dataset, :count).and(not_change(Evaluation::DatasetSample, :count))
+
+        generation = wizard_draft.reload.payload["dataset_generation"]
+        expect(generation["status"]).to eq("error")
+        expect(generation["error_message"]).to match(/rejected|schema|valid/i)
+      end
+    end
+
+    context "when the LLM returns an empty array and the agent has an input_schema" do
+      include_context "with an input schema"
+
+      let(:generated_inputs) { [] }
+
+      before { create(:orchestration_agent, name: agent_name, input_schema: input_schema) }
+
+      it "ends as an error draft about the empty reply and creates no dataset" do
+        expect { described_class.perform_now(**params) }.not_to change(Evaluation::Dataset, :count)
+
+        message = wizard_draft.reload.payload.dig("dataset_generation", "error_message")
+        expect(message).to include("empty")
+        expect(message).not_to include("All 0")
+      end
+    end
+
+    context "when the LLM returns an empty array and the agent has no input_schema" do
+      let(:generated_inputs) { [] }
+
+      it "ends as an error draft about the empty reply and creates no dataset" do
+        expect { described_class.perform_now(**params) }.not_to change(Evaluation::Dataset, :count)
+
+        message = wizard_draft.reload.payload.dig("dataset_generation", "error_message")
+        expect(message).to include("empty")
+        expect(message).not_to include("All 0")
+      end
+    end
+
+    context "when every generated input passes the input_schema" do
+      include_context "with an input schema"
+
+      let(:generated_inputs) { [ { "subject" => "A" }, { "subject" => "B" } ] }
+
+      before { create(:orchestration_agent, name: agent_name, input_schema: input_schema) }
+
+      it "records a zero rejected count" do
+        described_class.perform_now(**params)
+
+        expect(dataset.metadata).to include("rejected_count" => 0, "input_schema" => "validated")
+      end
+    end
+
+    context "when the agent has no input_schema" do
+      include_context "with an input schema"
+
+      before { create(:orchestration_agent, name: agent_name, input_schema: nil) }
+
+      it "keeps every input and records none" do
+        described_class.perform_now(**params)
+
+        expect(dataset.dataset_samples.count).to eq(generated_inputs.size)
+        expect(dataset.metadata).to include("rejected_count" => 0, "input_schema" => "none")
+      end
+
+      it "does not add a schema section to the prompt" do
+        described_class.perform_now(**params)
+
+        expect(prompt_text).not_to match(/input schema/i)
+      end
+    end
+
+    context "when no Orchestration::Agent record exists" do
+      include_context "with an input schema"
+
+      it "keeps every input and records none" do
+        described_class.perform_now(**params)
+
+        expect(dataset.dataset_samples.count).to eq(generated_inputs.size)
+        expect(dataset.metadata).to include("rejected_count" => 0, "input_schema" => "none")
+      end
+    end
+
     context "when LLM returns invalid JSON" do
       let(:llm_response_body) do
         {

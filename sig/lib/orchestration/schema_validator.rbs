@@ -15,14 +15,21 @@ module Orchestration
           singleton(FalseClass)
 
     ]]
+    KNOWN_TYPES: Array[String]
+    ARTICLED: Hash[String, String]
 
     private
 
     def validate_node!: (json_object_value value, json_object? schema, String path) -> void
-    def validate_object!: (json_object_value value, json_object schema, String path) -> void
+    def validate_type!: (json_object_value value, json_object schema, String path) -> void
+    def validate_structure!: (json_object_value value, json_object schema, String path, String type) -> void
+    def type_names: (json_object_value raw) -> Array[String]
+    def matches?: (json_object_value value, String type) -> bool
+    def type_message: (String path, Array[String] types) -> String
+    def validate_enum!: (json_object_value value, json_object_value enum, String path) -> void
+    def validate_object!: (json_object value, json_object schema, String path) -> void
     def validate_required_keys!: (json_object value, json_object_value? required, String path) -> void
     def validate_object_properties!: (json_object value, json_object_value? properties, String path) -> void
-    def validate_array!: (json_object_value value, json_object schema, String path) -> void
-    def validate_scalar_type!: (json_object_value value, json_object schema, String path) -> void
+    def validate_array!: (Array[json_object_value] value, json_object schema, String path) -> void
   end
 end

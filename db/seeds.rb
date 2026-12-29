@@ -18,12 +18,45 @@ CLASSIFY_EMAILS_OUTPUT_SCHEMA = {
   }
 }.freeze
 
+# Loose, hand-written from the prompts: required only for documented keys, no enum, no additionalProperties.
+# Yahoo ids can be integers.
+CLASSIFY_EMAILS_INPUT_SCHEMA = {
+  "type"       => "object",
+  "required"   => [ "emails" ],
+  "properties" => {
+    "emails" => {
+      "type"  => "array",
+      "items" => {
+        "type"       => "object",
+        "required"   => [ "id", "subject" ],
+        "properties" => {
+          "id"      => { "type" => [ "integer", "string" ] },
+          "subject" => { "type" => "string" }
+        }
+      }
+    }
+  }
+}.freeze
+
+# records_to_normalize items are left open: the prompt shows only a placeholder list.
+NORMALIZE_RECORDS_INPUT_SCHEMA = {
+  "type"       => "object",
+  "required"   => [ "records_to_normalize", "destination_table", "columns_to_normalize" ],
+  "properties" => {
+    "records_to_normalize" => { "type" => "array" },
+    "destination_table"    => { "type" => "string" },
+    "columns_to_normalize" => { "type" => "array", "items" => { "type" => "string" } }
+  }
+}.freeze
+
 # Keep these configs in sync with AGENT_CONFIGS in
 # db/migrate/20260504140000_backfill_agent_configs_from_legacy_classes.rb:
 # seeds cover fresh installs, the migration covers existing installations.
+# Exception: input_schema lives in seeds only (the migration is not extended); existing installs get it via db:seed.
 AGENT_DEFINITIONS = {
   "Orchestration::Agents::EmailsClassifier" => {
     model:         LlmModels.emails_agent,
+    input_schema:  CLASSIFY_EMAILS_INPUT_SCHEMA,
     output_schema: CLASSIFY_EMAILS_OUTPUT_SCHEMA,
     prompt:        <<~PROMPT
       You are an email classifier. Your job is to tag a list of emails by their subject lines and return suggested tags.
@@ -42,6 +75,7 @@ AGENT_DEFINITIONS = {
   },
   "Orchestration::Agents::RecordsNormalizer" => {
     model:  LlmModels.records_agent,
+    input_schema: NORMALIZE_RECORDS_INPUT_SCHEMA,
     tools:  [ "Records::ListRowsTool", "Records::ReadRowsTool", "Records::UpdateRowsTool",
               "Records::ReadSchemaTool", "Records::SearchSimilarTool" ],
     prompt: <<~PROMPT
@@ -135,6 +169,7 @@ AGENT_DEFINITIONS.each do |name, config|
     a.model         = config[:model]         if config[:model].present?
     a.tools         = config[:tools]         if config[:tools].present?
     a.prompt        = config[:prompt]        if config[:prompt].present?
+    a.input_schema  = config[:input_schema]  if config.key?(:input_schema)
     a.output_schema = config[:output_schema] if config.key?(:output_schema)
     a.save!
   end

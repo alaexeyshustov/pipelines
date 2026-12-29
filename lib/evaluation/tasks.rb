@@ -22,6 +22,17 @@ module Evaluation
       out.puts "Seeded metrics for #{agent_name}: #{result.created} created, #{result.updated} updated."
     end
 
+    # Prints a draft input_schema as JSON on +out+ and its source on +err+; writes nothing. Infers from the agent's
+    # run-derived samples when there are any, else asks the LLM to draft one from the prompt.
+    def draft_input_schema(agent_name, out: $stdout, err: $stderr)
+      agent_name = required(agent_name, "draft_input_schema[AgentName]")
+      raise ArgumentError, "Unknown agent: #{agent_name}" unless Orchestration::Agent.exists?(name: agent_name)
+
+      inputs = run_inputs(agent_name)
+      err.puts inputs.empty? ? "Source: LLM draft from the agent prompt" : "Source: inferred from #{inputs.size} run-derived sample(s)"
+      out.puts JSON.pretty_generate(inputs.empty? ? SchemaDrafter.call(agent_name) : SchemaInference.call(inputs))
+    end
+
     # Imports tracked dataset files: the one at +path+, or every *.jsonl under +root+. Reports each file, keeps
     # going after a bad one and raises at the end when any failed.
     def import_datasets(path = nil, out: $stdout, root: Rails.root.join("evals/datasets"))
@@ -49,6 +60,11 @@ module Evaluation
         FileUtils.rm_f(path) if remove
       end
       out.puts "#{orphans.size} orphaned cassette(s)#{' removed' if remove}."
+    end
+
+    def run_inputs(agent_name)
+      samples = DatasetSample.active.where(dataset: Dataset.source_db.where(agent_name:)).where.not(source_run_id: nil)
+      samples.order(:id).pluck(:input).compact
     end
 
     def dataset_files(root)

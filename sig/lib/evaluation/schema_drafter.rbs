@@ -1,0 +1,14 @@
+module Evaluation
+  class SchemaDrafter
+    def self.call: (String agent_name) -> json_object
+
+    @agent_name: String
+
+    def initialize: (String? agent_name) -> void
+    def call: () -> json_object
+
+    private
+
+    def system_prompt!: () -> String
+  end
+end
