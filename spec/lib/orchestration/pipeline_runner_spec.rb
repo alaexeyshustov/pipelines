@@ -2145,16 +2145,7 @@ RSpec.describe Orchestration::PipelineRunner do
     let(:step_two) { add_step(2) }
     let(:run) { create(:orchestration_pipeline_run, pipeline:, status: "pending") }
 
-    def stub_openai
-      stub_request(:post, "https://api.openai.com/v1/chat/completions").to_return(
-        status: 200, headers: { "Content-Type" => "application/json" },
-        body: { id: "c", object: "chat.completion", model: "gpt-4o-mini",
-                choices: [ { index: 0, message: { role: "assistant", content: "hi" }, finish_reason: "stop" } ],
-                usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }.to_json
-      )
-    end
-
-    # The executor makes one real (stubbed over HTTP) chat call, as an agent action does.
+    # The executor makes one real (scripted) chat call, as an agent action does.
     def ask_in_executor
       allow(sync).to receive(:call) do |**input|
         calls << input
@@ -2168,7 +2159,7 @@ RSpec.describe Orchestration::PipelineRunner do
     def rows = RubyLLM::ActiveRecord::Usage.order(:id)
 
     before do
-      stub_openai
+      stub_replies "hi"
       ask_in_executor
     end
 

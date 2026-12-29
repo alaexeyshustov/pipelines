@@ -20,8 +20,18 @@ module ScriptedLlmReplies
   def stub_replies(...)
     return if LlmTestBackend.ollama? && RSpec.current_example.metadata[:llm]
 
+    allow(RubyLLM::Chat).to receive(:new).and_wrap_original do |original, *args, **options, &block|
+      original.call(*args, **options, &block).tap { |chat| asked_chats << chat }
+    end
     super
   end
+
+  # The chats built since stub_replies, to check what was sent without reading request bodies:
+  # `asked_chats.sole.messages` (system, user, assistant), `.schema`, `.tools`, `.model`.
+  def asked_chats = @asked_chats ||= []
+
+  # The system and user message texts the only scripted chat sent.
+  def sent_texts = asked_chats.sole.messages.reject { |message| message.role == :assistant }.map { |message| message.content.to_s }
 end
 
 RSpec.configure do |config|
