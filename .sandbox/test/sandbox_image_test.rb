@@ -211,27 +211,34 @@ class SandboxImageTest < Minitest::Test
 
   # ---- sandbox-entrypoint ----
 
-  def test_the_entrypoint_trusts_the_ca_clears_the_per_boot_state_and_stays_alive
+  def test_the_entrypoint_trusts_the_ca_and_stays_alive
     source = script("sandbox-entrypoint")
 
     assert_match(/update-ca-certificates|configure_sandbox_ca/, source)
     assert_includes source, "HTTPS_PROXY"
-    assert_includes source, "/var/lib/pipelines-sandbox/ready", "the marker is cleared at every start"
-    assert_match(/pid/i, source, "so is the server's pidfile")
     assert_match(/exec (?:sleep|tail)/, source, "PID 1 stays up and --init reaps")
   end
 
   # A setup exec can arrive while the entrypoint is still trusting the gateway CA (update-ca-certificates
-  # takes seconds under Rosetta); the entrypoint marks the end of that with a "booted" marker, cleared first on
-  # every start, since the container layer keeps it across a stop.
+  # takes seconds under Rosetta); the entrypoint marks the end of that with a "booted" marker on the per-boot
+  # tmpfs (wt-init mounts it), so no marker of a previous boot is ever visible after a `podman start`.
   def test_the_entrypoint_marks_the_box_booted_only_after_trusting_the_ca
     source = script("sandbox-entrypoint")
-    clear = source.index(%r{rm -f[^\n]*/var/lib/pipelines-sandbox/booted}) or flunk("the booted marker is not cleared at start")
     trust = source.index(/^configure_sandbox_ca/) or flunk("the CA is not trusted")
-    booted = source.index(%r{^: > /var/lib/pipelines-sandbox/booted|^touch /var/lib/pipelines-sandbox/booted}) or flunk("the booted marker is never written")
+    booted = source.index(%r{^: > /run/pipelines-sandbox/booted|^touch /run/pipelines-sandbox/booted}) or flunk("the booted marker is never written")
 
-    assert_operator clear, :<, trust
     assert_operator trust, :<, booted
+  end
+
+  # The per-boot state (markers, locks, pidfile) is on the tmpfs, never on the container layer.
+  def test_the_per_boot_state_is_on_the_run_tmpfs
+    %w[sandbox-entrypoint sandbox-setup sandbox-server].each do |name|
+      refute_includes script(name), "/var/lib/pipelines-sandbox", name
+    end
+    assert_includes script("sandbox-setup"), "SANDBOX_STATE_DIR:-/run/pipelines-sandbox"
+    %w[wt-init wt-attach].each do |name|
+      assert_includes File.read(File.join(SANDBOX, "bin", name)), "ready_marker=/run/pipelines-sandbox/ready", name
+    end
   end
 
   # ---- sandbox-server ----
@@ -360,6 +367,26 @@ class SandboxImageTest < Minitest::Test
     end
   end
 
+  # The forever-running server inheriting the setup lock would hold it until the box stops: a second setup
+  # (a retry after a failed /up, a second wt-init) would wait out the lock and fail.
+  def test_the_server_does_not_inherit_the_setup_lock
+    run = run_setup
+
+    assert run.fetch(:status).success?, run.fetch(:stderr)
+    assert_includes run.fetch(:calls), "sandbox-server --background"
+    assert_empty run.fetch(:calls).grep(/holds fd 8/)
+  end
+
+  # Any terminal of the box (an editor's included, which runs no agent session) can fetch and push.
+  def test_the_setup_routes_github_over_https
+    run = run_setup("GH_TOKEN" => "phantom")
+
+    assert run.fetch(:status).success?, run.fetch(:stderr)
+    calls = run.fetch(:calls)
+    assert_includes calls, "gh auth setup-git --hostname github.com"
+    assert_includes calls, "git config --global url.https://github.com/.insteadOf git@github.com:"
+  end
+
   def test_a_failing_pnpm_install_and_a_failing_hook_setup_both_fail_fast
     run = run_setup("FAKE_PNPM_FAIL" => "install")
 
@@ -467,7 +494,7 @@ class SandboxImageTest < Minitest::Test
   # ---- running sandbox-setup against stubbed tools ----
   #
   # Contract for the host test: the script reads SANDBOX_WORKSPACE (the clone), SANDBOX_LIB_DIR (where
-  # session-common.sh lives; /usr/local/lib in the image) and SANDBOX_STATE_DIR (/var/lib/pipelines-sandbox in the image).
+  # session-common.sh lives; /usr/local/lib in the image) and SANDBOX_STATE_DIR (the per-boot tmpfs /run/pipelines-sandbox in the image).
 
   def run_setup(extra = {}, booted = true)
     path = File.join(DEV, "sandbox-setup")
@@ -501,7 +528,9 @@ class SandboxImageTest < Minitest::Test
       "bundle" => logger,
       "git" => logger,
       "curl" => logger,
-      "sandbox-server" => logger,
+      # The setup lock is FD 8; the server runs forever, so it must not inherit it.
+      "sandbox-server" => logger + %([[ ! -e /dev/fd/8 ]] || printf 'sandbox-server holds fd 8\n' >> "$FAKE_SETUP_LOG"\n),
+      "gh" => logger,
       "flock" => <<~'SH'
         while [[ "${1:-}" == -* ]]; do case "$1" in -w|-E) shift 2 ;; *) shift ;; esac; done
         [[ "${1:-}" =~ ^[0-9]+$ ]] && exit 0

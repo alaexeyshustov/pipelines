@@ -42,8 +42,8 @@ flowchart LR
 One long-lived container per worktree, `pipelines-dev-<clone>`, created by `sandbox-network run-agent`, which owns the hardening flags: `--cap-drop ALL` plus four file capabilities, `no-new-privileges`, `--pids-limit 2048`, 4g memory, `linux/amd64` (Rosetta). It refuses caller overrides of those flags and of any credential env var.
 
 - **Mounts:** the clone at its exact host path (bind); per-box volumes `<box>-bundle-amd64` (`/bundle`), `<box>-node-modules-amd64` (in the clone) and `<box>-home` (`/root`: agent config and conversation history). The primary checkout, its databases and its secrets are never mounted.
-- **PID 1 is `sandbox-entrypoint`** (idle, `--init`): installs the gateway CA, checks the proxy settings, writes the booted marker, sleeps. Everything else is `podman exec`:
-  - `sandbox-setup` (one run under `flock`, fails fast): waits for boot, installs dependency drift, git hooks, RBS collection, `db:prepare` + the shared login `dev@example.com` / `password`, one-shot JS/CSS builds, starts the server, writes the ready marker. Log: `<clone>/log/sandbox-setup.log`.
+- **PID 1 is `sandbox-entrypoint`** (idle, `--init`): installs the gateway CA, checks the proxy settings, writes the booted marker, sleeps. Markers, locks and the server pidfile are on a per-boot tmpfs, `/run/pipelines-sandbox`. Everything else is `podman exec`:
+  - `sandbox-setup` (one run under `flock`, fails fast): waits for boot, installs dependency drift, git hooks, GitHub over HTTPS, RBS collection, `db:prepare` + the shared login `dev@example.com` / `password`, one-shot JS/CSS builds, starts the server, writes the ready marker. Log: `<clone>/log/sandbox-setup.log`.
   - `sandbox-server`: singleton `rails server` on :3000 with a restart loop, published on `127.0.0.1:<port>`.
   - `claude-session` / `pi-session`: one agent session; resumes that agent's last conversation for the clone if one is saved.
   - `sandbox-shell`: login zsh, used by Zed's terminal.

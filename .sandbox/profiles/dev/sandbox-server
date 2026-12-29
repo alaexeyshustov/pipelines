@@ -5,8 +5,8 @@ set -euo pipefail
 # The box's Rails server on port 3000: one instance (flock), restarted with a
 # growing pause when it exits. `--background` detaches it and returns, which is
 # how sandbox-setup starts it.
-PIDFILE=/var/lib/pipelines-sandbox/server.pid
-LOCKFILE=/var/lib/pipelines-sandbox/server.lock
+PIDFILE=/run/pipelines-sandbox/server.pid
+LOCKFILE=/run/pipelines-sandbox/server.lock
 
 if [[ "${1:-}" == --background ]]; then
   nohup "$0" >/dev/null 2>&1 </dev/null &

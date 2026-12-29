@@ -492,6 +492,16 @@ class WtInitTest < Minitest::Test
     refute(mounts.any? { _1.include?(@repo) && !_1.include?(clone) }, "nothing of the primary is mounted")
   end
 
+  # The booted and ready markers, the locks and the server pidfile must not outlive a boot: on the container
+  # layer a `podman start` would show the previous boot's ready marker until the entrypoint removed it.
+  def test_the_per_boot_state_lives_on_a_tmpfs
+    _, stderr, status = run_wt_init("42", "--no-attach", "STUB_GH_ISSUES" => ISSUES)
+
+    assert status.success?, "wt-init failed: #{stderr}"
+    before_boundary = podman_run.fetch("argv").take_while { _1 != "--" }
+    assert_equal "/run/pipelines-sandbox", option(before_boundary, "--tmpfs")
+  end
+
   def test_the_memory_default_can_be_overridden
     run_wt_init("42", "--no-attach", "STUB_GH_ISSUES" => ISSUES, "SANDBOX_MEMORY" => "6g")
 

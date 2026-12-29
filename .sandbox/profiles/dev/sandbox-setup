@@ -10,7 +10,7 @@ set -euo pipefail
 # only stdout is the login line, which wt-init prints.
 workspace="${SANDBOX_WORKSPACE:?SANDBOX_WORKSPACE is not set}"
 lib_dir="${SANDBOX_LIB_DIR:-/usr/local/lib}"
-state_dir="${SANDBOX_STATE_DIR:-/var/lib/pipelines-sandbox}"
+state_dir="${SANDBOX_STATE_DIR:-/run/pipelines-sandbox}"
 
 # shellcheck disable=SC1091
 source "$lib_dir/session-common.sh"
@@ -27,7 +27,8 @@ login_email="dev@example.com"
 login_password="password"
 
 # Two wt-init runs against the same box wait for each other here; the second
-# finds the box ready and does nothing.
+# finds the box ready and does nothing. The lock is FD 8, which nothing that
+# outlives the setup may inherit (see start_server).
 exec 8>"$state_dir/setup.lock"
 flock -w 900 8 || { printf 'sandbox-setup: another setup holds the lock; try again later.\n' >&2; exit 1; }
 
@@ -88,16 +89,22 @@ wait_for_server() {
   done
 }
 
+# The server runs until the box stops; holding FD 8 it would keep the setup lock.
+start_server() {
+  sandbox-server --background 8>&-
+}
+
 step "gateway CA: wait for the box to boot" wait_for_boot
 step "dependencies: pnpm install" install_pnpm_dependencies
 step "dependencies: bundle install" install_bundle_dependencies
 step "git hooks" configure_git_hooks
+step "git: GitHub over HTTPS" configure_github_https
 step "rbs collection" install_rbs_collection
 step "database: bin/rails db:prepare users:upsert" \
   env ADMIN_EMAIL=dev@example.com ADMIN_PASSWORD=password bin/rails db:prepare users:upsert
 step "assets: pnpm run build" pnpm run build
 step "assets: bin/rails tailwindcss:build" bin/rails tailwindcss:build
-step "server: start" sandbox-server --background
+step "server: start" start_server
 step "server: wait for /up" wait_for_server
 
 : > "$ready_marker"

@@ -312,7 +312,7 @@ auth_host_path="$HOME/.claude-container/oauth-token"
 
 # Sandboxes run as amd64, under Rosetta on Apple Silicon (see sandbox-image).
 sandbox_platform="linux/amd64"
-ready_marker=/var/lib/pipelines-sandbox/ready
+ready_marker=/run/pipelines-sandbox/ready
 retry_command=".sandbox/bin/wt-init $container_identifier"
 
 image_tag="$("$image_helper" tag)"
@@ -342,6 +342,7 @@ run_args=(
   --mount "type=volume,src=$node_modules_volume,dst=$worktree_path/node_modules"
   --mount "type=volume,src=$home_volume,dst=/root"
   --mount "type=bind,src=$auth_host_path,dst=/run/host-claude/oauth-token,ro"
+  --tmpfs /run/pipelines-sandbox
 )
 arguments_hash="$(ruby -rdigest -e 'print Digest::SHA256.hexdigest(ARGV.join("\0"))[0, 16]' -- "${run_args[@]}" "$image_tag")"
 launch_config_tag="${arguments_hash}${agent_fingerprint:0:16}"

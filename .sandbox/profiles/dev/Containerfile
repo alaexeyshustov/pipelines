@@ -108,8 +108,6 @@ RUN cd /opt/deps \
   && bash -c '. /usr/local/lib/session-common.sh && dependency_fingerprint Gemfile Gemfile.lock .bundle/config' > /bundle/.pipelines-gemfile-lock.sha256 \
   && rm -rf /bundle/ruby/*/cache /root/.bundle
 
-RUN mkdir -p /var/lib/pipelines-sandbox
-
 # The editor terminal (sandbox-shell) is zsh with oh-my-zsh, like the user's
 # own; pinned to a commit and never auto-updated from inside the box. Late in
 # the file so changing it does not rebuild the gem and pnpm layers.

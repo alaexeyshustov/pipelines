@@ -16,7 +16,7 @@ require "json"
 #   exec ... anything else       logged, exit 0
 # `start` and `run` clear the marker, as the entrypoint does.
 module WtFakes
-  READY_MARKER = "/var/lib/pipelines-sandbox/ready".freeze
+  READY_MARKER = "/run/pipelines-sandbox/ready".freeze
   EGRESS_LABEL = "io.pipelines.sandbox.egress".freeze
   LAUNCH_LABEL = "io.pipelines.sandbox.launch-config".freeze
 
@@ -32,7 +32,7 @@ module WtFakes
       #!/usr/bin/env ruby
       require "json"
       require "open3"
-      marker = "/var/lib/pipelines-sandbox/ready"
+      marker = "/run/pipelines-sandbox/ready"
       state_path = ENV.fetch("FAKE_PODMAN_STATE")
       state = File.exist?(state_path) ? JSON.parse(File.read(state_path)) : { "containers" => {} }
       save = -> { File.write(state_path, JSON.generate(state)) }

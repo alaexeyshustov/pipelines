@@ -86,6 +86,7 @@ def start_box(box)
                       "--workdir", CLONE,
                       "--mount", "type=bind,src=#{CLONE},dst=#{CLONE}",
                       "--mount", "type=volume,src=#{HOMES.fetch(box)},dst=/root",
+                      "--tmpfs", "/run/pipelines-sandbox",
                       "--", IMAGE)
   abort "run-agent failed for box #{box}: #{stderr}" unless ok
   wait_for_boot(box)
@@ -95,8 +96,8 @@ end
 # marker; an exec before that sees the gateway's certificates as untrusted. sandbox-setup waits the same way.
 def wait_for_boot(box, timeout: 120)
   deadline = Time.now + timeout
-  until agent(box, "test", "-e", "/var/lib/pipelines-sandbox/booted")[1]
-    abort "box #{box} did not finish booting (no /var/lib/pipelines-sandbox/booted) within #{timeout}s" if Time.now > deadline
+  until agent(box, "test", "-e", "/run/pipelines-sandbox/booted")[1]
+    abort "box #{box} did not finish booting (no /run/pipelines-sandbox/booted) within #{timeout}s" if Time.now > deadline
     sleep 1
   end
 end

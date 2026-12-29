@@ -757,12 +757,12 @@ class DbHelperWtInitTest < Minitest::Test
     refute_equal first, changed, "different run arguments are a different launch config"
   end
 
-  def test_wt_init_wt_attach_and_wt_recreate_copies_inside_a_clone_refuse_to_run
+  def test_the_wt_scripts_and_sandbox_image_copies_inside_a_clone_refuse_to_run
     clone = make_clone(sandbox_worktree_path("gh-192"))
     FileUtils.mkdir_p(File.join(clone, ".sandbox"))
     FileUtils.cp_r(File.expand_path("../bin", __dir__), File.join(clone, ".sandbox", "bin"))
 
-    %w[wt-init wt-attach wt-recreate wt-remove wt-cleanup].each do |script|
+    %w[wt-init wt-attach wt-recreate wt-remove wt-cleanup sandbox-image].each do |script|
       path = File.join(clone, ".sandbox", "bin", script)
       assert File.executable?(path), "#{script} does not exist yet"
       _, stderr, status = Open3.capture3(attach_environment, path, "GH-192")

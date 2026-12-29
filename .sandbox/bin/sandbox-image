@@ -26,6 +26,13 @@ fail() {
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
+# The check is structural and runs before any git call or build: a clone has
+# its own .git directory, and git run there would read the agent's config,
+# while a build from it would bake the agent's Containerfile. It only catches
+# accidental use; the real control is running the primary's copy.
+[[ -d "$primary_repo_root/.git" && ! -L "$primary_repo_root/.git" && "$primary_repo_root" != */.sandbox/worktrees/* ]] \
+  || fail "Run this helper from the primary checkout, not from $primary_repo_root"
+
 profile_dir="$primary_repo_root/.sandbox/profiles/dev"
 lib_dir="$primary_repo_root/.sandbox/profiles/lib"
 
