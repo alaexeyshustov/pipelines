@@ -1,0 +1,20 @@
+module Evaluation
+  module DatasetExportGuard
+    MIN_COPIED_LENGTH: Integer
+    ID_KEY: Regexp
+    DIGITS: Regexp
+
+    def self?.call: (inputs: Array[ContentKey::json], production_inputs: Array[ContentKey::json]) -> Array[String]
+
+    private
+
+    def self?.production_strings: (Array[ContentKey::json] production_inputs) -> Array[String]
+    def self?.string_leaves: (ContentKey::json value) -> Array[String]
+    def self?.scan: (ContentKey::json value, String path, Array[String] known) -> Array[String]
+    def self?.scan_pair: (String key, ContentKey::json item, String path, Array[String] known) -> Array[String]
+    def self?.database_id?: (ContentKey::json value) -> bool
+    def self?.numeric_id?: (ContentKey::json value) -> bool
+    def self?.copied?: (String text, Array[String] known) -> bool
+    def self?.normalize: (String text) -> String
+  end
+end

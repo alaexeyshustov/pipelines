@@ -117,6 +117,24 @@ RSpec.describe Evaluation::DatasetSeeder do
       expect(Evaluation::Dataset.where(name: agent_name).count).to eq(1)
     end
 
+    context "when a file dataset has the agent's name" do
+      let!(:file_dataset) do
+        create(:evaluation_dataset, name: agent_name, agent_name: agent_name, source: "file",
+                                    source_path: "classify_agent/classify_agent.jsonl")
+      end
+
+      it "leaves the file dataset alone and seeds a separate db dataset" do
+        build_action_run
+
+        described_class.call(agent_name: agent_name, sample_size: 10)
+
+        expect(file_dataset.dataset_samples.count).to eq(0)
+        seeded = Evaluation::Dataset.where(name: agent_name).where.not(id: file_dataset.id).sole
+        expect(seeded).to be_source_db
+        expect(seeded.dataset_samples.count).to eq(1)
+      end
+    end
+
     it "returns a result with agent_name, created, and skipped counts" do
       build_action_run
       result = described_class.call(agent_name: agent_name, sample_size: 10)

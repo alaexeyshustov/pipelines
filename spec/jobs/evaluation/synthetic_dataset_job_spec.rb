@@ -125,6 +125,76 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
       end
     end
 
+    describe "tracking" do
+      it "creates a db dataset" do
+        described_class.perform_now(**params)
+
+        expect(Evaluation::Dataset.find_by!(name: "Synthetic emails v1")).to be_source_db
+      end
+
+      it "sets each sample's content key" do
+        described_class.perform_now(**params)
+
+        samples = Evaluation::Dataset.find_by!(name: "Synthetic emails v1").dataset_samples
+        expect(samples.map(&:content_key)).to match_array(
+          generated_inputs.map { |input| Evaluation::ContentKey.call(input:, expected_tool_calls: nil) }
+        )
+      end
+
+      it "records the generator and no few-shot runs in the dataset metadata when there are none" do
+        described_class.perform_now(**params)
+
+        metadata = Evaluation::Dataset.find_by!(name: "Synthetic emails v1").metadata
+        expect(metadata["generator"]).to be_present
+        expect(metadata["few_shot_run_ids"]).to eq([])
+      end
+    end
+
+    context "when the LLM returns the same input twice" do
+      let(:generated_inputs) do
+        [ { "subject" => "Hello", "body" => "Hi there" }, { "subject" => "Invoice", "body" => "Attached" },
+          { "body" => "Hi there", "subject" => "Hello" } ]
+      end
+
+      it "creates it once" do
+        expect { described_class.perform_now(**params) }.to change(Evaluation::DatasetSample, :count).by(2)
+        expect(wizard_draft.reload.payload["dataset_generation"]["status"]).to eq("complete")
+      end
+    end
+
+    context "when the agent's dataset mixes few-shot candidates" do
+      let(:db_dataset) { create(:evaluation_dataset, name: agent_name) }
+      let(:file_dataset) do
+        create(:evaluation_dataset, name: agent_name, source: "file", source_path: "classify_agent/classify_agent.jsonl")
+      end
+      let!(:kept) { create(:evaluation_dataset_sample, dataset: db_dataset, input: { "subject" => "Kept sample" }, source_run_id: 11) }
+
+      before do
+        create(:evaluation_dataset_sample, dataset: db_dataset, input: { "subject" => "Retired sample" }, source_run_id: 12, retired_at: Time.current)
+        create(:evaluation_dataset_sample, dataset: db_dataset, input: { "subject" => "Synthetic sample" }, source_run_id: nil)
+        create(:evaluation_dataset_sample, dataset: file_dataset, input: { "subject" => "File sample" }, source_run_id: 13)
+      end
+
+      def user_message
+        text = nil
+        WebMock.assert_requested(:post, %r{api\.openai\.com}) { |req| text = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }.join("\n") }
+        text
+      end
+
+      it "uses only active samples of the db dataset that came from a run" do
+        described_class.perform_now(**params)
+
+        expect(user_message).to include("Kept sample").and(satisfy { |t| %w[Retired Synthetic File].none? { |w| t.include?("#{w} sample") } })
+      end
+
+      it "records the run ids of the few-shots it used" do
+        described_class.perform_now(**params)
+
+        generated = Evaluation::Dataset.find_by!(name: "Synthetic emails v1")
+        expect(generated.metadata["few_shot_run_ids"]).to eq([ kept.source_run_id ])
+      end
+    end
+
     context "when LLM returns invalid JSON" do
       let(:llm_response_body) do
         {

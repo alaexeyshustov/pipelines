@@ -25,7 +25,7 @@ FOREIGN KEY ("pipeline_run_id")
 FOREIGN KEY ("chat_id")
   REFERENCES "chats" ("id")
 );
-CREATE TABLE IF NOT EXISTS "evaluation_datasets" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "description" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "agent_name" varchar /*application='ApplicationPipeline'*/);
+CREATE TABLE IF NOT EXISTS "evaluation_datasets" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "description" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "agent_name" varchar /*application='ApplicationPipeline'*/, "source" varchar DEFAULT 'db' NOT NULL, "source_path" varchar, "metadata" json);
 CREATE TABLE IF NOT EXISTS "evaluation_prompts" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "version" integer, "system_prompt" text, "user_prompt" text, "metadata" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "output_schema" json, "active" boolean DEFAULT FALSE NOT NULL, "activated_at" datetime(6) /*application='ApplicationPipeline'*/);
 CREATE TABLE IF NOT EXISTS "evaluation_metrics" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "agent_name" varchar NOT NULL, "name" varchar NOT NULL, "description" text NOT NULL, "weight" decimal DEFAULT 1.0 NOT NULL, "active" boolean DEFAULT TRUE NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "kind" varchar DEFAULT 'probability' NOT NULL, "levels" json, "minimum" float);
 CREATE UNIQUE INDEX "index_evaluation_metrics_on_agent_name_and_name" ON "evaluation_metrics" ("agent_name", "name") /*application='ApplicationPipeline'*/;
@@ -56,7 +56,7 @@ CREATE INDEX "index_orchestration_action_runs_on_status" ON "orchestration_actio
 CREATE INDEX "index_orchestration_action_runs_on_step_action_id" ON "orchestration_action_runs" ("step_action_id") /*application='ApplicationPipeline'*/;
 CREATE TABLE IF NOT EXISTS "settings" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "key" varchar NOT NULL, "value" varchar NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_settings_on_key" ON "settings" ("key") /*application='ApplicationPipeline'*/;
-CREATE TABLE IF NOT EXISTS "evaluation_dataset_samples" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "dataset_id" integer NOT NULL, "input" json NOT NULL, "expected_tool_calls" json, "source_run_id" integer, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, CONSTRAINT "fk_rails_7b805cc745"
+CREATE TABLE IF NOT EXISTS "evaluation_dataset_samples" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "dataset_id" integer NOT NULL, "input" json NOT NULL, "expected_tool_calls" json, "source_run_id" integer, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "content_key" varchar, "retired_at" datetime(6), CONSTRAINT "fk_rails_7b805cc745"
 FOREIGN KEY ("dataset_id")
   REFERENCES "evaluation_datasets" ("id")
 );
@@ -88,7 +88,7 @@ FOREIGN KEY ("sample_id")
 CREATE INDEX "index_evaluation_evaluation_results_on_experiment_id" ON "evaluation_evaluation_results" ("experiment_id") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_evaluation_evaluation_results_on_dataset_sample_id" ON "evaluation_evaluation_results" ("dataset_sample_id") /*application='ApplicationPipeline'*/;
 CREATE INDEX "index_evaluation_evaluation_results_on_sample_id" ON "evaluation_evaluation_results" ("sample_id") /*application='ApplicationPipeline'*/;
-CREATE TABLE IF NOT EXISTS "evaluation_experiments" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "description" text, "dataset_id" integer NOT NULL, "prompt_id" integer, "metadata" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "sample_model" varchar, "evaluation_model" varchar, "status" varchar DEFAULT 'pending' NOT NULL, "pending_samples_count" integer DEFAULT 0 NOT NULL, CONSTRAINT "fk_rails_8dce28380f"
+CREATE TABLE IF NOT EXISTS "evaluation_experiments" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "description" text, "dataset_id" integer NOT NULL, "prompt_id" integer, "metadata" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "sample_model" varchar, "evaluation_model" varchar, "status" varchar DEFAULT 'pending' NOT NULL, "pending_samples_count" integer DEFAULT 0 NOT NULL, "dataset_sample_ids" json DEFAULT '[]' NOT NULL, CONSTRAINT "fk_rails_8dce28380f"
 FOREIGN KEY ("dataset_id")
   REFERENCES "evaluation_datasets" ("id")
 , CONSTRAINT "fk_rails_84b997d884"
@@ -247,7 +247,12 @@ CREATE TABLE IF NOT EXISTS "document_extraction_failures" ("id" integer PRIMARY 
 CREATE UNIQUE INDEX "index_document_extraction_failures_on_source_and_source_key" ON "document_extraction_failures" ("source", "source_key") /*application='ApplicationPipeline'*/;
 CREATE TABLE IF NOT EXISTS "google_oauth_tokens" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "key" varchar NOT NULL, "token" text NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL);
 CREATE UNIQUE INDEX "index_google_oauth_tokens_on_key" ON "google_oauth_tokens" ("key");
+CREATE UNIQUE INDEX "index_evaluation_datasets_on_source_path" ON "evaluation_datasets" ("source_path") WHERE source_path IS NOT NULL;
+CREATE UNIQUE INDEX "index_evaluation_dataset_samples_on_dataset_id_and_content_key" ON "evaluation_dataset_samples" ("dataset_id", "content_key") WHERE content_key IS NOT NULL;
 INSERT INTO "schema_migrations" (version) VALUES
+('20261222090200'),
+('20261222090100'),
+('20261222090000'),
 ('20261221090000'),
 ('20261217090000'),
 ('20261215100000'),

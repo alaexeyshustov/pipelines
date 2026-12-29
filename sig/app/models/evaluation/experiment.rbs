@@ -39,6 +39,10 @@ module Evaluation
     def prompt: () -> Prompt?
     def prompt=: (Prompt?) -> Prompt?
 
+    def dataset_sample_ids: () -> Array[Integer]
+    def dataset_sample_ids=: (Array[Integer]) -> Array[Integer]
+    def run_dataset_samples: () -> _Relation[DatasetSample, Integer]
+
     def samples: () -> Sample::relation
     def evaluation_results: () -> EvaluationResult::relation
 

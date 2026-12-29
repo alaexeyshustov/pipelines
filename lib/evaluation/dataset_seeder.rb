@@ -35,7 +35,7 @@ module Evaluation
     end
 
     def dataset
-      @dataset ||= Dataset.find_or_create_by!(name: @agent_name) { |d| d.agent_name = @agent_name }
+      @dataset ||= Dataset.source_db.find_or_create_by!(name: @agent_name) { |d| d.agent_name = @agent_name }
     end
 
     def seeded_run_ids(runs)

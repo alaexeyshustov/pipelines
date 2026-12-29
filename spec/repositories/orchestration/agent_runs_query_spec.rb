@@ -84,4 +84,29 @@ RSpec.describe Orchestration::AgentRunsQuery do
       expect(runs.size).to eq(2)
     end
   end
+
+  describe ".production_inputs" do
+    it "returns the inputs of the agent's runs of any status, even without a chat" do
+      build_action_run(status: "failed", chat: nil)
+      build_action_run(status: "completed", pipeline_run: create(:orchestration_pipeline_run, pipeline: step_action.step.pipeline))
+
+      expect(described_class.production_inputs(agent_name: agent_name))
+        .to eq([ { "email" => "subject: Job offer" }, { "email" => "subject: Job offer" } ])
+    end
+
+    it "excludes runs of another agent" do
+      other_action = create(:orchestration_action, kind: :agent, agent: create(:orchestration_agent, name: "Emails::FilterAgent"))
+      other_step_action = create(:orchestration_step_action, action: other_action)
+      create(:orchestration_action_run, step_action: other_step_action, status: "completed", input: { "other" => true },
+                                        pipeline_run: create(:orchestration_pipeline_run, pipeline: other_step_action.step.pipeline))
+
+      expect(described_class.production_inputs(agent_name: agent_name)).to eq([])
+    end
+
+    it "returns plain input values, not records" do
+      build_action_run
+
+      expect(described_class.production_inputs(agent_name: agent_name)).to all(be_a(Hash))
+    end
+  end
 end
