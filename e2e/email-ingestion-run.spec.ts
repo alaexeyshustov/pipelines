@@ -1,6 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+import { nonEmpty } from './support/assertions';
 import { cleanUp, resetAndSeed } from './support/database';
 
 const PIPELINE = 'Email Ingestion';
@@ -81,6 +82,10 @@ test.afterEach(async ({ page }) => {
 
 test('runs the email ingestion pipeline from the UI', async ({ page }) => {
   test.setTimeout(15 * 60_000);
+  const expectedSubjects = nonEmpty(
+    MESSAGES.map(({ subject }) => subject),
+    'fixture messages in the date range',
+  );
 
   await page.goto('/orchestration/pipelines');
   await page.getByRole('link', { name: PIPELINE }).click();
@@ -129,11 +134,8 @@ test('runs the email ingestion pipeline from the UI', async ({ page }) => {
   for (const name of STEPS.slice(1)) {
     expect(outputs.get(name)?.failed, `${name}: failed`).toEqual([]);
   }
-  const ids = (step: string, key: 'tagged' | 'embedded') => {
-    const list = outputs.get(step)?.[key];
-    expect(list, `${step}: ${key}`).toBeInstanceOf(Array);
-    return list ?? [];
-  };
+  const ids = (step: string, key: 'tagged' | 'embedded') =>
+    nonEmpty(outputs.get(step)?.[key], `${step}: ${key}`);
   expect(ids('Embed emails', 'embedded')).toHaveLength(
     ids('Classify emails', 'tagged').length,
   );
@@ -143,7 +145,7 @@ test('runs the email ingestion pipeline from the UI', async ({ page }) => {
 
   await page.goto('/emails');
   const rows = page.locator('tbody tr');
-  await expect(rows).toHaveCount(MESSAGES.length);
+  await expect(rows).toHaveCount(expectedSubjects.length);
   const emails: { subject: string; status: string }[] = [];
   for (const row of await rows.all()) {
     const [subject = '', , , status = ''] = await row
@@ -151,9 +153,12 @@ test('runs the email ingestion pipeline from the UI', async ({ page }) => {
       .allInnerTexts();
     emails.push({ subject: subject.trim(), status: status.trim() });
   }
-  expect(emails.map(({ subject }) => subject).sort()).toEqual(
-    MESSAGES.map(({ subject }) => subject).sort(),
-  );
+  expect(
+    nonEmpty(
+      emails.map(({ subject }) => subject),
+      '/emails rows',
+    ).sort(),
+  ).toEqual(expectedSubjects.sort());
   for (const { subject, status } of emails) {
     expect(['tagged', 'untagged'], subject).toContain(status);
   }
@@ -163,17 +168,20 @@ test('runs the email ingestion pipeline from the UI', async ({ page }) => {
       .filter(({ status }) => status === 'tagged')
       .map(({ subject }) => subject),
   );
-  const attachments = MESSAGES.filter(({ subject }) =>
-    tagged.has(subject),
-  ).flatMap(({ attachments }) =>
-    (attachments ?? []).map(({ filename }) => filename),
+  const attachments = nonEmpty(
+    MESSAGES.filter(({ subject }) => tagged.has(subject)).flatMap(
+      ({ attachments }) => (attachments ?? []).map(({ filename }) => filename),
+    ),
+    'attachments of the tagged emails',
   );
   await page.goto('/documents');
   await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible();
   const documents = await page
     .locator('a[href^="/documents/"]')
     .allInnerTexts();
-  expect(documents.sort()).toEqual(attachments.sort());
+  expect(nonEmpty(documents, '/documents links').sort()).toEqual(
+    attachments.sort(),
+  );
 });
 
 const expandOutput = async (step: Locator): Promise<StepOutput> => {
