@@ -83,7 +83,7 @@ snapshot:
   config/initializers/opentelemetry.rb: 232f8c154be8b96cd4bfaaa678bfe7d0c5352869d743062cf5cb1d1b2d325f8b
   config/initializers/orchestration.rb: 2280ac6ccc1c5b35f15b7cbcda0a4bc46765f6300a3ebb619ef22e91a9979996
   config/initializers/pagy.rb: c4f091480b7726cc97fed867ac3e2b75fd408b1f8be1e1d2d84e7b41448887ed
-  config/initializers/ruby_llm.rb: 7e5ab2121c01b3cf4e3a1d8aa94ddd9c492cc1fffb6108f5be84c0143ce0a7b1
+  config/initializers/ruby_llm.rb: f28985f7dcd68569aae475e93c5924241b096a6623764ebcceb668b4906b6386
   config/initializers/ruby_llm_monitoring.rb: b31e3f3c7d467eca5b3c3227d2c34b5d7d967e39ad11cd40c35b3761f211b162
   config/initializers/view_component.rb: 5be366bfbc2294b04ac0489093fd02bc91f8348b622ed3a1aad91996d6768335
   config/locales/en.yml: e42aca9413857f423cc8c568b01d5f5dd440a686fe981fbc31fa77516b72a6fe
