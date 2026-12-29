@@ -160,16 +160,10 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
         create(:evaluation_dataset_sample, dataset: file_dataset, input: { "subject" => "File sample" }, source_run_id: 13)
       end
 
-      def user_message
-        text = nil
-        WebMock.assert_requested(:post, %r{api\.openai\.com}) { |req| text = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }.join("\n") }
-        text
-      end
-
       it "uses only active samples of the db dataset that came from a run" do
         described_class.perform_now(**params)
 
-        expect(user_message).to include("Kept sample").and(satisfy { |t| %w[Retired Synthetic File].none? { |w| t.include?("#{w} sample") } })
+        expect(sent_text).to include("Kept sample").and(satisfy { |t| %w[Retired Synthetic File].none? { |w| t.include?("#{w} sample") } })
       end
 
       it "records the run ids of the few-shots it used" do
