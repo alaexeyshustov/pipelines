@@ -181,11 +181,7 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
       let(:generated_inputs) { [ { "subject" => "Hello" }, { "body" => "no subject" }, { "subject" => 5 }, { "subject" => "Invoice" } ] }
       let(:dataset) { Evaluation::Dataset.find_by!(name: "Synthetic emails v1") }
 
-      def prompt_text
-        text = nil
-        WebMock.assert_requested(:post, %r{api\.openai\.com}) { |req| text = JSON.parse(req.body)["messages"].map { |m| m["content"].to_s }.join("\n") }
-        text
-      end
+      def prompt_text = sent_text
     end
 
     context "when the agent has an input_schema" do
