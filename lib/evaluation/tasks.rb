@@ -50,6 +50,15 @@ module Evaluation
       out.puts DatasetFileExporter.call(dataset: Dataset.find(id), root:)
     end
 
+    # Prints the quality report of dataset +id+ as JSON on +out+ and a one-line summary on +err+. Read-only; findings
+    # never fail the task.
+    def dataset_quality(id, out: $stdout, err: $stderr)
+      id = required(id, "dataset_quality[id]")
+      report = DatasetQuality.call(dataset: Dataset.find(id))
+      out.puts JSON.pretty_generate(report.to_h)
+      err.puts quality_summary(report)
+    end
+
     def sweep_gate_cassettes(remove: false, out: $stdout, dir: Rails.root.join("spec/cassettes/evals"),
                              evaluations: gate_evaluations)
       referenced = evaluations.flat_map(&:cassette_names)
@@ -60,6 +69,13 @@ module Evaluation
         FileUtils.rm_f(path) if remove
       end
       out.puts "#{orphans.size} orphaned cassette(s)#{' removed' if remove}."
+    end
+
+    def quality_summary(report)
+      duplicates = report.duplicates
+      findings = [ report.validity[:invalid], duplicates[:exact], duplicates[:conflicting], duplicates[:cross_dataset] ].sum { |list| list.to_a.size }
+      "Dataset #{report.dataset_id}: #{findings} finding(s), #{report.discrimination[:experiments]} experiment(s), " \
+        "#{report.discrimination[:variants]} variant(s)"
     end
 
     def run_inputs(agent_name)

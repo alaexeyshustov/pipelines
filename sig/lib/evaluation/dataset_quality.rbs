@@ -1,0 +1,47 @@
+module Evaluation
+  module DatasetQuality
+    type json = json_object_value
+    type validity_report = {
+      status: String,
+      valid: Integer?,
+      total: Integer,
+      invalid: Array[{ sample_id: Integer, error: String }]
+    }
+    type duplicate_group = { sample_ids: Array[Integer] }
+    type cross_dataset_match = { sample_id: Integer, other: Array[{ dataset_id: Integer, sample_id: Integer }] }
+    type duplicates_report = {
+      exact: Array[duplicate_group],
+      conflicting: Array[duplicate_group],
+      cross_dataset: Array[cross_dataset_match]?
+    }
+    type discrimination_labels = {
+      always_pass: Array[Integer],
+      always_fail: Array[Integer],
+      mixed: Array[Integer],
+      ungraded: Array[Integer]
+    }
+    type discrimination_report = {
+      status: String,
+      experiments: Integer,
+      variants: Integer,
+      labels: discrimination_labels,
+      inconsistent: Array[Integer]
+    }
+
+    class Report < Data
+      attr_reader dataset_id: Integer
+      attr_reader sample_count: Integer
+      attr_reader validity: validity_report
+      attr_reader duplicates: duplicates_report
+      attr_reader discrimination: discrimination_report
+
+      def self.new: (dataset_id: Integer, sample_count: Integer, validity: validity_report, duplicates: duplicates_report, discrimination: discrimination_report) -> instance
+      def to_h: () -> Hash[Symbol, json_object_value]
+    end
+
+    def self.call: (dataset: Dataset) -> Report
+    def self.validity: (Dataset dataset, Array[DatasetSample] samples) -> validity_report
+    def self.duplicate_attrs: (DatasetSample sample) -> Duplicates::sample_attrs
+    def self.others: (Dataset dataset) -> Array[Duplicates::other_attrs]?
+  end
+end

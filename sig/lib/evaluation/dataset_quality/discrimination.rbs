@@ -1,0 +1,17 @@
+module Evaluation
+  module DatasetQuality
+    module Discrimination
+      type row = { dataset_sample_id: Integer, prompt_id: Integer, sample_model: String?, experiment_id: Integer, passed: bool? }
+      type vote = String | Symbol
+
+      LABELS: Hash[String, Symbol]
+
+      def self.call: (rows: Array[row], sample_ids: Array[Integer]) -> discrimination_report
+      def self.variant_verdicts: (Array[row] rows, Array[Integer] sample_ids) -> Hash[Integer, Hash[[Integer, String?], vote]]
+      def self.majority: (Array[row] variant_rows) -> vote?
+      def self.experiment_verdict: (Array[row] group) -> String?
+      def self.labels: (Hash[Integer, Hash[[Integer, String?], vote]] verdicts, Array[Integer] sample_ids) -> discrimination_labels
+      def self.label_for: (Array[vote] votes) -> Symbol
+    end
+  end
+end

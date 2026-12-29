@@ -1,0 +1,18 @@
+module Evaluation
+  class SampleDiscriminationQuery
+    COLUMNS: Array[String]
+    KEYS: Array[Symbol]
+
+    class Result < Data
+      attr_reader rows: Array[DatasetQuality::Discrimination::row]
+
+      def self.new: (rows: Array[DatasetQuality::Discrimination::row]) -> instance
+    end
+
+    @dataset: Dataset
+
+    def self.call: (dataset: Dataset) -> Result
+    def initialize: (dataset: Dataset) -> void
+    def call: () -> Result
+  end
+end

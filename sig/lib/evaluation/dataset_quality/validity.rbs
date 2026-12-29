@@ -1,0 +1,9 @@
+module Evaluation
+  module DatasetQuality
+    module Validity
+      def self.call: (samples: Array[{ id: Integer, input: json }], schema: json_object?, agent_known: bool) -> validity_report
+      def self.unchecked: (String status, Array[{ id: Integer, input: json }] samples) -> validity_report
+      def self.failure: ({ id: Integer, input: json } sample, json_object schema) -> { sample_id: Integer, error: String }?
+    end
+  end
+end
