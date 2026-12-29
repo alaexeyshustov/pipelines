@@ -1,12 +1,7 @@
 require "rails_helper"
 
 RSpec.describe Orchestration::PipelineRunner, :llm, type: :integration do
-  describe "classify single-step pipeline",
-           vcr: {
-             cassette_name: "orchestration/pipeline_runner/classify_only",
-             match_requests_on: %i[method uri],
-             record: ENV["RECORD_VCR"] == "1" ? :all : :none
-           } do
+  describe "classify single-step pipeline" do
     let(:pipeline) do
       create(:orchestration_pipeline,
              initial_input_schema: {
@@ -53,6 +48,7 @@ RSpec.describe Orchestration::PipelineRunner, :llm, type: :integration do
     end
 
     before do
+      stub_replies '{"results":[{"id":"test-1","tags":["job","application"]}]}'
       create(:orchestration_step_action,
              step: step,
              action: classify_action,

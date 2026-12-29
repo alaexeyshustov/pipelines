@@ -80,8 +80,8 @@ RSpec.describe "Orchestration::Pipeline lifecycle" do
       create(:orchestration_step_action, step: classify_step, action: classify_action, position: 1)
     end
 
-    it "completes both steps and records action run outputs", :llm,
-       vcr: { cassette_name: "orchestration/pipeline_lifecycle/classify_agent_run" } do
+    it "completes both steps and records action run outputs", :llm do
+      stub_replies '{"results":[]}'
       pipeline_run = Orchestration::PipelineRun.create!(pipeline:, status: "pending", triggered_by: "manual")
       Orchestration::PipelineRunner.new(pipeline_run).run
 
@@ -96,7 +96,7 @@ RSpec.describe "Orchestration::Pipeline lifecycle" do
       pipeline_run.action_runs.joins(:step_action).find_by(orchestration_step_actions: { action_id: action.id })
     end
 
-    # The agent has no prompt; only the recorded answer is known to be JSON.
+    # The agent has no prompt; only the scripted answer is known to be JSON.
     def classify_result
       LlmTestBackend.live? ? anything : a_hash_including("results")
     end
