@@ -401,7 +401,7 @@ module SandboxNetwork
 
   def warn_gateway_holds_no_credentials
     warn "Warning: the gateway holds no credentials until the host pushes them, and requests that need one get 503. " \
-         "Run sandbox-network load-credentials (or attach-worktree)"
+         "Run sandbox-network load-credentials (or wt-init or wt-attach)"
   end
 
   def wait_until_ready!
@@ -420,7 +420,7 @@ module SandboxNetwork
     podman("machine", "ssh", machine, "sudo", "nft", "-f", "-", input: ruleset(interface))
   end
 
-  # Must run before every launch or attach because the VM firewall does not
+  # Must run before every launch, start or attach because the VM firewall does not
   # survive a reboot.
   def ensure_all(state)
     ensure_rootful!

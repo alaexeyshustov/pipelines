@@ -60,7 +60,7 @@ end
 
 def git_primary(*args) = run("git", *args, chdir: ROOT)
 
-# Same as init-worktree's clone step, so the box sees what a real box sees. Runs
+# Same as wt-init's clone step, so the box sees what a real box sees. Runs
 # git in the fresh clone only, before any agent has touched it.
 def create_clone
   git_primary("fetch", "origin", "main")
@@ -81,12 +81,25 @@ end
 
 def start_box(box)
   name = BOXES.fetch(box)
-  _, stderr, ok = run(HELPER, "run-agent", name, "--detach", "--platform", "linux/amd64",
-                      "--workdir", CLONE, "--entrypoint", "bash",
+  # The dev image's own entrypoint (CA install, then idle), with an init as PID 1, as wt-init starts it.
+  _, stderr, ok = run(HELPER, "run-agent", name, "--detach", "--init", "--platform", "linux/amd64",
+                      "--workdir", CLONE,
                       "--mount", "type=bind,src=#{CLONE},dst=#{CLONE}",
-                      "--mount", "type=volume,src=#{HOMES.fetch(box)},dst=/root/.claude",
-                      IMAGE, "-c", "sleep infinity")
+                      "--mount", "type=volume,src=#{HOMES.fetch(box)},dst=/root",
+                      "--tmpfs", "/run/pipelines-sandbox",
+                      "--", IMAGE)
   abort "run-agent failed for box #{box}: #{stderr}" unless ok
+  wait_for_boot(box)
+end
+
+# The entrypoint trusts the gateway CA asynchronously (seconds under Rosetta) and then writes the booted
+# marker; an exec before that sees the gateway's certificates as untrusted. sandbox-setup waits the same way.
+def wait_for_boot(box, timeout: 120)
+  deadline = Time.now + timeout
+  until agent(box, "test", "-e", "/run/pipelines-sandbox/booted")[1]
+    abort "box #{box} did not finish booting (no /run/pipelines-sandbox/booted) within #{timeout}s" if Time.now > deadline
+    sleep 1
+  end
 end
 
 def remove_box(box)
@@ -97,6 +110,12 @@ end
 running, = podman("ps", "--filter", "label=io.pipelines.sandbox.egress=gateway", "--format", "{{.Names}}")
 others = running.split - ["pipelines-sandbox-gateway"]
 abort "Refusing to run while agents are running: #{others.join(", ")}" unless others.empty?
+
+# The push check needs the gateway's real GitHub credential. The gateway keeps credentials only in its tmpfs, so
+# a gateway that run-agent (re)started holds none; load them first, as wt-init and wt-attach do.
+_, credentials_stderr, credentials_ok = run(HELPER, "load-credentials")
+abort "sandbox-network load-credentials failed: #{credentials_stderr}" unless credentials_ok
+warn credentials_stderr unless credentials_stderr.strip.empty?
 
 begin
   create_clone
@@ -147,7 +166,6 @@ begin
     script = <<~BASH
       set -e
       source /usr/local/lib/session-common.sh
-      configure_sandbox_ca
       configure_github_https
       echo boxcheck > .boxcheck && git add .boxcheck && git commit -q -m "boxcheck #{ID}" && git push -q
     BASH

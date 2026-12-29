@@ -4,8 +4,6 @@ set -euo pipefail
 
 source /usr/local/lib/session-common.sh
 
-configure_sandbox_ca
-
 ticket="${1:-}"
 export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-/root/.pi/agent}"
 mkdir -p "$PI_CODING_AGENT_DIR"
@@ -15,6 +13,9 @@ mkdir -p "$PI_CODING_AGENT_DIR"
 ln -sfn /opt/pi-agent/npm "$PI_CODING_AGENT_DIR/npm"
 ln -sfn /opt/pi-agent/git "$PI_CODING_AGENT_DIR/git"
 [[ -f "$PI_CODING_AGENT_DIR/settings.json" ]] || cp /opt/pi-agent/settings.json "$PI_CODING_AGENT_DIR/settings.json"
+# Start on the router (Claude, then Ollama), never on OpenAI just because the
+# phantom OPENAI_API_KEY makes it look configured; OpenAI stays, last.
+apply_pi_model_defaults "$PI_CODING_AGENT_DIR/settings.json" /opt/pi-agent/settings.json
 [[ -f "$PI_CODING_AGENT_DIR/pi-router.json" ]] || cp /opt/pi-agent/pi-router.json "$PI_CODING_AGENT_DIR/pi-router.json"
 
 if [[ -n "${OLLAMA_API_BASE:-}" && ! -f "$PI_CODING_AGENT_DIR/models.json" ]]; then
@@ -42,11 +43,16 @@ fi
 seed_claude_home
 load_claude_auth
 
-install_workspace_dependencies
 configure_github_https
 
 if [[ -n "${TERM:-}" ]] && ! infocmp "$TERM" >/dev/null 2>&1; then
   export TERM=xterm-256color
+fi
+
+# Resume the last conversation for this directory when one is saved; otherwise
+# start fresh with the issue overview (see has_saved_conversation).
+if has_saved_conversation pi; then
+  exec pi --continue
 fi
 
 if [[ "$ticket" =~ ^GH-([0-9]+)$ ]]; then

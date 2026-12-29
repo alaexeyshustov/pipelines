@@ -7,6 +7,8 @@ if (log = ENV["STUB_OP_LOG"])
 end
 
 abort "[ERROR] no active session found for account my" if ENV["STUB_OP_FAILURE"] == "true"
+# Like a session from `eval "$(op signin)"`: without an OP_SESSION_* variable the real op cannot read.
+abort "[ERROR] no active session found for account my" if ENV["STUB_OP_REQUIRE_SESSION"] == "true" && ENV.keys.grep(/\AOP_SESSION_/).empty?
 
 if ARGV[0, 3] == %w[environment secret list] && ARGV[4..] == %w[--reveal --format=json]
   if (raw = ENV["STUB_OP_RAW_OUTPUT"])

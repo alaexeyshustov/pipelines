@@ -2,35 +2,27 @@
 
 set -euo pipefail
 
-# Refuse to start without the gateway's CA and proxy rather than run a session
-# that cannot reach anything; the env overrides exist for tests.
+# Refuse to start without the gateway's CA and proxy rather than run a box
+# that cannot reach anything; the env overrides exist for tests. The trust
+# variables (SSL_CERT_FILE, NODE_EXTRA_CA_CERTS, ...) are fixed in the image's
+# ENV, so only the certificate itself is installed here, once per box start.
 configure_sandbox_ca() {
   local ca_cert="${SANDBOX_CA_CERT:-/run/sandbox-ca.crt}"
   local ca_store="${SANDBOX_CA_STORE:-/usr/local/share/ca-certificates}"
 
   if [[ ! -f "$ca_cert" ]]; then
     printf 'Egress CA certificate not found at %s.\n' "$ca_cert" >&2
-    printf 'Start the sandbox with .sandbox/bin/attach-worktree, which routes it through the egress gateway.\n' >&2
+    printf 'wt-init mounts it at /run/sandbox-ca.crt; start the sandbox with .sandbox/bin/wt-init, which routes it through the egress gateway.\n' >&2
     exit 1
   fi
   if [[ -z "${HTTPS_PROXY:-}" ]]; then
     printf 'HTTPS_PROXY is not set; the egress gateway proxy is missing.\n' >&2
-    printf 'Start the sandbox with .sandbox/bin/attach-worktree.\n' >&2
+    printf 'Start the sandbox with .sandbox/bin/wt-init.\n' >&2
     exit 1
   fi
 
   cp "$ca_cert" "$ca_store/pipelines-sandbox.crt"
   update-ca-certificates >/dev/null
-
-  # Node reads only the extra certificate; everything else the system bundle.
-  export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
-  export CURL_CA_BUNDLE="$SSL_CERT_FILE"
-  export REQUESTS_CA_BUNDLE="$SSL_CERT_FILE"
-  export BUNDLE_SSL_CA_CERT="$SSL_CERT_FILE"
-  export GIT_SSL_CAINFO="$SSL_CERT_FILE"
-  export NODE_EXTRA_CA_CERTS="$ca_cert"
-  export NODE_USE_ENV_PROXY=1
-  export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
 }
 
 # Missing files are skipped. Written with `continue` rather than
@@ -55,20 +47,20 @@ install_bundle_dependencies() {
   fi
 
   bundle install --jobs 4 --retry 3
-  printf '%s\n' "$fingerprint" > "$marker_path"
+  # Only a cache hint: without it the next start just runs bundle install again.
+  { printf '%s\n' "$fingerprint" > "$marker_path"; } 2>/dev/null \
+    || printf 'Could not write %s; gems are re-checked on the next setup.\n' "$marker_path" >&2
 }
 
-# pnpm's store lives inside the box's own node_modules volume: nothing is
-# shared between boxes, and it is removed with the box's dependency volumes.
+# The store is baked into the image (ENV npm_config_store_dir points pnpm at it),
+# so an install normally needs no network.
 pnpm_store_dir() {
-  printf '%s/node_modules/.pnpm-store' "$PWD"
+  printf '/opt/pnpm-store'
 }
 
 install_pnpm_dependencies() {
   local marker_path="node_modules/.pipelines-pnpm-lock.sha256"
   local fingerprint
-  local store_dir
-  store_dir="$(pnpm_store_dir)"
   fingerprint="$(dependency_fingerprint package.json pnpm-lock.yaml .npmrc)"
 
   if [[ -d node_modules && -f "$marker_path" && "$(<"$marker_path")" == "$fingerprint" ]]; then
@@ -76,8 +68,11 @@ install_pnpm_dependencies() {
     return
   fi
 
+  # The image's store first; the network only for what it lacks (a lockfile
+  # that moved on since the image was built).
   local install_log="/tmp/pnpm-install.log"
-  if pnpm install --frozen-lockfile --fetch-retries 0 --store-dir "$store_dir" >"$install_log" 2>&1; then
+  if pnpm install --offline --frozen-lockfile --fetch-retries 0 >"$install_log" 2>&1 \
+    || pnpm install --frozen-lockfile --fetch-retries 0 >"$install_log" 2>&1; then
     printf '%s\n' "$fingerprint" > "$marker_path"
     return
   fi
@@ -87,17 +82,17 @@ install_pnpm_dependencies() {
     # A package was republished at the same version. Clear the stale registry
     # metadata before recording the checksum currently served by the registry.
     printf 'Pruning stale pnpm metadata and refreshing pnpm-lock.yaml\n' >&2
-    pnpm store prune --store-dir "$store_dir"
-    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --update-checksums --fetch-retries 0 --store-dir "$store_dir"
+    pnpm store prune
+    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --update-checksums --fetch-retries 0
   elif grep -q 'ERR_PNPM_OUTDATED_LOCKFILE' "$install_log"; then
     printf 'Refreshing pnpm-lock.yaml to match package.json\n' >&2
-    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --fetch-retries 0 --store-dir "$store_dir"
+    pnpm install --lockfile-only --ignore-scripts --no-frozen-lockfile --fetch-retries 0
   else
     return 1
   fi
 
   fingerprint="$(dependency_fingerprint package.json pnpm-lock.yaml .npmrc)"
-  pnpm install --frozen-lockfile --fetch-retries 0 --store-dir "$store_dir"
+  pnpm install --frozen-lockfile --fetch-retries 0
   printf '%s\n' "$fingerprint" > "$marker_path"
 }
 
@@ -119,19 +114,6 @@ configure_git_hooks() {
   if [[ -d .husky/_ ]]; then
     git config --local core.hooksPath .husky/_
   fi
-}
-
-install_workspace_dependencies() {
-  cd -P "$SANDBOX_WORKSPACE"
-  # An agent-run `pnpm add` uses the per-box store too, not the image default.
-  # pnpm 11 may read only the pnpm_config_ spelling, so both are exported.
-  export npm_config_store_dir pnpm_config_store_dir
-  npm_config_store_dir="$(pnpm_store_dir)"
-  pnpm_config_store_dir="$npm_config_store_dir"
-  install_bundle_dependencies
-  install_pnpm_dependencies
-  configure_git_hooks
-  install_rbs_collection
 }
 
 # The container has no SSH key, so the SSH remote (git@github.com:...) cannot
@@ -184,6 +166,42 @@ load_claude_auth() {
   export IS_SANDBOX=1
 }
 
+# A session resumes the agent's last conversation for the current directory
+# when one is saved, and otherwise starts fresh (with the issue overview
+# prompt). Deciding on the saved transcript, not on a "started before" marker,
+# means a first session closed before anything was said still starts fresh,
+# instead of failing on `--continue` with nothing to continue. The transcripts
+# live on the box's home volume, so they go away with the box.
+#   claude: $CLAUDE_CONFIG_DIR/projects/<cwd, non-alphanumerics as "-">/*.jsonl
+#   pi:     $PI_CODING_AGENT_DIR/sessions/--<cwd without leading "/", "/" and ":" as "-">--/*.jsonl
+has_saved_conversation() {
+  local agent="$1" directory key
+
+  case "$agent" in
+    claude) directory="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/${PWD//[^A-Za-z0-9]/-}" ;;
+    pi)
+      key="${PWD#/}"
+      directory="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions/--${key//[\/:]/-}--"
+      ;;
+    *) return 2 ;;
+  esac
+
+  compgen -G "$directory/*.jsonl" >/dev/null
+}
+
+# pi's model defaults (defaultProvider, defaultModel, enabledModels) from the
+# baked settings, merged into a box's settings.json where they are missing:
+# the baked file is copied into the home volume only once, so boxes created
+# before a default changed would never get it, and what the user set wins.
+apply_pi_model_defaults() {
+  local settings="$1" baked="$2" merged
+
+  merged="$(jq --slurpfile baked "$baked" \
+    '($baked[0] | {defaultProvider, defaultModel, enabledModels} | with_entries(select(.value != null))) + .' \
+    "$settings")"
+  printf '%s\n' "$merged" > "$settings"
+}
+
 exec_claude() {
   local ticket="${1:-}"
 
@@ -193,11 +211,15 @@ exec_claude() {
   # Up/Down keys, which page through prompt history.
   export CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN=1
 
-  # attach-worktree forwards the host's TERM, but the image carries only the
+  # wt-attach forwards the host's TERM, but the image carries only the
   # common terminfo entries; for one it lacks (xterm-ghostty, xterm-kitty),
   # ncurses tools in the session fail with "unknown terminal type".
   if [[ -n "${TERM:-}" ]] && ! infocmp "$TERM" >/dev/null 2>&1; then
     export TERM=xterm-256color
+  fi
+
+  if has_saved_conversation claude; then
+    exec claude --dangerously-skip-permissions --continue
   fi
 
   if [[ "$ticket" =~ ^GH-([0-9]+)$ ]]; then

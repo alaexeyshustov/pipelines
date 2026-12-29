@@ -31,7 +31,7 @@ Environment and pushes the three values into the running gateway.
   (`* /v1/**`, `Bearer`). One phantom in `GH_TOKEN` covers `gh` and `git push`.
 - **Agents get no 1Password value.** They hold only the three phantoms. Every
   other secret in the Environment (`RAILS_MASTER_KEY`, `YAHOO_API_KEY`,
-  `GMAIL_API_*`, ...) stays on the host: `attach-worktree` passes none of them.
+  `GMAIL_API_*`, ...) stays on the host: `wt-init` and `wt-attach` pass none of them.
 - **Fixed phantoms, no `phantom_format`.** In intercept mode nono does not check
   the phantom: any `Authorization` header, or none, gets the real value. The
   only gate is the proxy password. A `phantom_format` would derive the phantom
@@ -54,7 +54,7 @@ Environment and pushes the three values into the running gateway.
   2026-12-22 under a pseudo-terminal, and does not prompt; with no account
   configured at all, op asks whether to add one.) The user signs in with `eval "$(op signin)"` in
   their own shell. When `op` is signed out or missing, `load-credentials`
-  exits 1 before any podman call, and `attach-worktree` (which calls it first,
+  exits 1 before any podman call, and `wt-init` and `wt-attach` (which call it first,
   before its registry writes) stops with the registry unchanged. `op` gets the
   caller's environment, because it needs `OP_SESSION_*`; every podman call
   drops `OP_*`, and attach unsets them after the call. op's output is parsed in
@@ -98,7 +98,7 @@ Environment and pushes the three values into the running gateway.
   gained `GET /user` for `gh api user`.
 - **`ensure` and `run-agent` warn after they create, start or replace the
   gateway**: "the gateway holds no credentials; run sandbox-network
-  load-credentials (or attach-worktree)". `ensure` never reads a credential. It
+  load-credentials (or wt-init or wt-attach)". `ensure` never reads a credential. It
   also warns while a leftover `gh-token` exists.
 - **Refusals.** `run-agent CONTAINER [PODMAN_ARGS] -- IMAGE [CMD]` scans only
   what comes before the first `--`, which it passes to podman; with no `--` it
@@ -183,9 +183,9 @@ transcripts.
    `GMAIL_API_CLIENT_SECRET`, then revoke the old ones. `RAILS_MASTER_KEY` is
    kept, because rotating it means re-encrypting the credentials file and the
    encrypted rows.
-6. `recreate-worktree` every box that ran with `SANDBOX_OP_ENVIRONMENT`. Its home
+6. `wt-recreate` every box that ran with `SANDBOX_OP_ENVIRONMENT`. Its home
    volume and clone may hold old values, `RAILS_MASTER_KEY` included, in
-   transcripts or files. Attaching is enough for the other boxes.
+   transcripts or files. Running `wt-init` is enough for the other boxes: it warns about a running box with a stale launch config and never replaces it; `wt-recreate` does.
 
 ## Rotation
 
@@ -210,7 +210,7 @@ Gateway smoke run, read-only filesystem, `--cap-drop ALL`:
   `gateway-cred-read`;
 - one real credentialed request through nono returns 200.
 
-Manual, in a real `attach-worktree` session:
+Manual, in a real `wt-attach` session:
 
 - `git push` of a scratch branch and `gh pr create --draft`, then close the PR
   and delete the branch;

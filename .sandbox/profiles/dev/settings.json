@@ -1,4 +1,12 @@
 {
+  "defaultProvider": "router",
+  "defaultModel": "default",
+  "enabledModels": [
+    "router/*",
+    "claude-code/*",
+    "ollama/*",
+    "openai/*"
+  ],
   "lastChangelogVersion": "1.5.0",
   "packages": [
     "npm:pi-subagents",

@@ -954,14 +954,14 @@ class SandboxNetworkUnitTest < Minitest::Test
   end
 
   # Without SETUID/SETGID, apt cannot drop to _apt: `apt-get update` fails with
-  # "setgroups 0 failed". Each profile image keeps apt running as root instead.
-  %w[claude-matt pi].each do |profile|
-    define_method("test_#{profile.tr("-", "_")}_image_runs_apt_without_dropping_privileges") do
-      containerfile = File.read(File.join(SANDBOX_DIR, "profiles", profile, "Containerfile"))
+  # "setgroups 0 failed". The one dev image keeps apt running as root instead.
+  def test_dev_image_runs_apt_without_dropping_privileges
+    path = File.join(SANDBOX_DIR, "profiles", "dev", "Containerfile")
+    assert File.file?(path), "#{path} does not exist yet"
+    containerfile = File.read(path)
 
-      assert_match(/APT::Sandbox::User\s+\\?"root\\?";/, containerfile)
-      assert_match(%r{/etc/apt/apt\.conf\.d/}, containerfile)
-    end
+    assert_match(/APT::Sandbox::User\s+\\?"root\\?";/, containerfile)
+    assert_match(%r{/etc/apt/apt\.conf\.d/}, containerfile)
   end
 
   def test_agent_args_mount_only_the_ca_certificate_and_never_a_secret
@@ -1246,7 +1246,7 @@ class SandboxNetworkCliTest < Minitest::Test
 
   HELPER = File.join(SANDBOX_DIR, "bin", "sandbox-network")
   GATEWAY = "pipelines-sandbox-gateway".freeze
-  AGENT = "pipelines-claude-matt-gh-267".freeze
+  AGENT = "pipelines-dev-gh-267".freeze
   EXPECTED_PHANTOM_VALUES = {
     "GH_TOKEN" => "github_pat_sandbox_phantom", "OPENAI_API_KEY" => "sk-sandbox-phantom", "MISTRAL_API_KEY" => "sandbox-phantom"
   }.freeze
@@ -1340,7 +1340,8 @@ class SandboxNetworkCliTest < Minitest::Test
       assert status.success?, "#{description}: #{stderr}"
       assert_includes stderr, "the gateway holds no credentials", description
       assert_includes stderr, "sandbox-network load-credentials", description
-      assert_includes stderr, "attach-worktree", description
+      assert_match(/wt-init|wt-attach/, stderr, description)
+      refute_includes stderr, "attach-worktree", description
     end
   end
 
@@ -1909,11 +1910,11 @@ class SandboxNetworkCliTest < Minitest::Test
     assert_empty(calls.grep(/\Arun\b/))
   end
 
-  # What attach-worktree passes must keep working, and a longer flag that merely
+  # What wt-init passes (a detached box with an init, no terminal) must keep working, and a longer flag that merely
   # starts like a hardening flag is not one.
-  def test_run_agent_accepts_the_arguments_attach_passes
-    _, stderr, status = run_cli("run-agent", AGENT, "--interactive", "--tty", "--memory", "3g", "--publish", "127.0.0.1:3001:3000",
-                                "--mount", "type=volume,src=v,dst=/v", "--network-alias=box", "image")
+  def test_run_agent_accepts_the_arguments_wt_init_passes
+    _, stderr, status = run_cli("run-agent", AGENT, "--detach", "--init", "--memory", "4g", "--publish", "127.0.0.1:3001:3000",
+                                "--mount", "type=volume,src=v,dst=/v", "--network-alias=box", "--", "image")
 
     assert status.success?, stderr
     assert_includes calls.find { _1.start_with?("run ") }, "--network-alias=box"

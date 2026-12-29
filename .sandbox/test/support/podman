@@ -249,7 +249,13 @@ when "volume"
   puts ENV.fetch("STUB_PODMAN_VOLUMES", "").split(",") if args[1] == "ls"
 when "container"
   abort "Unexpected podman container command: #{args.join(" ")}" unless args[1] == "list"
-  ancestor = option_values(args, "--filter").first.to_s.delete_prefix("ancestor=")
+  filter = option_values(args, "--filter").first.to_s
+  if filter.start_with?("label=")
+    key, value = filter.delete_prefix("label=").split("=", 2)
+    puts known_containers.select { _1.dig("Config", "Labels", key) == value }.map { _1["Name"] }
+    exit 0
+  end
+  ancestor = filter.delete_prefix("ancestor=")
   users = ENV.fetch("STUB_PODMAN_IMAGE_USERS", "").split(",").map { _1.split("=", 2) }
   puts users.select { |tag, _| tag == ancestor }.map(&:last)
 when "build"

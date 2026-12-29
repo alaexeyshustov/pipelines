@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+# The box's Rails server on port 3000: one instance (flock), restarted with a
+# growing pause when it exits. `--background` detaches it and returns, which is
+# how sandbox-setup starts it.
+PIDFILE=/run/pipelines-sandbox/server.pid
+LOCKFILE=/run/pipelines-sandbox/server.lock
+
+if [[ "${1:-}" == --background ]]; then
+  nohup "$0" >/dev/null 2>&1 </dev/null &
+  exit 0
+fi
+
+cd -P "${SANDBOX_WORKSPACE:?SANDBOX_WORKSPACE is not set}"
+mkdir -p log
+
+exec 9>"$LOCKFILE"
+flock -n 9 || exit 0
+
+pause=1
+while true; do
+  started=$SECONDS
+  rm -f "$PIDFILE"
+  bin/rails server -b 0.0.0.0 -p 3000 --pid "$PIDFILE" >>log/sandbox-server.log 2>&1 || true
+  # A server that ran for a while earns a fresh start; a crash loop backs off.
+  if (( SECONDS - started > 60 )); then pause=1; fi
+  sleep "$pause"
+  if (( pause < 30 )); then pause=$(( pause * 2 )); fi
+done

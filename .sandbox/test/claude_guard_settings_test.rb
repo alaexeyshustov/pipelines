@@ -5,7 +5,7 @@ class ClaudeGuardSettingsTest < Minitest::Test
   LIB = File.expand_path("../profiles/lib/claude", __dir__)
   SETTINGS = File.join(LIB, "managed-settings.json")
   GUARD = File.join(LIB, "hooks/guard-bash")
-  PROFILES = %w[claude-matt].freeze
+  PROFILES = %w[dev].freeze
 
   EXPECTED_DENIES = [
     "Read(**/credentials.json)",
@@ -66,14 +66,18 @@ class ClaudeGuardSettingsTest < Minitest::Test
 
   PROFILES.each do |profile|
     define_method("test_#{profile}_containerfile_copies_the_settings_and_the_guard") do
-      containerfile = File.read(File.expand_path("../profiles/#{profile}/Containerfile", __dir__))
+      path = File.expand_path("../profiles/#{profile}/Containerfile", __dir__)
+      assert File.file?(path), "#{path} does not exist yet"
+      containerfile = File.read(path)
 
       assert_match(%r{^COPY\s+--from=lib\s+claude/managed-settings\.json\s+#{Regexp.escape(MANAGED_SETTINGS_TARGET)}\s*$}, containerfile)
       assert_match(%r{^COPY\s+--from=lib\s+claude/hooks/guard-bash\s+#{Regexp.escape(GUARD_TARGET)}\s*$|^COPY\s+(?=.*--from=lib)(?=.*--chmod=0?7[5-7][5-7]).*claude/hooks/guard-bash\s+#{Regexp.escape(GUARD_TARGET)}\s*$}, containerfile)
     end
 
     define_method("test_#{profile}_containerfile_installs_the_guard_executable") do
-      containerfile = File.read(File.expand_path("../profiles/#{profile}/Containerfile", __dir__))
+      path = File.expand_path("../profiles/#{profile}/Containerfile", __dir__)
+      assert File.file?(path), "#{path} does not exist yet"
+      containerfile = File.read(path)
       target = Regexp.escape(GUARD_TARGET)
       chmod_flag = %r{^COPY\s+(?=.*--from=lib)(?=.*--chmod=0?7[5-7][5-7]\b).*claude/hooks/guard-bash\s+#{target}\s*$}
       chmod_run = %r{^RUN\s.*chmod\s+(\+x|0?7[5-7][5-7]|a\+x|u\+x)\s+#{target}}
