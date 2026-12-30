@@ -58,9 +58,12 @@ Rails.application.routes.draw do
       end
     end
     get "prompts/:id/diff", to: "prompt_diffs#show", as: :prompt_diff
-    resources :datasets, only: [] do
+    resources :datasets, only: [ :index, :show ] do
       collection do
         post :generate
+      end
+      member do
+        post :quality
       end
     end
     resources :experiments, only: [ :index, :show, :new, :create, :destroy ] do

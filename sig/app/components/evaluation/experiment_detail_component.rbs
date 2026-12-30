@@ -23,6 +23,7 @@ module Evaluation
     def sample_count: () -> Integer
     def active_prompt: () -> PromptDiffer::promptish?
     def prompt_active?: () -> bool
+    def dataset_link: () -> ActiveSupport::SafeBuffer?
     def active_prompt_diff?: () -> bool
     def per_metric_avg: () -> Hash[String, Float?]
     def overall_avg: () -> Float?

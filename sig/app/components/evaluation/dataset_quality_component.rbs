@@ -1,0 +1,31 @@
+module Evaluation
+  class DatasetQualityComponent < ViewComponent::Base
+    DISCRIMINATION_LABELS: Hash[String, String]
+
+    @dataset: Dataset
+    @state: Symbol
+    @experiments_since: Integer
+
+    def initialize: (dataset: Dataset, state: Symbol, experiments_since: Integer) -> void
+
+    private
+
+    def report: () -> json_object
+    def computed?: () -> bool
+    def stale?: () -> bool
+    def computed_at: () -> String?
+    def experiments_since_label: () -> String?
+    def validity: () -> json_object
+    def duplicates: () -> json_object
+    def discrimination: () -> json_object
+    def section: (String key) -> json_object
+    def records: (json_object_value value) -> Array[json_object]
+    def invalid_samples: () -> Array[json_object]
+    def exact_groups: () -> Array[String]
+    def conflicting_groups: () -> Array[String]
+    def cross_dataset: () -> json_object_value
+    def cross_dataset_labels: () -> Array[String]
+    def label_ids: (String key) -> String
+    def ids_label: (json_object_value ids) -> String
+  end
+end

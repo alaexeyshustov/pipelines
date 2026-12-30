@@ -120,6 +120,13 @@ module Evaluation
       !!newer && (newer.pending? || newer.running?)
     end
 
+    def dataset_link
+      dataset = @experiment.dataset
+      return unless dataset
+
+      link_to(dataset.name, evaluation_dataset_path(dataset), class: "text-blue-600 hover:underline")
+    end
+
     def dataset_samples
       @dataset_samples ||= @experiment.run_dataset_samples.to_a
     end

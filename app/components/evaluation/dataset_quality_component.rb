@@ -1,0 +1,68 @@
+module Evaluation
+  # Renders the stored quality report (string-keyed JSON) from loaded data only; never raw sample input.
+  class DatasetQualityComponent < ViewComponent::Base
+    DISCRIMINATION_LABELS = {
+      "always_pass" => "Always pass", "always_fail" => "Always fail", "mixed" => "Mixed", "ungraded" => "Ungraded"
+    }.freeze
+
+    def initialize(dataset:, state:, experiments_since:)
+      @dataset = dataset
+      @state = state
+      @experiments_since = experiments_since
+    end
+
+    private
+
+    def report = @dataset.quality_report || {}
+
+    def computed? = @state != :not_computed
+
+    def stale? = @state == :stale
+
+    def computed_at = @dataset.quality_computed_at&.strftime("%Y-%m-%d %H:%M")
+
+    def experiments_since_label
+      pluralize(@experiments_since, "experiment") + " since computed" if @experiments_since.positive?
+    end
+
+    def validity = section("validity")
+
+    def duplicates = section("duplicates")
+
+    def discrimination = section("discrimination")
+
+    def section(key)
+      value = report[key]
+      value.is_a?(Hash) ? value : {}
+    end
+
+    def records(value)
+      Array(value) # : Array[Hash[String, json_object_value]]
+    end
+
+    def invalid_samples = records(validity["invalid"])
+
+    def exact_groups = records(duplicates["exact"]).map { |group| ids_label(group["sample_ids"]) }
+
+    def conflicting_groups = records(duplicates["conflicting"]).map { |group| ids_label(group["sample_ids"]) }
+
+    def cross_dataset = duplicates["cross_dataset"]
+
+    def cross_dataset_labels
+      records(cross_dataset).map do |entry|
+        others = records(entry["other"]).map { |o| "dataset #{o['dataset_id']} sample #{o['sample_id']}" }.join(", ")
+        "sample #{entry['sample_id']} matches #{others}"
+      end
+    end
+
+    def label_ids(key)
+      labels = discrimination["labels"]
+      ids_label(labels.is_a?(Hash) ? labels[key] : nil)
+    end
+
+    def ids_label(ids)
+      list = Array(ids) # : Array[json_object_value]
+      list.empty? ? "none" : list.map { |id| "##{id}" }.join(", ")
+    end
+  end
+end

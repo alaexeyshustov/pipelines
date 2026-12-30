@@ -103,7 +103,8 @@ module Evaluation
 
     def gate_evaluations
       Rails.root.glob("spec/evals/**/*_evaluation.rb").each { |file| require file.to_s }
-      Regression::AgentEvaluation.descendants.select(&:dataset?)
+      # Skip classes whose constant is gone (e.g. spec doubles removed by stub_const but not yet collected).
+      Regression::AgentEvaluation.descendants.select { |klass| klass.dataset? && klass.name&.safe_constantize.equal?(klass) }
     end
 
     def fail_check(orphan_count, referenced)

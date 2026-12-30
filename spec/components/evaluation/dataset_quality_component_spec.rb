@@ -1,0 +1,133 @@
+require "rails_helper"
+
+RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
+  subject(:rendered) do
+    render_inline(described_class.new(dataset: dataset, state: state, experiments_since: experiments_since))
+  end
+
+  let(:state) { :fresh }
+  let(:experiments_since) { 0 }
+  let(:computed_at) { Time.zone.local(2026, 12, 29, 10, 30) }
+  let(:report) do
+    {
+      "version" => 1,
+      "dataset_id" => 1,
+      "sample_count" => 4,
+      "validity" => { "status" => "checked", "valid" => 3, "total" => 4,
+                      "invalid" => [ { "sample_id" => 12, "error" => "missing required property: email" } ] },
+      "duplicates" => { "exact" => [ { "sample_ids" => [ 1, 2 ] } ],
+                        "conflicting" => [ { "sample_ids" => [ 3, 4 ] } ],
+                        "cross_dataset" => [ { "sample_id" => 5, "other" => [ { "dataset_id" => 9, "sample_id" => 77 } ] } ] },
+      "discrimination" => { "status" => "ok", "experiments" => 3, "variants" => 2,
+                            "labels" => { "always_pass" => [ 1, 2 ], "always_fail" => [ 3 ], "mixed" => [ 4 ], "ungraded" => [] },
+                            "inconsistent" => [ 4 ] }
+    }
+  end
+  let(:dataset) do
+    build_stubbed(:evaluation_dataset, id: 42, name: "Gate", quality_report: report, quality_computed_at: computed_at)
+  end
+
+  it "renders a Recompute button posting to the quality route", :aggregate_failures do
+    form = rendered.css("form[action='/evaluation/datasets/42/quality']")
+    expect(form).not_to be_empty
+    expect(form.css("button, input[type=submit]").map { |b| b.text.presence || b["value"] }).to include("Recompute")
+  end
+
+  it "renders the computed time" do
+    expect(rendered.text).to include("2026-12-29")
+  end
+
+  it "does not render a stale marker when fresh" do
+    expect(rendered.text).not_to include("Stale")
+  end
+
+  it "renders the validity finding", :aggregate_failures do
+    expect(rendered.text).to include("Validity", "3", "4", "missing required property: email")
+    expect(rendered.text).to include("12")
+  end
+
+  it "renders exact, conflicting and cross-dataset duplicates", :aggregate_failures do
+    expect(rendered.text).to include("Duplicates", "Exact", "Conflicting", "Cross-dataset", "77")
+  end
+
+  it "renders discrimination counts per label", :aggregate_failures do
+    text = rendered.text
+    expect(text).to include("Discrimination", "Always pass", "Always fail", "Mixed", "Ungraded")
+  end
+
+  context "when stale" do
+    let(:state) { :stale }
+    let(:experiments_since) { 2 }
+
+    it "renders a stale marker" do
+      expect(rendered.text).to include("Stale")
+    end
+
+    it "renders how many experiments ran since the report was computed" do
+      expect(rendered.text).to include("2 experiments since computed")
+    end
+  end
+
+  context "with exactly one experiment since" do
+    let(:experiments_since) { 1 }
+
+    it "uses the singular" do
+      expect(rendered.text).to include("1 experiment since computed")
+    end
+  end
+
+  context "without experiments since" do
+    it "omits the experiments line" do
+      expect(rendered.text).not_to include("since computed")
+    end
+  end
+
+  context "when never computed" do
+    let(:state) { :not_computed }
+    let(:dataset) { build_stubbed(:evaluation_dataset, id: 42, name: "Gate", quality_report: nil, quality_computed_at: nil) }
+
+    it "says Not computed", :aggregate_failures do
+      expect(rendered.text).to include("Not computed")
+      expect(rendered.text).not_to include("Validity")
+    end
+
+    it "still offers Recompute" do
+      expect(rendered.css("form[action='/evaluation/datasets/42/quality']")).not_to be_empty
+    end
+  end
+
+  context "with a report from an older shape (missing sections, no version)" do
+    let(:report) { { "sample_count" => 2 } }
+
+    it "renders without raising and still offers Recompute", :aggregate_failures do
+      expect { rendered }.not_to raise_error
+      expect(rendered.css("form[action='/evaluation/datasets/42/quality']")).not_to be_empty
+    end
+  end
+
+  context "with unchecked validity and insufficient discrimination" do
+    let(:report) do
+      { "version" => 1, "sample_count" => 2,
+        "validity" => { "status" => "no_agent", "valid" => nil, "total" => 2, "invalid" => [] },
+        "duplicates" => { "exact" => [], "conflicting" => [], "cross_dataset" => nil },
+        "discrimination" => { "status" => "insufficient", "experiments" => 1, "variants" => 1,
+                              "labels" => { "always_pass" => [], "always_fail" => [], "mixed" => [], "ungraded" => [ 1, 2 ] },
+                              "inconsistent" => [] } }
+    end
+
+    it "renders the statuses", :aggregate_failures do
+      expect(rendered.text).to include("no_agent").or include("not checked").or include("No agent")
+      expect(rendered.text).to match(/insufficient/i)
+    end
+  end
+
+  context "when the stored JSON carries raw input text" do
+    let(:report) do
+      super().merge("samples" => [ { "input" => { "email" => "SECRET-BODY-TEXT" } } ], "input" => "SECRET-BODY-TEXT")
+    end
+
+    it "never renders it" do
+      expect(rendered.to_html).not_to include("SECRET-BODY-TEXT")
+    end
+  end
+end
