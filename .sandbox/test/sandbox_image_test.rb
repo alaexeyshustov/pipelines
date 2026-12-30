@@ -10,6 +10,7 @@ require_relative "wt_fakes"
 class SandboxImageTest < Minitest::Test
   SANDBOX = File.expand_path("..", __dir__)
   DEV = File.join(SANDBOX, "profiles", "dev")
+  REPO_ROOT = File.expand_path("..", SANDBOX)
   LOCKFILES = %w[Gemfile Gemfile.lock package.json pnpm-lock.yaml pnpm-workspace.yaml].freeze
   IMAGE = /\Apipelines-dev-agent-amd64:\h{64}\z/
 
@@ -146,7 +147,6 @@ class SandboxImageTest < Minitest::Test
     assert_includes text, "@earendil-works/pi-coding-agent"
     %w[ripgrep chromium gh git jq procps sqlite3 tmux util-linux libsqlite3-dev].each { assert_match(/^\s+#{_1}\b/, text, _1) }
     assert_includes text, "rtk"
-    assert_includes text, "rubydex"
     assert_match(/APT::Sandbox::User/, text)
   end
 
@@ -186,6 +186,31 @@ class SandboxImageTest < Minitest::Test
     assert_match(/--from=deps\s+Gemfile\b|COPY\s+--from=deps/, text)
     assert_match(/bundle install/, text)
     assert_includes text, ".pipelines-gemfile-lock.sha256", "the marker setup's top-up compares against"
+  end
+
+  # rubydex (via archspec) is in Gemfile.lock, so the baked bundle carries it at the app's version (GH #341).
+  def test_rubydex_comes_from_the_bundle_not_a_separate_gem_install
+    text = containerfile
+
+    refute_match(/gem install rubydex/, text)
+    refute_includes text, "RUBYDEX_VERSION"
+    assert_match(/^    rubydex \(\d/, File.read(File.join(REPO_ROOT, "Gemfile.lock")))
+  end
+
+  # The box's clone carries the repo's .mcp.json, so its agents get the same server as a local session.
+  def test_the_project_mcp_server_runs_the_bundled_rdx
+    server = JSON.parse(File.read(File.join(REPO_ROOT, ".mcp.json"))).dig("mcpServers", "rubydex")
+
+    assert_equal "bundle", server["command"]
+    assert_equal %w[exec rdx mcp], server["args"]
+  end
+
+  # pi-mcp-adapter skips unapproved project servers; nobody is there to answer its prompt in a box.
+  def test_every_pi_launch_starts_the_project_mcp_servers_without_a_prompt
+    launches = script("pi-session").lines.grep(/^\s*exec pi\b/)
+
+    refute_empty launches
+    launches.each { assert_includes _1, "--mcp-project-servers allow" }
   end
 
   def test_pnpm_comes_from_the_package_json_and_the_store_is_fetched_into_the_image

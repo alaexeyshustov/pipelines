@@ -115,7 +115,7 @@ class SessionCommonTest < Minitest::Test
     source = File.read(script)
 
     assert_match(/has_saved_conversation pi/, source)
-    assert_includes source, "exec pi #{PI_RESUME_FLAG}"
+    assert_includes source, "exec pi --mcp-project-servers allow #{PI_RESUME_FLAG}"
     assert_includes source, "Make an overview of GitHub issue"
   end
 
