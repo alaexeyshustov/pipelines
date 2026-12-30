@@ -1,0 +1,4 @@
+{"agent_name":"Orchestration::Agents::EmailsClassifier","description":"Gate cases for the emails classifier regression evaluation.","format":"evaluation_dataset","name":"golden","version":1}
+{"expected_tool_calls":[],"input":{"emails":[{"id":"m1","subject":"Your application for Senior Ruby Engineer at Acme"}]},"key":"71d1fbabaaec12b3fd1c1c44dc5408c3e70381605a9c5fe0a7053f983b3f1f95"}
+{"expected_tool_calls":[],"input":{"emails":[{"id":"m4","subject":"Offer letter - Staff Engineer"}]},"key":"91e732b5f80319ef57e1494e8163798c49c1c5648df842cfe014eb3b29a7acdc"}
+{"expected_tool_calls":[],"input":{"emails":[{"id":"m2","subject":"Interview invitation: Backend Developer, Globex"},{"id":"m3","subject":"Weekly newsletter: 10 gardening tips"}]},"key":"d333112b88d36c777eb04aee886070a6c46a9a216de4a3381607a335e3a973c7"}

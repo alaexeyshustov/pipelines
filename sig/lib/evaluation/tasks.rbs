@@ -11,8 +11,9 @@ module Evaluation
     def self?.run_inputs: (String agent_name) -> Array[json_object_value]
     def self?.dataset_files: (Pathname root) -> Array[Pathname]
     def self?.import_dataset_file: (Pathname file, Pathname root, IO out) -> String?
-    def self?.sweep_gate_cassettes: (?remove: bool, ?out: IO, ?dir: Pathname, ?evaluations: Array[singleton(Regression::AgentEvaluation)]) -> void
+    def self?.sweep_gate_cassettes: (?remove: bool, ?check: bool, ?out: IO, ?dir: Pathname, ?evaluations: Array[singleton(Regression::AgentEvaluation)]) -> void
     def self?.gate_evaluations: () -> Array[singleton(Regression::AgentEvaluation)]
+    def self?.fail_check: (Integer orphan_count, Array[String] referenced) -> void
     def self?.removable?: (Array[String] referenced, IO out) -> bool
     def self?.required: (String? value, String usage) -> String
   end

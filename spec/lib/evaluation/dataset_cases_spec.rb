@@ -8,6 +8,32 @@ RSpec.describe Evaluation::DatasetCases do
   end
   let!(:second_sample) { create(:evaluation_dataset_sample, dataset: dataset, input: { "q" => "x" }, expected_tool_calls: nil) }
 
+  describe ".case_for" do
+    subject(:test_case) do
+      described_class.case_for(id: 7, input: { "q" => "x" }, expected_tool_calls: [ { "tool_name" => "read_rows" } ])
+    end
+
+    it "returns a native case named after the id" do
+      expect(test_case).to be_a(RubyLLM::Evaluation::Case)
+      expect(test_case.name).to eq("sample-7")
+    end
+
+    it "passes the input as inputs and carries expected tool calls in metadata" do
+      expect(test_case.inputs).to eq("q" => "x")
+      expect(test_case.metadata[:expected_tool_calls]).to eq([ { "tool_name" => "read_rows" } ])
+    end
+
+    it "does not supply an expected output" do
+      expect(test_case.expected_output?).to be(false)
+    end
+
+    it "defaults nil expected tool calls to an empty array" do
+      built = described_class.case_for(id: 8, input: { "q" => "y" }, expected_tool_calls: nil)
+
+      expect(built.metadata[:expected_tool_calls]).to eq([])
+    end
+  end
+
   describe ".for_sample" do
     subject(:test_case) { described_class.for_sample(first_sample) }
 
@@ -29,6 +55,15 @@ RSpec.describe Evaluation::DatasetCases do
 
     it "does not supply an expected output" do
       expect(test_case.expected_output?).to be(false)
+    end
+
+    it "delegates to case_for with the sample's id, input and expected tool calls" do
+      allow(described_class).to receive(:case_for).and_call_original
+
+      described_class.for_sample(first_sample)
+
+      expect(described_class).to have_received(:case_for)
+        .with(id: first_sample.id, input: first_sample.input, expected_tool_calls: first_sample.expected_tool_calls)
     end
 
     it "defaults missing expected tool calls to an empty array" do

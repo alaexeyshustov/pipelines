@@ -7,8 +7,6 @@ module Evaluation
     class AgentEvaluation < RubyLLM::Evaluation
       evaluator GoldenJudge
 
-      CASSETTE_OPTIONS = { record: :once, match_requests_on: %i[method uri body], record_on_error: false }.freeze
-
       class << self
         attr_reader :agent_class
 
@@ -16,15 +14,22 @@ module Evaluation
           @agent_class = klass
         end
 
-        def golden(entries)
+        # Cases come from a tracked dataset file (path relative to Rails.root); read lazily, when cases are built.
+        def golden_file(path)
           dataset do
-            entries.each_with_index.map do |entry, index|
-              sample = Evaluation::DatasetSample.new(
-                id: index + 1, input: entry.fetch(:input), expected_tool_calls: entry[:expected_tool_calls]
+            parsed = Evaluation::DatasetFile.parse(read_golden_file(path))
+            check_golden_agent(parsed.header["agent_name"], path)
+            parsed.samples.each_with_index.map do |sample, index|
+              Evaluation::DatasetCases.case_for(
+                id: index + 1, input: sample["input"], expected_tool_calls: sample["expected_tool_calls"]
               )
-              Evaluation::DatasetCases.for_sample(sample)
             end
           end
+        end
+
+        # CI replays committed cassettes only; locally a missing cassette is recorded.
+        def cassette_options
+          { record: ENV["CI"] ? :none : :once, match_requests_on: %i[method uri body], record_on_error: false }
         end
 
         def dataset?
@@ -57,6 +62,20 @@ module Evaluation
 
         def cassette_names
           cases.map { |test_case| cassette_name(test_case) }
+        end
+
+        def read_golden_file(path)
+          file = Rails.root.join(path)
+          raise Evaluation::DatasetFile::Error, "golden file not found: #{path}" unless file.file?
+
+          file.read
+        end
+
+        def check_golden_agent(header_agent, path)
+          return if header_agent == agent_class&.name
+
+          raise Evaluation::DatasetFile::Error,
+                "#{path}: header agent #{header_agent.inspect} differs from agent class #{agent_class&.name.inspect}"
         end
 
         def build_agent

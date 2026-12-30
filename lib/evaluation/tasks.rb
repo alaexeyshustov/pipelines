@@ -59,7 +59,7 @@ module Evaluation
       err.puts quality_summary(report)
     end
 
-    def sweep_gate_cassettes(remove: false, out: $stdout, dir: Rails.root.join("spec/cassettes/evals"),
+    def sweep_gate_cassettes(remove: false, check: false, out: $stdout, dir: Rails.root.join("spec/cassettes/evals"),
                              evaluations: gate_evaluations)
       referenced = evaluations.flat_map(&:cassette_names)
       orphans = CassetteSweep.orphans(dir:, referenced:)
@@ -69,6 +69,7 @@ module Evaluation
         FileUtils.rm_f(path) if remove
       end
       out.puts "#{orphans.size} orphaned cassette(s)#{' removed' if remove}."
+      fail_check(orphans.size, referenced) if check
     end
 
     def quality_summary(report)
@@ -103,6 +104,11 @@ module Evaluation
     def gate_evaluations
       Rails.root.glob("spec/evals/**/*_evaluation.rb").each { |file| require file.to_s }
       Regression::AgentEvaluation.descendants.select(&:dataset?)
+    end
+
+    def fail_check(orphan_count, referenced)
+      raise "no case is referenced, so every cassette would count as an orphan" if referenced.empty?
+      raise "#{orphan_count} orphaned cassette(s); run rake evaluation:sweep_gate_cassettes[remove]" if orphan_count.positive?
     end
 
     def removable?(referenced, out)

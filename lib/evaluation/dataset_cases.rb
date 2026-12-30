@@ -6,10 +6,14 @@ module Evaluation
     end
 
     def self.for_sample(dataset_sample)
+      case_for(id: dataset_sample.id, input: dataset_sample.input, expected_tool_calls: dataset_sample.expected_tool_calls)
+    end
+
+    def self.case_for(id:, input:, expected_tool_calls:)
       RubyLLM::Evaluation::Case.new(
-        name: "sample-#{dataset_sample.id}",
-        inputs: dataset_sample.input,
-        metadata: { expected_tool_calls: dataset_sample.expected_tool_calls || [] }
+        name: "sample-#{id}",
+        inputs: input,
+        metadata: { expected_tool_calls: expected_tool_calls || [] }
       )
     end
   end
