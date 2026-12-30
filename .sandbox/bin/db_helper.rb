@@ -196,14 +196,48 @@ module DbHelper
     end
   end
 
+  # What a person types to name a worktree, turned into its registry identifier: GH-42, 42, #42 or an
+  # issue URL; scratch-<timestamp>-<n> or the bare <timestamp>-<n> wt-init prints; or, looked up in
+  # the registry, the clone's folder name or a box name (`podman ps`). Only registry rows are matched,
+  # so a name never reaches a path the registry does not already hold.
+  module WorktreeName
+    SCRATCH_SUFFIX = /\A\d{14}-\d+\z/
+
+    module_function
+
+    def resolve(database, name)
+      return name if name.match?(IDENTIFIER_PATTERN)
+      return "scratch-#{name}" if name.match?(SCRATCH_SUFFIX)
+
+      Issue.parse(name) || registered(database, name) || raise(Error, unknown(database, name))
+    end
+
+    def registered(database, name)
+      database.execute('SELECT identifier, worktree_path FROM worktrees;').find do |identifier, path|
+        folder = File.basename(path)
+        profiles = database.execute('SELECT profile FROM sandbox_containers WHERE identifier = ?;', [ identifier ]).flatten
+        name == folder || (profiles | [ DEV_PROFILE ]).any? { |profile| name == "pipelines-#{profile}-#{folder}" }
+      end&.first
+    end
+
+    def unknown(database, name)
+      known = database.execute('SELECT identifier FROM worktrees ORDER BY identifier;').flatten
+      "No sandbox worktree matches #{name}. Name one by issue (42, #42, GH-42 or an issue URL), scratch name " \
+        "(scratch-<timestamp>-<n> or just <timestamp>-<n>), clone folder under .sandbox/worktrees, or box name " \
+        "(pipelines-<profile>-<folder>). Registered: #{known.empty? ? 'none' : known.join(', ')}."
+    end
+  end
+
   module Issue
     module_function
 
     def normalize(issue)
-      number = issue[/\A(?:#|gh-)?(\d+)\z/i, 1] || issue[%r{\Ahttps://github\.com/[^/]+/[^/]+/issues/(\d+)(?:[/?#].*)?\z}, 1]
-      raise Error, 'Issue must be a GitHub issue number (42, #42, GH-42) or an issue URL.' unless number
+      parse(issue) or raise Error, 'Issue must be a GitHub issue number (42, #42, GH-42) or an issue URL.'
+    end
 
-      "GH-#{number}"
+    def parse(issue)
+      number = issue[/\A(?:#|gh-)?(\d+)\z/i, 1] || issue[%r{\Ahttps://github\.com/[^/]+/[^/]+/issues/(\d+)(?:[/?#].*)?\z}, 1]
+      "GH-#{number}" if number
     end
 
     def number(identifier)
@@ -393,7 +427,7 @@ module DbHelper
 
       def find_record(database, identifier, worktree)
         if identifier
-          identifier = Container.validate_identifier(identifier)
+          identifier = WorktreeName.resolve(database, identifier)
           [ database.get_first_row("#{SELECT_WORKTREE} WHERE identifier = ? LIMIT 1;", [ identifier ]), identifier ]
         elsif worktree
           worktree = File.realpath(worktree)
@@ -821,12 +855,12 @@ module DbHelper
 
       desc 'Remove one worktree: its boxes (every profile), their volumes, the clone and its registry rows'
 
-      argument :identifier, required: true, desc: 'GH-<number>, an issue number or URL, or a scratch name'
+      argument :identifier, required: true, desc: 'An issue (GH-<number>, number or URL), scratch name, clone folder or box name'
       option :force, type: :boolean, default: false, desc: 'Remove even when its branch has unpushed commits'
 
       def call(identifier:, force: false, **)
-        identifier = identifier.match?(IDENTIFIER_PATTERN) ? identifier : Issue.normalize(identifier)
         database = Database.open
+        identifier = WorktreeName.resolve(database, identifier)
         worktree_path = database.get_first_value('SELECT worktree_path FROM worktrees WHERE identifier = ?;', [ identifier ])
         boxes = database.get_first_value('SELECT COUNT(*) FROM sandbox_containers WHERE identifier = ?;', [ identifier ])
         raise Error, "No sandbox worktree is registered for #{identifier}." if worktree_path.nil? && boxes.zero?

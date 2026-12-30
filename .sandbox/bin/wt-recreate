@@ -15,6 +15,8 @@ Rebuilds a sandbox from scratch: removes its container and its per-box
 volumes (bundle, node_modules, and the agent home), rebuilds the dev image
 without the layer cache (which refreshes gems and the pnpm store from
 origin/main), then runs wt-init, which creates the box again and attaches.
+Besides an issue or scratch name, the clone folder under .sandbox/worktrees or
+the box name from `podman ps` also names the sandbox.
 
 The sandbox clone itself is never touched -- the checkout, its branch, and any
 uncommitted changes survive. Nothing is shared between boxes, so nothing else is

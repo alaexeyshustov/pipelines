@@ -17,9 +17,11 @@ home), the clone, and its registry rows. A running box is stopped; its sessions
 end. Images stay (wt-cleanup removes unused ones), and so do the egress gateway
 and every other worktree.
 
-The issue can be 42, #42, GH-42 or an issue URL; a scratch worktree is named
-by its scratch-... identifier. A branch with unpushed commits is refused: push
-it first, or pass --force to drop that work with the clone.
+Name the worktree by its issue (42, #42, GH-42 or an issue URL), its scratch
+name (scratch-<timestamp>-<n>, or just <timestamp>-<n>), its clone folder under
+.sandbox/worktrees, or its box name from `podman ps` (pipelines-dev-<folder>).
+A branch with unpushed commits is refused: push it first, or pass --force to
+drop that work with the clone.
 
 Options:
   --force       Remove even when the branch has unpushed commits

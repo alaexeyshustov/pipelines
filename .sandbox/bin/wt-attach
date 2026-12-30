@@ -20,7 +20,8 @@ A session resumes the same agent's last conversation in that box; the first one
 starts fresh with the issue overview. wt-attach only runs `podman exec`: it never
 builds, creates, starts, stops or removes anything. Without a running box it
 tells you to run wt-init. Without an identifier it uses the clone you are in,
-else the most recent one.
+else the most recent one. Besides an issue or scratch name, the clone folder
+under .sandbox/worktrees or the box name from `podman ps` also names it.
 
 Credentials: sign in to 1Password in your own shell first, with
   eval "$(op signin)"

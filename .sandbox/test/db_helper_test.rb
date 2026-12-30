@@ -351,6 +351,16 @@ class DbHelperWorktreeTest < Minitest::Test
     assert_success retrieved, "#{identifier}\t#{File.realpath(worktree_path)}\t\n"
   end
 
+  # wt-attach and wt-recreate go through get_worktree: `podman ps` shows box names, `ls` shows clone folders.
+  def test_get_worktree_finds_a_worktree_by_its_box_or_clone_folder_name
+    identifier = "scratch-20260810123456-444"
+    worktree_path = register_scratch_worktree(identifier)
+    issue_path = register_issue_worktree("GH-124", sandbox_worktree_path("gh-124-fix-the-thing"))
+
+    assert_success run_helper("get_worktree", "pipelines-dev-#{identifier}"), "#{identifier}\t#{File.realpath(worktree_path)}\t\n"
+    assert_success run_helper("get_worktree", "gh-124-fix-the-thing"), "GH-124\t#{File.realpath(issue_path)}\tGH-124\n"
+  end
+
   def test_get_worktree_returns_the_latest_mapping
     register_scratch_worktree("scratch-20260810123456-111")
     latest_path = register_scratch_worktree("scratch-20260810123456-222")
@@ -1431,6 +1441,50 @@ class DbHelperRemoveWorktreeTest < Minitest::Test
 
     refute status.success?
     assert_includes stderr, "No sandbox worktree is registered for GH-599"
+  end
+
+  # `podman ps` lists box names and wt-init prints the scratch timestamp; both name the worktree too.
+  def test_a_worktree_can_be_named_by_its_box_its_clone_folder_or_its_bare_scratch_timestamp
+    names = {
+      "scratch-20261230101827-1" => "pipelines-dev-scratch-20261230101827-1",
+      "scratch-20261230101827-2" => "20261230101827-2",
+      "scratch-20261230101827-3" => "scratch-20261230101827-3"
+    }
+    names.each_key { register_scratch_worktree(_1) }
+    issue_clone = register_issue_worktree("GH-505", sandbox_worktree_path("gh-505-telemetry-dashboard"))
+    register_container("GH-505", "claude-matt")
+    seed_box("pipelines-claude-matt-gh-505-telemetry-dashboard")
+    names = names.merge("GH-505" => "gh-505-telemetry-dashboard")
+
+    names.each do |identifier, name|
+      _, stderr, status = run_helper("remove_worktree", name, box_environment)
+
+      assert status.success?, "#{name}: #{stderr}"
+      assert_equal 0, registry_count("worktrees", identifier), name
+    end
+    refute_path_exists issue_clone
+    refute box_exists?("pipelines-claude-matt-gh-505-telemetry-dashboard")
+  end
+
+  def test_a_legacy_profile_box_name_names_its_worktree
+    clone = register_issue_worktree("GH-506", sandbox_worktree_path("gh-506"))
+    register_container("GH-506", "claude-matt")
+
+    _, stderr, status = run_helper("remove_worktree", "pipelines-claude-matt-gh-506", box_environment)
+
+    assert status.success?, stderr
+    refute_path_exists clone
+  end
+
+  def test_a_name_that_matches_no_worktree_lists_the_accepted_forms_and_the_registered_worktrees
+    register_scratch_worktree("scratch-20261230101827-7")
+
+    _, stderr, status = run_helper("remove_worktree", "pipelines-dev-nothing-here", box_environment)
+
+    refute status.success?
+    assert_includes stderr, "No sandbox worktree matches pipelines-dev-nothing-here"
+    assert_match(/scratch name.*clone folder.*box name/, stderr)
+    assert_includes stderr, "scratch-20261230101827-7"
   end
 end
 
