@@ -5,7 +5,6 @@ FROM ruby:4.0.10-trixie
 
 ARG CLAUDE_CODE_VERSION=2.1.303
 ARG PI_VERSION=1.5.0
-ARG RUBYDEX_VERSION=0.2.7
 
 COPY --from=node /usr/local /usr/local
 
@@ -53,8 +52,6 @@ RUN npm install --global \
     "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
   && rm -rf /root/.npm /tmp/*
 
-RUN gem install rubydex --version "${RUBYDEX_VERSION}" --no-document
-
 # Checksums are pinned here rather than read from upstream checksums.txt so a
 # replaced release asset fails the build.
 ARG RTK_VERSION=0.44.2
@@ -98,6 +95,7 @@ COPY --from=lib skills/mattpocock/productivity /opt/claude-skills/mattpocock/pro
 
 # Gems are installed into the bundle path from origin/main's lockfiles; the
 # box's /bundle volume copies them up once, and sandbox-setup tops up any drift.
+# rubydex (rdx, the MCP server in .mcp.json) comes from here via archspec.
 # The marker is what install_bundle_dependencies compares against.
 ENV BUNDLE_PATH=/bundle \
     PATH=/usr/local/bundle/bin:$PATH

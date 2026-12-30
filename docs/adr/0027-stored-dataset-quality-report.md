@@ -1,4 +1,4 @@
-# ADR 0026: Stored dataset quality report
+# ADR 0027: Stored dataset quality report
 
 ## Status
 Accepted (GH #403, PR 6)

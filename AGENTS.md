@@ -3,6 +3,7 @@
 - Be brief.
 - Dependency rules live in [Archspec.rb](Archspec.rb); run `bundle exec archspec check`. Don't add to `archspec_todo.yml`.
 - Check [.agents/rules/](.agents/rules/) for path-specific conventions (services, forms, repositories, specs, signatures). Many are enforced by custom cops in `lib/rubocop/cop/`.
+- Ruby navigation: the `rubydex` MCP answers constant questions (`find_constant_references` for "who uses X", `get_descendants` for subclasses and includers); `bundle exec rdx query '<Cypher>'` (see `--schema`) answers structural ones. Grep for method calls, ERB render sites and `perform_later`: rubydex has no call graph. The MCP index is a startup snapshot; `rdx query` re-indexes each run.
 
 ## Definition of done
 

@@ -56,6 +56,12 @@ class ClaudeGuardSettingsTest < Minitest::Test
     assert_equal [ GUARD_TARGET ], commands
   end
 
+  # Unattended sessions can't answer the .mcp.json approval prompt (GH #341).
+  def test_enables_only_the_project_rubydex_mcp_server
+    assert_equal [ "rubydex" ], settings["enabledMcpjsonServers"]
+    refute settings.key?("enableAllProjectMcpServers")
+  end
+
   def test_managed_settings_has_no_rtk_hook
     refute_match(/rtk/, File.read(SETTINGS))
   end
