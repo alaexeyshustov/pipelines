@@ -1,0 +1,15 @@
+module Evaluation
+  module DatasetQuality
+    module Agreement
+      type variant = [Integer, String?]
+
+      MIN_SHARED_VARIANTS: Integer
+
+      def self.call: (rows: Array[Discrimination::row], production_rows: Array[Discrimination::row]) -> agreement_report
+      def self.compare: (Array[variant] shared, Hash[variant, Rational] ours, Hash[variant, Rational] theirs) -> agreement_report
+      def self.orders: (Array[variant] shared, Hash[variant, Rational] ours, Hash[variant, Rational] theirs) -> Array[[Integer, Integer]]
+      def self.summary: (String status, Integer shared, Integer pairs, Integer agreeing, ?Integer ties) -> agreement_report
+      def self.pass_rates: (Array[Discrimination::row] rows) -> Hash[variant, Rational]
+    end
+  end
+end

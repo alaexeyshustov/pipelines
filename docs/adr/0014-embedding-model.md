@@ -22,3 +22,4 @@ Emails and Documents (English, German, Russian) need dense vectors for KNN searc
 ## Consequences
 - Model switches require re-embedding under the new `model` value, not a schema migration; searches filter on the current model.
 - Production and development vectors are separate spaces; `mistral-embed` multilingual quality and dedup threshold need calibration on real data.
+- Dataset samples are embedded too (GH #403, [ADR 0026](0026-stored-dataset-quality-report.md)), with the same model per run and the same caveat: development and production vectors are separate spaces, so the realism and near-duplicate thresholds (0.95) are uncalibrated. Production samples are embedded with the current model when the check runs, never reused from another model.

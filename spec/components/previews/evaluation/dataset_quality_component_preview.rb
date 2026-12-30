@@ -10,7 +10,8 @@ module Evaluation
                             "inconsistent" => [] },
       "near_duplicates" => { "status" => "ok", "pairs" => [ { "sample_ids" => [ 1, 2 ], "similarity" => 0.9731 } ] },
       "diversity" => { "status" => "ok", "mean_distance" => 0.4123, "samples" => 4 },
-      "realism" => { "status" => "ok", "mean" => 0.8123, "min" => 0.5512, "least_realistic" => [ 3, 4 ] }
+      "realism" => { "status" => "ok", "mean" => 0.8123, "min" => 0.5512, "least_realistic" => [ 3, 4 ] },
+      "agreement" => { "status" => "ok", "shared_variants" => 4, "pairs" => 5, "agreeing_pairs" => 4, "ties" => 1, "agreement" => 0.8 }
     }.freeze
 
     def fresh

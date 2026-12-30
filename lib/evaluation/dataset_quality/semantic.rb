@@ -4,6 +4,7 @@ module Evaluation
     # production samples, then reads the vectors back. Never raises: an embedding failure becomes an "unavailable" state.
     module Semantic
       MAX_SAMPLES = 500
+      EMBED_SLICE = 32
 
       def self.call(dataset:, embedder: Embeddings::Embed)
         samples = dataset.dataset_samples.active.order(:id).to_a
@@ -44,7 +45,7 @@ module Evaluation
       end
 
       def self.embed(embedder, records)
-        embedder.call(records) unless records.empty?
+        records.each_slice(EMBED_SLICE) { |slice| embedder.call(slice) }
       end
 
       def self.checks(samples, production)

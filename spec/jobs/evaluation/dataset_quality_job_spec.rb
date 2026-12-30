@@ -8,7 +8,8 @@ RSpec.describe Evaluation::DatasetQualityJob do
     Evaluation::DatasetQuality::Report.new(
       dataset_id: dataset.id, sample_count: 1, validity: { "valid" => 1 }, duplicates: [], discrimination: { "rate" => 0.5 },
       near_duplicates: { "status" => "ok", "pairs" => [] }, diversity: { "status" => "insufficient" }, realism: { "status" => "no_production" },
-      coverage: { "status" => "ok", "hints" => [ { "hint" => "spam", "covered" => false, "sample_ids" => [] } ], "uncovered" => [ "spam" ] }
+      coverage: { "status" => "ok", "hints" => [ { "hint" => "spam", "covered" => false, "sample_ids" => [] } ], "uncovered" => [ "spam" ] },
+      agreement: { "status" => "ok", "shared_variants" => 3, "pairs" => 3, "agreeing_pairs" => 2, "ties" => 0, "agreement" => 0.67 }
     )
   end
 
@@ -38,6 +39,13 @@ RSpec.describe Evaluation::DatasetQualityJob do
       described_class.perform_now(dataset.id)
       expect(dataset.reload.quality_report["coverage"]).to eq(
         "status" => "ok", "hints" => [ { "hint" => "spam", "covered" => false, "sample_ids" => [] } ], "uncovered" => [ "spam" ]
+      )
+    end
+
+    it "stores the agreement section" do
+      described_class.perform_now(dataset.id)
+      expect(dataset.reload.quality_report["agreement"]).to eq(
+        "status" => "ok", "shared_variants" => 3, "pairs" => 3, "agreeing_pairs" => 2, "ties" => 0, "agreement" => 0.67
       )
     end
 
@@ -80,6 +88,22 @@ RSpec.describe Evaluation::DatasetQualityJob do
       described_class.perform_now(dataset.id)
       create(:evaluation_dataset_sample, dataset: dataset)
       expect(dataset.reload).to be_quality_stale
+    end
+
+    it "stores the digest read before the report, so a sample added meanwhile leaves the dataset stale" do
+      allow(Evaluation::DatasetQuality).to receive(:call) do
+        create(:evaluation_dataset_sample, dataset: dataset)
+        report
+      end
+      described_class.perform_now(dataset.id)
+      expect(dataset.reload).to be_quality_stale
+    end
+
+    it "clears the request marker and re-raises when the report fails", :aggregate_failures do
+      dataset.update!(quality_requested_at: Time.current)
+      allow(Evaluation::DatasetQuality).to receive(:call).and_raise(RuntimeError, "boom")
+      expect { described_class.perform_now(dataset.id) }.to raise_error(RuntimeError, "boom")
+      expect(dataset.reload.quality_requested_at).to be_nil
     end
 
     it "is a no-op for a deleted dataset" do

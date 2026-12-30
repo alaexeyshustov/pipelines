@@ -22,6 +22,9 @@ module Evaluation
     def diversity: () -> json_object
     def realism: () -> json_object
     def coverage: () -> json_object
+    def agreement: () -> json_object
+    def agreement_label: () -> String
+    def agreement_ok_label: (json_object data) -> String
     def coverage_hints: () -> Array[json_object]
     def uncovered_hints: () -> Array[String]
     def coverage_status_label: () -> String

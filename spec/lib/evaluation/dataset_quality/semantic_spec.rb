@@ -65,6 +65,16 @@ RSpec.describe "Evaluation::DatasetQuality::Semantic" do
     expect(calls.flatten).to contain_exactly(a.id, prod.id)
   end
 
+  it "calls the embedder once per slice of records", :aggregate_failures do
+    stub_const("Evaluation::DatasetQuality::Semantic::EMBED_SLICE", 2)
+    samples = Array.new(3) { |i| sample("s#{i}", unit_vector(0)) }
+
+    result
+
+    expect(calls.map(&:size)).to eq([ 2, 1 ])
+    expect(calls.flatten).to eq(samples.map(&:id))
+  end
+
   it "reports no_production when the agent has no production samples" do
     sample("a", unit_vector(0))
     sample("other agent", unit_vector(0), dataset: create(:evaluation_dataset, agent_name: "Other::Agent"), source_run_id: 1)

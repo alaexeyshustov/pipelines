@@ -1,6 +1,6 @@
 # Plan: evaluation measurements, tracked and DB-only datasets (GH #403)
 
-**Status:** PR 1 to 5 merged (#408, #420, #454, #457, #460); PR 6 planned | **Issue:** #403 | **Decisions:** user, 2026-12-17
+**Status:** PR 1 to 5 merged (#408, #420, #454, #457, #460); PR 6 implemented (PR number pending) | **Issue:** #403 | **Decisions:** user, 2026-12-17
 
 This file keeps the handoff decisions and the PR split. PR 6 is one PR with six ordered, independently green steps.
 
@@ -23,7 +23,7 @@ This file keeps the handoff decisions and the PR split. PR 6 is one PR with six 
 | 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard, remove Resync | merged, #454 |
 | 4 | Schema inference and generation-time validity | merged, #457 |
 | 5 | Quality report v1 (validity, exact duplicates, discriminative power) | merged, #460 |
-| 6 | Gate file datasets, CI, stored quality report, dataset pages, embedding/LLM checks, agreement | planned (below) |
+| 6 | Gate file datasets, CI, stored quality report, dataset pages, embedding/LLM checks, agreement | in review (below) |
 
 ## PR 1 (done)
 
@@ -122,9 +122,11 @@ This file keeps the handoff decisions and the PR split. PR 6 is one PR with six 
 5b. Coverage: hints through the header, job metadata and the importer/exporter; one structured-output LLM call (`MetricExtractionAgent` pattern) judging all hints against truncated samples (about 2k chars each, total budget, `too_large`), samples framed as untrusted, `source_run_id` samples skipped; `no_hints`, `unavailable`.
 6. Agreement (non-production datasets): per-variant pass rates from `SampleDiscriminationQuery` rows over this dataset and the agent's production datasets (`source_db` with a `source_run_id` sample), share of variant pairs ranked alike; `insufficient` with fewer than 3 shared variants; `not_applicable` on production datasets. Docs, ADR 0014 note, ADR 0026 for the stored report.
 
-**Steps.** 1 gate file; 2 CI; 3 columns, digest, job; 4 pages; 5a embedding checks; 5b hints and coverage; 6 agreement and docs. Each red specs first, with sigs.
+**As built (5a).** Near-duplicates and diversity compare pairs in Ruby over vectors read back from `Embedding` (no sqlite-vec), so they are capped at 500 active samples (`too_large` above); the embedder is called in slices of 32 (`Semantic::EMBED_SLICE`).
+
+**Steps.** 1 gate file; 2 CI; 3 columns, digest, job; 4 pages; 5a embedding checks; 5b hints and coverage; 6 agreement and docs. Each red specs first, with sigs. All six done.
 
 ## Housekeeping
 
-- The #403 issue text still says `evals/support/vcr.rb` already matches on body for the gate; it should say the gate had no committed cassettes.
+- The #403 issue text still says `evals/support/vcr.rb` already matches on body for the gate; it should say the gate had no committed cassettes (still to edit on GitHub).
 - `gh issue view` and `gh pr edit` fail on the Projects (classic) GraphQL field. Use `--json` for views and `gh api -X PATCH` for edits.

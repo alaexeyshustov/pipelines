@@ -1,0 +1,7 @@
+module Evaluation
+  module DatasetQuality
+    module Verdict
+      def self.call: (Array[Discrimination::row] rows) -> String?
+    end
+  end
+end

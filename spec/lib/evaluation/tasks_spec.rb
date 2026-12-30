@@ -335,6 +335,12 @@ RSpec.describe Evaluation::Tasks do
       expect(JSON.parse(out.string)).to include("near_duplicates" => nil, "diversity" => nil, "realism" => nil, "coverage" => nil)
     end
 
+    it "includes the agreement section, computed without semantic checks" do
+      run_task
+
+      expect(JSON.parse(out.string)).to include("agreement" => { "status" => "no_production" })
+    end
+
     it "prints one summary line on stderr and keeps it off stdout" do
       run_task
 

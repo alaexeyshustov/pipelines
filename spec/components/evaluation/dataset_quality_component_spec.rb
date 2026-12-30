@@ -27,7 +27,8 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
       "coverage" => { "status" => "ok",
                       "hints" => [ { "hint" => "long threads", "covered" => true, "sample_ids" => [ 3, 5 ] },
                                    { "hint" => "non-English subjects", "covered" => false, "sample_ids" => [] } ],
-                      "uncovered" => [ "non-English subjects" ] }
+                      "uncovered" => [ "non-English subjects" ] },
+      "agreement" => { "status" => "ok", "shared_variants" => 4, "pairs" => 5, "agreeing_pairs" => 4, "ties" => 1, "agreement" => 0.8 }
     }
   end
   let(:dataset) do
@@ -136,6 +137,67 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
       report["coverage"] = report["coverage"].merge("samples" => [ { "input" => "SECRET-BODY-TEXT" } ], "input" => "SECRET-BODY-TEXT")
       report["coverage"]["hints"].first["input"] = "SECRET-BODY-TEXT"
       report["coverage"]["hints"].first["excerpt"] = "SECRET-BODY-TEXT"
+
+      expect(rendered.to_html).not_to include("SECRET-BODY-TEXT")
+    end
+  end
+
+  describe "agreement" do
+    def agreement_text = rendered.css("section, div").map(&:text).join
+
+    it "renders the agreement with its counts", :aggregate_failures do
+      expect(rendered.text).to include("Agreement", "0.80", "4", "5")
+      expect(agreement_text).to match(/Agreement.*(4 of 5|80%)/m)
+    end
+
+    it "mentions the tied pairs" do
+      expect(agreement_text).to match(/Agreement.*1 tie/im)
+    end
+
+    it "renders a nil agreement as n/a without raising", :aggregate_failures do
+      report["agreement"] = { "status" => "ok", "shared_variants" => 3, "pairs" => 0, "agreeing_pairs" => 0, "ties" => 3, "agreement" => nil }
+
+      expect { rendered }.not_to raise_error
+      expect(agreement_text).to match(/Agreement.*n\/a/m)
+    end
+
+    {
+      "insufficient" => [ { "status" => "insufficient", "shared_variants" => 2, "pairs" => 0, "agreeing_pairs" => 0, "ties" => 0, "agreement" => nil },
+                          "not enough" ],
+      "not_applicable" => [ { "status" => "not_applicable" }, "not applicable" ],
+      "no_production" => [ { "status" => "no_production" }, "no production" ]
+    }.each do |status, (section, expected)|
+      it "renders the #{status} state", :aggregate_failures do
+        report["agreement"] = section
+
+        expect { rendered }.not_to raise_error
+        expect(rendered.text).to include("Agreement")
+        expect(rendered.text.downcase).to include(expected)
+      end
+    end
+
+    it "shows the shared variant count when insufficient" do
+      report["agreement"] = { "status" => "insufficient", "shared_variants" => 2, "pairs" => 0, "agreeing_pairs" => 0, "ties" => 0, "agreement" => nil }
+
+      expect(agreement_text).to match(/Agreement.*2 shared variants/m)
+    end
+
+    it "says not computed when the report predates the section", :aggregate_failures do
+      report.delete("agreement")
+
+      expect { rendered }.not_to raise_error
+      expect(agreement_text).to match(/Agreement.*not computed/im)
+    end
+
+    it "tolerates a null or malformed section" do
+      report["agreement"] = nil
+      expect { rendered }.not_to raise_error
+      report["agreement"] = "nope"
+      expect { described_class.new(dataset:, state:, experiments_since:).then { |c| render_inline(c) } }.not_to raise_error
+    end
+
+    it "never renders raw sample input stored with the section" do
+      report["agreement"] = report["agreement"].merge("input" => "SECRET-BODY-TEXT", "samples" => [ { "input" => "SECRET-BODY-TEXT" } ])
 
       expect(rendered.to_html).not_to include("SECRET-BODY-TEXT")
     end

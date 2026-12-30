@@ -9,7 +9,7 @@ module Evaluation
 
     private
 
-    def quality_queued?: (Dataset dataset) -> bool
+    def claim_quality_request: (Dataset dataset) -> bool
     def quality_state: (Dataset dataset) -> Symbol
     def experiments_since: (Dataset dataset) -> Integer
 

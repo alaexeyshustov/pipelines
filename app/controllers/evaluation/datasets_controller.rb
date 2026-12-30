@@ -14,9 +14,8 @@ module Evaluation
 
     def quality
       dataset = Dataset.find(params[:id])
-      return redirect_to(evaluation_dataset_path(dataset), notice: "Quality check already queued.") if quality_queued?(dataset)
+      return redirect_to(evaluation_dataset_path(dataset), notice: "Quality check already queued.") unless claim_quality_request(dataset)
 
-      dataset.update!(quality_requested_at: Time.current)
       DatasetQualityJob.perform_later(dataset.id)
       redirect_to evaluation_dataset_path(dataset), notice: "Quality check queued."
     end
@@ -31,9 +30,11 @@ module Evaluation
 
     private
 
-    def quality_queued?(dataset)
-      requested_at = dataset.quality_requested_at
-      !requested_at.nil? && requested_at > QUALITY_REQUEST_WINDOW.ago
+    # One atomic UPDATE: only the request that moves the marker out of the window enqueues.
+    def claim_quality_request(dataset)
+      Dataset.where(id: dataset.id)
+             .where("quality_requested_at IS NULL OR quality_requested_at <= ?", QUALITY_REQUEST_WINDOW.ago)
+             .update_all(quality_requested_at: Time.current) == 1
     end
 
     def quality_state(dataset)

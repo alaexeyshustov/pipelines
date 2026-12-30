@@ -28,7 +28,7 @@ module Evaluation
       end
 
       def self.majority(variant_rows)
-        votes = variant_rows.group_by { |row| row[:experiment_id] }.values.filter_map { |group| experiment_verdict(group) }
+        votes = variant_rows.group_by { |row| row[:experiment_id] }.values.filter_map { |group| Verdict.call(group) }
         pass = votes.count("pass")
         fail_count = votes.count("fail")
         return if votes.empty?
@@ -36,13 +36,6 @@ module Evaluation
         return :tie if pass == fail_count
 
         pass > fail_count ? "pass" : "fail"
-      end
-
-      def self.experiment_verdict(group)
-        passed = group.pluck(:passed).reject(&:nil?)
-        return if passed.empty?
-
-        passed.all? ? "pass" : "fail"
       end
 
       def self.labels(verdicts, sample_ids)
@@ -60,7 +53,7 @@ module Evaluation
         votes.uniq.one? ? LABELS.fetch(votes.first) : :mixed
       end
 
-      private_class_method :variant_verdicts, :majority, :experiment_verdict, :labels, :label_for
+      private_class_method :variant_verdicts, :majority, :labels, :label_for
     end
   end
 end

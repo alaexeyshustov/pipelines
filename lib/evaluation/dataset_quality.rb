@@ -1,8 +1,9 @@
 module Evaluation
-  # Read-only quality report for a dataset's active samples: input validity, duplicates, and how well graded
-  # experiments tell variants apart. Computed on demand; nothing is stored.
+  # Quality report for a dataset's active samples: input validity, duplicates, how well graded experiments tell
+  # variants apart, and agreement with production. Computed on demand by the rake task (nothing stored there);
+  # DatasetQualityJob stores it. The embedding and coverage checks run only with semantic: true; agreement always runs.
   module DatasetQuality
-    Report = Data.define(:dataset_id, :sample_count, :validity, :duplicates, :discrimination, :near_duplicates, :diversity, :realism, :coverage)
+    Report = Data.define(:dataset_id, :sample_count, :validity, :duplicates, :discrimination, :near_duplicates, :diversity, :realism, :coverage, :agreement)
 
     # +semantic+ adds the embedding checks (they embed samples and call the coverage judge, so they are opt-in); otherwise those members are nil.
     def self.call(dataset:, semantic: false)
@@ -15,7 +16,8 @@ module Evaluation
         duplicates: duplicates(dataset, samples),
         discrimination: discrimination(dataset, samples),
         near_duplicates: semantic_report[:near_duplicates], diversity: semantic_report[:diversity], realism: semantic_report[:realism],
-        coverage: semantic_report[:coverage]
+        coverage: semantic_report[:coverage],
+        agreement: agreement(dataset, samples)
       )
     end
 
@@ -25,6 +27,15 @@ module Evaluation
 
     def self.discrimination(dataset, samples)
       Discrimination.call(rows: SampleDiscriminationQuery.call(dataset:).rows, sample_ids: samples.map(&:id))
+    end
+
+    def self.agreement(dataset, samples)
+      return { status: "not_applicable" } if dataset.source_db? && samples.any?(&:source_run_id)
+
+      production = ProductionDiscriminationQuery.call(dataset:)
+      return { status: "no_production" } if production.dataset_ids.empty?
+
+      Agreement.call(rows: SampleDiscriminationQuery.call(dataset:).rows, production_rows: production.rows)
     end
 
     def self.semantic_sections(dataset, semantic)
@@ -49,6 +60,6 @@ module Evaluation
                    .map { |dataset_id, sample_id, input| { dataset_id:, sample_id:, input: } }
     end
 
-    private_class_method :duplicates, :discrimination, :semantic_sections, :validity, :duplicate_attrs, :others
+    private_class_method :duplicates, :discrimination, :agreement, :semantic_sections, :validity, :duplicate_attrs, :others
   end
 end

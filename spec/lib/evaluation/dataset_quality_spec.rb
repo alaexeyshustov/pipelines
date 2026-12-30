@@ -31,7 +31,7 @@ RSpec.describe Evaluation::DatasetQuality do
     end
 
     it "exposes plain hashes through #to_h, with the semantic keys last" do
-      expect(report.to_h.keys).to eq(%i[dataset_id sample_count validity duplicates discrimination near_duplicates diversity realism coverage])
+      expect(report.to_h.keys).to eq(%i[dataset_id sample_count validity duplicates discrimination near_duplicates diversity realism coverage agreement])
     end
 
     describe "semantic" do
@@ -94,6 +94,85 @@ RSpec.describe Evaluation::DatasetQuality do
         expect(described_class.call(dataset:, semantic: true)).to have_attributes(
           duplicates: include(exact: [ include(:sample_ids) ]), near_duplicates: { status: "ok", pairs: [] }
         )
+      end
+    end
+
+    describe "agreement" do
+      # Always computed (DB only), with or without semantic: true. Statuses:
+      #   not_applicable  the dataset is itself production (source db with a source_run_id sample)
+      #   no_production   nil agent_name, or no production dataset for the agent
+      #   otherwise       Agreement.call(rows: this dataset's rows, production_rows: the production datasets' rows)
+      let(:production) { create(:evaluation_dataset, agent_name:, source: "db") }
+
+      let(:prompt) { create(:orchestration_prompt, name: agent_name) }
+
+      def grade_variants(dataset, passes_by_model)
+        samples = Array.new(4) { |i| create(:evaluation_dataset_sample, dataset:, source_run_id: dataset == production ? 500 + i : nil) }
+        passes_by_model.each do |model, passes|
+          experiment = create(:evaluation_experiment, dataset:, prompt:, status: :completed, sample_model: model)
+          samples.each_with_index do |sample, i|
+            run = create(:evaluation_sample, experiment:, prompt:, dataset_sample: sample)
+            create(:evaluation_evaluation_result, sample: run, dataset_sample: sample, experiment:, passed: i < passes)
+          end
+        end
+      end
+
+      it "is no_production when the agent has no production dataset" do
+        add_sample
+
+        expect(report.agreement).to eq(status: "no_production")
+      end
+
+      it "is no_production for a dataset without an agent_name" do
+        nameless = create(:evaluation_dataset, agent_name: nil)
+        add_sample(dataset: nameless)
+
+        expect(described_class.call(dataset: nameless).agreement).to eq(status: "no_production")
+      end
+
+      it "is no_production when the production dataset's seeded samples are retired" do
+        add_sample(dataset: production, source_run_id: 3, retired_at: Time.current)
+
+        expect(report.agreement).to eq(status: "no_production")
+      end
+
+      it "is not_applicable on a production dataset, even when another production dataset exists" do
+        own = create(:evaluation_dataset, agent_name:, source: "db")
+        add_sample(dataset: own, source_run_id: 4)
+        add_sample(dataset: production, source_run_id: 3)
+
+        expect(described_class.call(dataset: own).agreement).to eq(status: "not_applicable")
+      end
+
+      it "is insufficient when fewer than three variants are graded on both sides", :aggregate_failures do
+        add_sample(dataset: production, source_run_id: 3)
+        grade_variants(production, "a" => 4, "b" => 0)
+        grade_variants(dataset, "a" => 4, "b" => 0)
+
+        expect(report.agreement).to include(status: "insufficient", shared_variants: 2)
+      end
+
+      it "compares this dataset's variants with the production datasets' variants", :aggregate_failures do
+        add_sample(dataset: production, source_run_id: 3)
+        grade_variants(production, "a" => 4, "b" => 2, "c" => 0)
+        grade_variants(dataset, "a" => 3, "b" => 2, "c" => 1)
+
+        expect(report.agreement).to include(status: "ok", shared_variants: 3, pairs: 3, agreeing_pairs: 3, ties: 0, agreement: 1.0)
+      end
+
+      it "is also computed with semantic: true" do
+        allow(Evaluation::DatasetQuality::Semantic).to receive(:call).and_return(near_duplicates: nil, diversity: nil, realism: nil, coverage: nil)
+        add_sample
+
+        expect(described_class.call(dataset:, semantic: true).agreement).to eq(status: "no_production")
+      end
+
+      it "makes no embedding or chat call" do
+        allow(Embeddings::Embed).to receive(:call)
+        add_sample
+
+        report
+        expect(Embeddings::Embed).not_to have_received(:call)
       end
     end
 

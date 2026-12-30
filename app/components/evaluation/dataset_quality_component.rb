@@ -39,6 +39,25 @@ module Evaluation
 
     def coverage = section("coverage")
 
+    def agreement = section("agreement")
+
+    def agreement_label
+      data = agreement
+      case data["status"]
+      when "ok" then agreement_ok_label(data)
+      when "insufficient" then "Not enough data: #{pluralize(data['shared_variants'].to_i, 'shared variant')} (3 needed)"
+      when "no_production" then "No production datasets to compare with"
+      when "not_applicable" then "Not applicable to a production dataset"
+      else "Not computed"
+      end
+    end
+
+    def agreement_ok_label(data)
+      ties = data["ties"].to_i
+      text = "#{number_label(data['agreement'])}: #{data['agreeing_pairs'].to_i} of #{data['pairs'].to_i} variant pairs ranked alike"
+      ties.positive? ? "#{text}, #{pluralize(ties, 'tie')} left out" : text
+    end
+
     def coverage_hints = records(coverage["hints"]).grep(Hash).select { |entry| entry["hint"].is_a?(String) }
 
     def uncovered_hints = Array(coverage["uncovered"]).grep(String)

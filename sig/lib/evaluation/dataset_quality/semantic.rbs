@@ -6,6 +6,7 @@ module Evaluation
       end
 
       MAX_SAMPLES: Integer
+      EMBED_SLICE: Integer
 
       def self.call: (dataset: Dataset, ?embedder: _Embedder) -> semantic_result
       def self.embedding_checks: (Dataset dataset, Array[DatasetSample] samples, _Embedder embedder) -> { near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report? }

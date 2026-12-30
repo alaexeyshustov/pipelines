@@ -1,0 +1,20 @@
+module Evaluation
+  class ProductionDiscriminationQuery
+    class Result < Data
+      attr_reader dataset_ids: Array[Integer]
+      attr_reader rows: Array[DatasetQuality::Discrimination::row]
+
+      def self.new: (dataset_ids: Array[Integer], rows: Array[DatasetQuality::Discrimination::row]) -> instance
+    end
+
+    @dataset: Dataset
+
+    def self.call: (dataset: Dataset) -> Result
+    def initialize: (dataset: Dataset) -> void
+    def call: () -> Result
+
+    private
+
+    def dataset_ids: () -> Array[Integer]
+  end
+end
