@@ -9,9 +9,11 @@ require 'dry/cli'
 require 'fileutils'
 require 'json'
 require 'open3'
+require 'rubygems/package'
 require 'shellwords'
 require 'socket'
 require 'sqlite3'
+require 'tempfile'
 
 module DbHelper
   BRANCH_PATTERN = %r{\A(?:feat|fix|refactor|chore)/gh-\d+(?:-[a-z0-9]+)*\z}
@@ -225,6 +227,88 @@ module DbHelper
       "No sandbox worktree matches #{name}. Name one by issue (42, #42, GH-42 or an issue URL), scratch name " \
         "(scratch-<timestamp>-<n> or just <timestamp>-<n>), clone folder under .sandbox/worktrees, or box name " \
         "(pipelines-<profile>-<folder>). Registered: #{known.empty? ? 'none' : known.join(', ')}."
+    end
+  end
+
+  # Agent transcripts on a box's home volume (/root), which goes with the box: where Claude Code and
+  # Pi save them in the dev image (CLAUDE_CONFIG_DIR, PI_CODING_AGENT_DIR). `podman cp` streams a
+  # directory as a tar and also reads a stopped box. The agent wrote these files, so only regular
+  # files at plain relative paths are written, each new, under a directory made for this copy.
+  module Sessions
+    AGENT_DIRS = { 'claude' => '/root/.claude/projects', 'pi' => '/root/.pi/agent/sessions' }.freeze
+    REGULAR_FILE = [ '0', "\0" ].freeze
+
+    module_function
+
+    def root
+      ENV.fetch('SANDBOX_SESSIONS_DIR') do
+        File.join(ENV.fetch('XDG_DATA_HOME', File.join(Dir.home, '.local', 'share')), 'pipelines-sandbox', 'sessions')
+      end
+    end
+
+    # Returns how many files were saved under destination/<agent>/.
+    def save(box, destination)
+      AGENT_DIRS.sum { |agent, dir| save_agent(box, dir, File.join(destination, agent)) }
+    end
+
+    def save_agent(box, dir, destination)
+      Tempfile.create([ 'sessions', '.tar' ], binmode: true) do |archive|
+        Tempfile.create('podman-cp') do |error|
+          next if system('podman', 'cp', "#{box}:#{dir}", '-', out: archive, err: error)
+
+          message = File.read(error.path)
+          return 0 if message.include?('could not be found')
+
+          raise Error, "Could not copy #{dir} out of #{box}: #{message.strip}"
+        end
+        archive.rewind
+        extract(archive, destination)
+      end
+    end
+
+    def extract(archive, destination)
+      long_name = nil
+      Gem::Package::TarReader.new(archive).sum do |entry|
+        case entry.header.typeflag
+        when 'x' then long_name = pax_path(entry.read.to_s) || long_name
+        when 'L' then long_name = entry.read.to_s.delete("\0")
+        when *REGULAR_FILE
+          relative = relative_path(long_name || entry.full_name)
+          long_name = nil
+          next 0 unless relative
+
+          write(File.join(destination, relative), entry)
+          next 1
+        else long_name = nil
+        end
+        0
+      end
+    end
+
+    # The archive's top directory is the agent directory itself; the rest must be plain names.
+    def relative_path(name)
+      parts = name.split('/', -1).drop(1)
+      return if parts.empty? || parts.any? { |part| [ '', '.', '..' ].include?(part) }
+
+      File.join(*parts)
+    end
+
+    def write(path, entry)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.open(path, File::WRONLY | File::CREAT | File::EXCL | File::NOFOLLOW, 0o600) { |file| IO.copy_stream(entry, file) }
+    end
+
+    # A pax extended header: "<length> <key>=<value>\n" records; only the path matters here.
+    def pax_path(body)
+      until body.empty?
+        length = body[/\A\d+/].to_i
+        return if length.zero?
+
+        key, value = body.byteslice(0, length).split(' ', 2).last.to_s.chomp.split('=', 2)
+        return value if key == 'path'
+
+        body = body.byteslice(length..).to_s
+      end
     end
   end
 
@@ -857,8 +941,10 @@ module DbHelper
 
       argument :identifier, required: true, desc: 'An issue (GH-<number>, number or URL), scratch name, clone folder or box name'
       option :force, type: :boolean, default: false, desc: 'Remove even when its branch has unpushed commits'
+      option :keep_sessions, type: :boolean, default: false,
+                             desc: 'First save every agent session transcript of its boxes on the host'
 
-      def call(identifier:, force: false, **)
+      def call(identifier:, force: false, keep_sessions: false, **)
         database = Database.open
         identifier = WorktreeName.resolve(database, identifier)
         worktree_path = database.get_first_value('SELECT worktree_path FROM worktrees WHERE identifier = ?;', [ identifier ])
@@ -866,12 +952,37 @@ module DbHelper
         raise Error, "No sandbox worktree is registered for #{identifier}." if worktree_path.nil? && boxes.zero?
 
         refuse_unpushed(database, identifier, worktree_path) unless force
+        save_sessions(database, identifier, worktree_path) if keep_sessions && worktree_path
         raise Error, "Could not remove #{worktree_path}; see above." if remove_identifier(database, identifier, worktree_path) == :refuse
       ensure
         database&.close
       end
 
       private
+
+      # Every box first, so a box that cannot be read stops the removal before anything is gone.
+      def save_sessions(database, identifier, worktree_path)
+        profiles = database.execute('SELECT profile FROM sandbox_containers WHERE identifier = ?;', [ identifier ]).flatten
+        boxes = (profiles | [ DEV_PROFILE ]).map { |profile| container_name_for(profile, worktree_path) }
+        volumes = podman_lines('volume', 'ls', '--format', '{{.Name}}')
+        present = boxes.select { |box| system('podman', 'container', 'exists', box) }
+        (boxes - present).each do |box|
+          next unless volumes.include?("#{box}-home")
+
+          raise Error, "#{box} is gone, so its home volume #{box}-home cannot be read and its agent sessions " \
+                       "cannot be saved. Run wt-remove without --keep-sessions to drop them."
+        end
+
+        destination = File.join(Sessions.root, identifier, Time.now.utc.strftime('%Y%m%dT%H%M%S%LZ'))
+        present.each do |box|
+          count = Sessions.save(box, File.join(destination, box))
+          if count.zero?
+            puts "No agent sessions in #{box}."
+          else
+            puts "Saved #{count} agent session #{count == 1 ? 'file' : 'files'} from #{box} to #{File.join(destination, box)}"
+          end
+        end
+      end
 
       def refuse_unpushed(database, identifier, worktree_path)
         return unless worktree_path && Worktree.classify(worktree_path) == :clone

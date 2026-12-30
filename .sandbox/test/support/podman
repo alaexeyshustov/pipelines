@@ -192,6 +192,21 @@ def store_credentials(allowed, interactive)
   names.each { FileUtils.touch(File.join(credentials_dir, _1)) }
 end
 
+# cp <box>:<dir> -: a tar of the box's <dir> on stdout, from STATE_DIR/homes/<box><dir>. Like podman,
+# it reads a stopped box and fails with "could not be found" for a path the box does not have.
+def copy_out(args)
+  box, path = args.first.split(":", 2)
+  abort "Unexpected podman cp: #{args.join(" ")}" unless path && args.last == "-"
+  find_container(box) or (warn "Error: no container with name or ID \"#{box}\" found: no such container"; exit 125)
+  source = File.join(STATE_DIR.to_s, "homes", box, path)
+  unless File.exist?(source)
+    warn "Error: \"#{path}\" could not be found on container #{box}: no such file or directory"
+    exit 125
+  end
+  # COPYFILE_DISABLE: macOS tar would add AppleDouble ._ entries that podman never sends.
+  exec({ "COPYFILE_DISABLE" => "1" }, "tar", "-C", File.dirname(source), "-cf", "-", File.basename(source))
+end
+
 def machine(args)
   case args.first
   when "list"
@@ -290,6 +305,7 @@ when "exec"
   end
   exec_in_container(args)
 when "run" then run_container(args.drop(1))
+when "cp" then copy_out(args.drop(1))
 else
   abort "Unexpected podman command: #{args.join(" ")}"
 end
