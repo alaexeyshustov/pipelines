@@ -31,6 +31,32 @@ module Evaluation
 
     def discrimination = section("discrimination")
 
+    def near_duplicates = section("near_duplicates")
+
+    def diversity = section("diversity")
+
+    def realism = section("realism")
+
+    # Older reports have no semantic sections, and reports from the rake task store them as null.
+    def semantic_missing?(section) = section.empty?
+
+    def semantic_state_label(section)
+      case section["status"]
+      when "unavailable" then "Unavailable (#{section['error']})"
+      when "too_large" then "Too large to check (#{section['samples']} samples)"
+      when "no_production" then "No production samples to compare with"
+      when "not_applicable" then "Not applicable to a production dataset"
+      when "insufficient" then "Not enough samples"
+      else section["status"].to_s
+      end
+    end
+
+    def near_duplicate_labels
+      records(near_duplicates["pairs"]).map { |pair| "#{ids_label(pair['sample_ids'])} (#{number_label(pair['similarity'])})" }
+    end
+
+    def number_label(value) = value.is_a?(Numeric) ? format("%.2f", value) : "n/a"
+
     def section(key)
       value = report[key]
       value.is_a?(Hash) ? value : {}

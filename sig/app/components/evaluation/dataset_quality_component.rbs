@@ -18,6 +18,13 @@ module Evaluation
     def validity: () -> json_object
     def duplicates: () -> json_object
     def discrimination: () -> json_object
+    def near_duplicates: () -> json_object
+    def diversity: () -> json_object
+    def realism: () -> json_object
+    def semantic_missing?: (json_object section) -> bool
+    def semantic_state_label: (json_object section) -> String
+    def near_duplicate_labels: () -> Array[String]
+    def number_label: (json_object_value value) -> String
     def section: (String key) -> json_object
     def records: (json_object_value value) -> Array[json_object]
     def invalid_samples: () -> Array[json_object]

@@ -7,7 +7,10 @@ module Evaluation
       "duplicates" => { "exact" => [ { "sample_ids" => [ 1, 2 ] } ], "conflicting" => [], "cross_dataset" => nil },
       "discrimination" => { "status" => "ok", "experiments" => 3, "variants" => 2,
                             "labels" => { "always_pass" => [ 1 ], "always_fail" => [ 3 ], "mixed" => [ 4 ], "ungraded" => [ 2 ] },
-                            "inconsistent" => [] }
+                            "inconsistent" => [] },
+      "near_duplicates" => { "status" => "ok", "pairs" => [ { "sample_ids" => [ 1, 2 ], "similarity" => 0.9731 } ] },
+      "diversity" => { "status" => "ok", "mean_distance" => 0.4123, "samples" => 4 },
+      "realism" => { "status" => "ok", "mean" => 0.8123, "min" => 0.5512, "least_realistic" => [ 3, 4 ] }
     }.freeze
 
     def fresh

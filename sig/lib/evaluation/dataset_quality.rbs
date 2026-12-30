@@ -28,18 +28,31 @@ module Evaluation
       inconsistent: Array[Integer]
     }
 
+    type vectors = Hash[Integer, Array[Float]]
+    type near_duplicate_pair = { sample_ids: Array[Integer], similarity: Float }
+    type near_duplicates_report = { status: String, ?pairs: Array[near_duplicate_pair], ?samples: Integer, ?error: String }
+    type diversity_report = { status: String, ?mean_distance: Float?, ?samples: Integer, ?error: String }
+    type realism_report = { status: String, ?mean: Float?, ?min: Float?, ?least_realistic: Array[Integer], ?samples: Integer, ?error: String }
+    type semantic_result = { near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report? }
+
     class Report < Data
       attr_reader dataset_id: Integer
       attr_reader sample_count: Integer
       attr_reader validity: validity_report
       attr_reader duplicates: duplicates_report
       attr_reader discrimination: discrimination_report
+      attr_reader near_duplicates: near_duplicates_report?
+      attr_reader diversity: diversity_report?
+      attr_reader realism: realism_report?
 
-      def self.new: (dataset_id: Integer, sample_count: Integer, validity: validity_report, duplicates: duplicates_report, discrimination: discrimination_report) -> instance
+      def self.new: (dataset_id: Integer, sample_count: Integer, validity: validity_report, duplicates: duplicates_report, discrimination: discrimination_report, near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report?) -> instance
       def to_h: () -> Hash[Symbol, json_object_value]
     end
 
-    def self.call: (dataset: Dataset) -> Report
+    def self.call: (dataset: Dataset, ?semantic: bool) -> Report
+    def self.duplicates: (Dataset dataset, Array[DatasetSample] samples) -> duplicates_report
+    def self.discrimination: (Dataset dataset, Array[DatasetSample] samples) -> discrimination_report
+    def self.semantic_sections: (Dataset dataset, bool semantic) -> semantic_result
     def self.validity: (Dataset dataset, Array[DatasetSample] samples) -> validity_report
     def self.duplicate_attrs: (DatasetSample sample) -> Duplicates::sample_attrs
     def self.others: (Dataset dataset) -> Array[Duplicates::other_attrs]?

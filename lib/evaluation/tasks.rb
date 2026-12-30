@@ -54,7 +54,7 @@ module Evaluation
     # never fail the task.
     def dataset_quality(id, out: $stdout, err: $stderr)
       id = required(id, "dataset_quality[id]")
-      report = DatasetQuality.call(dataset: Dataset.find(id))
+      report = DatasetQuality.call(dataset: Dataset.find(id), semantic: false)
       out.puts JSON.pretty_generate(report.to_h)
       err.puts quality_summary(report)
     end

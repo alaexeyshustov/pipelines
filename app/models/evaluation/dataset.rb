@@ -1,6 +1,9 @@
 module Evaluation
   class Dataset < ApplicationRecord
     self.table_name = "evaluation_datasets"
+    # Declared before the dependent: :destroy associations so it runs first: loads what each sample's destroy needs in one query each.
+    before_destroy { ActiveRecord::Associations::Preloader.new(records: dataset_samples.to_a, associations: %i[samples embeddings]).call }
+
     has_many :dataset_samples, class_name: "Evaluation::DatasetSample", dependent: :destroy
     has_many :experiments, class_name: "Evaluation::Experiment", dependent: :destroy
     SAMPLE_COUNT = 1..50

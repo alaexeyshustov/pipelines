@@ -6,7 +6,8 @@ RSpec.describe Evaluation::DatasetQualityJob do
   let(:dataset) { create(:evaluation_dataset, agent_name: nil) }
   let(:report) do
     Evaluation::DatasetQuality::Report.new(
-      dataset_id: dataset.id, sample_count: 1, validity: { "valid" => 1 }, duplicates: [], discrimination: { "rate" => 0.5 }
+      dataset_id: dataset.id, sample_count: 1, validity: { "valid" => 1 }, duplicates: [], discrimination: { "rate" => 0.5 },
+      near_duplicates: { "status" => "ok", "pairs" => [] }, diversity: { "status" => "insufficient" }, realism: { "status" => "no_production" }
     )
   end
 
@@ -18,12 +19,18 @@ RSpec.describe Evaluation::DatasetQualityJob do
   describe "#perform" do
     it "computes the report for the dataset" do
       described_class.perform_now(dataset.id)
-      expect(Evaluation::DatasetQuality).to have_received(:call).with(dataset: dataset)
+      expect(Evaluation::DatasetQuality).to have_received(:call).with(dataset: dataset, semantic: true)
     end
 
     it "stores the report as JSON with a version" do
       described_class.perform_now(dataset.id)
       expect(dataset.reload.quality_report).to eq(JSON.parse(report.to_h.merge(version: 1).to_json))
+    end
+
+    it "stores the semantic sections" do
+      described_class.perform_now(dataset.id)
+      expect(dataset.reload.quality_report).to include("near_duplicates" => { "status" => "ok", "pairs" => [] },
+                                                       "realism" => { "status" => "no_production" })
     end
 
     it "stores a top-level version of 1" do

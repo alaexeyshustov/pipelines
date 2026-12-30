@@ -20,7 +20,10 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
                         "cross_dataset" => [ { "sample_id" => 5, "other" => [ { "dataset_id" => 9, "sample_id" => 77 } ] } ] },
       "discrimination" => { "status" => "ok", "experiments" => 3, "variants" => 2,
                             "labels" => { "always_pass" => [ 1, 2 ], "always_fail" => [ 3 ], "mixed" => [ 4 ], "ungraded" => [] },
-                            "inconsistent" => [ 4 ] }
+                            "inconsistent" => [ 4 ] },
+      "near_duplicates" => { "status" => "ok", "pairs" => [ { "sample_ids" => [ 6, 7 ], "similarity" => 0.9731 } ] },
+      "diversity" => { "status" => "ok", "mean_distance" => 0.4123, "samples" => 4 },
+      "realism" => { "status" => "ok", "mean" => 0.8123, "min" => 0.5512, "least_realistic" => [ 8, 9 ] }
     }
   end
   let(:dataset) do
@@ -53,6 +56,71 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
   it "renders discrimination counts per label", :aggregate_failures do
     text = rendered.text
     expect(text).to include("Discrimination", "Always pass", "Always fail", "Mixed", "Ungraded")
+  end
+
+  it "renders near-duplicate pairs with their similarity", :aggregate_failures do
+    expect(rendered.text).to include("Near-duplicates", "#6", "#7", "0.97")
+  end
+
+  it "renders diversity", :aggregate_failures do
+    expect(rendered.text).to include("Diversity", "0.41")
+  end
+
+  it "renders realism with its least realistic samples", :aggregate_failures do
+    expect(rendered.text).to include("Realism", "0.81", "0.55", "#8", "#9")
+  end
+
+  it "says none when there are no near-duplicate pairs" do
+    report["near_duplicates"] = { "status" => "ok", "pairs" => [] }
+
+    expect(rendered.css("section, div").map(&:text).join).to match(/Near-duplicates.*none/m)
+  end
+
+  {
+    "unavailable" => [ { "status" => "unavailable", "error" => "Faraday::ConnectionFailed" }, "Faraday::ConnectionFailed" ],
+    "too_large" => [ { "status" => "too_large", "samples" => 501 }, "501" ],
+    "no_production" => [ { "status" => "no_production", "mean" => nil, "min" => nil, "least_realistic" => [] }, "no production" ],
+    "not_applicable" => [ { "status" => "not_applicable" }, "not applicable" ]
+  }.each do |status, (section, expected)|
+    context "when the semantic sections are #{status}" do
+      let(:report) do
+        super().merge("near_duplicates" => section, "diversity" => section, "realism" => section)
+      end
+
+      it "renders the state without raising", :aggregate_failures do
+        expect { rendered }.not_to raise_error
+        expect(rendered.text.downcase).to include(expected.downcase)
+        expect(rendered.text).to include("Near-duplicates", "Diversity", "Realism")
+      end
+    end
+  end
+
+  context "with a version 1 report without semantic sections" do
+    let(:report) { super().except("near_duplicates", "diversity", "realism") }
+
+    it "renders the other sections and says the semantic checks were not run", :aggregate_failures do
+      expect(rendered.text).to include("Validity", "Duplicates", "Discrimination")
+      expect(rendered.text).to match(/not run|not computed|not checked/i)
+    end
+  end
+
+  context "with null semantic sections (semantic checks off)" do
+    let(:report) { super().merge("near_duplicates" => nil, "diversity" => nil, "realism" => nil) }
+
+    it "renders without raising" do
+      expect { rendered }.not_to raise_error
+    end
+  end
+
+  context "when the semantic sections carry raw input text" do
+    let(:report) do
+      super().merge("near_duplicates" => { "status" => "ok", "pairs" => [ { "sample_ids" => [ 1, 2 ], "similarity" => 0.99, "input" => "SECRET-BODY-TEXT" } ] },
+                    "realism" => { "status" => "ok", "mean" => 0.5, "min" => 0.1, "least_realistic" => [ 1 ], "inputs" => [ "SECRET-BODY-TEXT" ] })
+    end
+
+    it "never renders it" do
+      expect(rendered.to_html).not_to include("SECRET-BODY-TEXT")
+    end
   end
 
   context "when stale" do

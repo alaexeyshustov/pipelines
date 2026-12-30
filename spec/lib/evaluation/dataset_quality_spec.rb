@@ -30,8 +30,53 @@ RSpec.describe Evaluation::DatasetQuality do
       )
     end
 
-    it "exposes plain hashes through #to_h" do
-      expect(report.to_h.keys).to eq(%i[dataset_id sample_count validity duplicates discrimination])
+    it "exposes plain hashes through #to_h, with the semantic keys last" do
+      expect(report.to_h.keys).to eq(%i[dataset_id sample_count validity duplicates discrimination near_duplicates diversity realism])
+    end
+
+    describe "semantic" do
+      include EmbeddingHelpers
+
+      # Contract: call(dataset:, semantic: false). Semantic checks run only with semantic: true; otherwise
+      # near_duplicates, diversity and realism are nil and no embedding is touched.
+      let(:semantic_result) do
+        { near_duplicates: { status: "ok", pairs: [] }, diversity: { status: "ok", mean_distance: 0.5, samples: 2 },
+          realism: { status: "no_production", mean: nil, min: nil, least_realistic: [] } }
+      end
+
+      before { add_sample }
+
+      it "leaves the semantic sections nil and never embeds by default" do
+        allow(Evaluation::DatasetQuality::Semantic).to receive(:call)
+        allow(Embeddings::Embed).to receive(:call)
+
+        expect(report).to have_attributes(near_duplicates: nil, diversity: nil, realism: nil)
+        expect(Evaluation::DatasetQuality::Semantic).not_to have_received(:call)
+        expect(Embeddings::Embed).not_to have_received(:call)
+      end
+
+      it "adds the semantic sections with semantic: true" do
+        allow(Evaluation::DatasetQuality::Semantic).to receive(:call).with(dataset:).and_return(semantic_result)
+
+        expect(described_class.call(dataset:, semantic: true)).to have_attributes(semantic_result)
+      end
+
+      it "keeps the other sections when embedding is unavailable" do
+        allow(Embeddings::Embed).to receive(:call).and_raise(Faraday::ConnectionFailed, "down")
+
+        expect(described_class.call(dataset:, semantic: true)).to have_attributes(
+          validity: include(status: "checked"), near_duplicates: { status: "unavailable", error: "Faraday::ConnectionFailed" }
+        )
+      end
+
+      it "excludes exact duplicates from near-duplicate pairs" do
+        add_sample
+        stub_ollama_embeddings(unit_vector(0))
+
+        expect(described_class.call(dataset:, semantic: true)).to have_attributes(
+          duplicates: include(exact: [ include(:sample_ids) ]), near_duplicates: { status: "ok", pairs: [] }
+        )
+      end
     end
 
     it "looks at active samples only" do

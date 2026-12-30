@@ -8,7 +8,7 @@ module Evaluation
 
     def perform(dataset_id)
       dataset = Evaluation::Dataset.find(dataset_id)
-      report = Evaluation::DatasetQuality.call(dataset: dataset)
+      report = Evaluation::DatasetQuality.call(dataset: dataset, semantic: true)
 
       dataset.update!(
         quality_report:         JSON.parse(report.to_h.merge(version: REPORT_VERSION).to_json),

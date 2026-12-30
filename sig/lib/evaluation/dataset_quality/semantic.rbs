@@ -1,0 +1,19 @@
+module Evaluation
+  module DatasetQuality
+    module Semantic
+      interface _Embedder
+        def call: (Array[DatasetSample] records) -> top
+      end
+
+      MAX_SAMPLES: Integer
+
+      def self.call: (dataset: Dataset, ?embedder: _Embedder) -> semantic_result
+      def self.states: ({ status: String, ?samples: Integer, ?error: String }) -> semantic_result
+      def self.production_samples: (Dataset dataset, Array[DatasetSample] samples) -> Array[DatasetSample]?
+      def self.embed: (_Embedder embedder, Array[DatasetSample] records) -> void
+      def self.checks: (Array[DatasetSample] samples, Array[DatasetSample]? production) -> semantic_result
+      def self.attrs: (DatasetSample sample) -> Duplicates::sample_attrs
+      def self.vectors_for: (Array[DatasetSample] records) -> vectors
+    end
+  end
+end

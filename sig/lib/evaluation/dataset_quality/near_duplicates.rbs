@@ -1,0 +1,10 @@
+module Evaluation
+  module DatasetQuality
+    module NearDuplicates
+      THRESHOLD: Float
+
+      def self.scored: (Array[Integer] pair, vectors vectors, Array[Set[Integer]] groups, Float threshold) -> near_duplicate_pair?
+      def self.call: (vectors: vectors, ?exclude: Array[Array[Integer]], ?threshold: Float) -> { pairs: Array[near_duplicate_pair] }
+    end
+  end
+end
