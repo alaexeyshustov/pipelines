@@ -1,5 +1,7 @@
 # Rubydex workspace config (https://github.com/Shopify/rubydex). Built-in excludes already
 # cover .bundle, .claude, .git, .github, .ruby-lsp, .vscode, log, node_modules and tmp.
 # Gems live outside the workspace and stay indexed for constant resolution.
+# .gem_rbs_collection: rubydex 0.4.4 on x86_64-linux (the sandbox) aborts indexing on an RBS
+# method name in backticks, which several downloaded signatures use (GH #341).
 [graph]
-exclude = [".sandbox/worktrees", ".agents/worktrees", "coverage", "storage"]
+exclude = [".sandbox/worktrees", ".agents/worktrees", ".gem_rbs_collection", "coverage", "storage"]

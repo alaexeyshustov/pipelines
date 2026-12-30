@@ -205,6 +205,15 @@ class SandboxImageTest < Minitest::Test
     assert_equal %w[exec rdx mcp], server["args"]
   end
 
+  # rubydex 0.4.4 on x86_64-linux (the box) aborts indexing on an RBS method name in backticks, and the
+  # downloaded RBS collection has several, so the MCP server dies before listing its tools (GH #341).
+  def test_the_rubydex_index_skips_the_downloaded_rbs_collection
+    exclude = File.read(File.join(REPO_ROOT, "rubydex.toml"))[/^exclude = \[(.*)\]$/, 1]
+
+    assert exclude, "rubydex.toml has no [graph] exclude list"
+    assert_includes exclude.scan(/"([^"]+)"/).flatten, ".gem_rbs_collection"
+  end
+
   # pi-mcp-adapter skips unapproved project servers; nobody is there to answer its prompt in a box.
   def test_every_pi_launch_starts_the_project_mcp_servers_without_a_prompt
     launches = script("pi-session").lines.grep(/^\s*exec pi\b/)
