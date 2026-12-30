@@ -21,6 +21,10 @@ module Evaluation
     def near_duplicates: () -> json_object
     def diversity: () -> json_object
     def realism: () -> json_object
+    def coverage: () -> json_object
+    def coverage_hints: () -> Array[json_object]
+    def uncovered_hints: () -> Array[String]
+    def coverage_status_label: () -> String
     def semantic_missing?: (json_object section) -> bool
     def semantic_state_label: (json_object section) -> String
     def near_duplicate_labels: () -> Array[String]

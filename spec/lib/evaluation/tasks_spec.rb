@@ -321,15 +321,18 @@ RSpec.describe Evaluation::Tasks do
       expect(out.string).to eq(JSON.pretty_generate(JSON.parse(Evaluation::DatasetQuality.call(dataset:).to_h.to_json)) + "\n")
     end
 
-    it "stays cheap: no semantic checks and no embedding calls" do
+    it "stays cheap: no semantic checks and no embedding calls", :aggregate_failures do
       allow(Embeddings::Embed).to receive(:call)
       allow(Evaluation::DatasetQuality).to receive(:call).and_call_original
+      dataset.update!(metadata: { "hints" => [ "spam" ] })
+      stub_replies "{}"
 
       run_task
+      expect(asked_chats).to be_empty
 
       expect(Evaluation::DatasetQuality).to have_received(:call).with(dataset:, semantic: false)
       expect(Embeddings::Embed).not_to have_received(:call)
-      expect(JSON.parse(out.string)).to include("near_duplicates" => nil, "diversity" => nil, "realism" => nil)
+      expect(JSON.parse(out.string)).to include("near_duplicates" => nil, "diversity" => nil, "realism" => nil, "coverage" => nil)
     end
 
     it "prints one summary line on stderr and keeps it off stdout" do

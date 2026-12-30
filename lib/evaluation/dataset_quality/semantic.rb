@@ -7,6 +7,11 @@ module Evaluation
 
       def self.call(dataset:, embedder: Embeddings::Embed)
         samples = dataset.dataset_samples.active.order(:id).to_a
+        checks = embedding_checks(dataset, samples, embedder)
+        { near_duplicates: checks[:near_duplicates], diversity: checks[:diversity], realism: checks[:realism], coverage: coverage(dataset, samples) }
+      end
+
+      def self.embedding_checks(dataset, samples, embedder)
         return states({ status: "too_large", samples: samples.size }) if samples.size > MAX_SAMPLES
 
         production = production_samples(dataset, samples)
@@ -14,6 +19,15 @@ module Evaluation
         checks(samples, production)
       rescue StandardError => e
         states({ status: "unavailable", error: e.class.name.to_s })
+      end
+
+      # The judge is independent of the embedder: a failure on one side leaves the other side's sections alone.
+      def self.coverage(dataset, samples)
+        Coverage.call(verdicts: CoverageJudge.call(hints: Array(dataset.metadata&.dig("hints")), samples:))
+      rescue CoverageJudge::TooLarge
+        Coverage.too_large
+      rescue StandardError => e
+        Coverage.unavailable(e.class.name.to_s)
       end
 
       def self.states(state)
@@ -52,7 +66,7 @@ module Evaluation
                  .to_h { |embedding| [ embedding.embeddable_id, embedding.vector ] }
       end
 
-      private_class_method :states, :production_samples, :embed, :checks, :attrs, :vectors_for
+      private_class_method :embedding_checks, :coverage, :states, :production_samples, :embed, :checks, :attrs, :vectors_for
     end
   end
 end

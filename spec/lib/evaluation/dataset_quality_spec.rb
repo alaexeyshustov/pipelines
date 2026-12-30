@@ -31,7 +31,7 @@ RSpec.describe Evaluation::DatasetQuality do
     end
 
     it "exposes plain hashes through #to_h, with the semantic keys last" do
-      expect(report.to_h.keys).to eq(%i[dataset_id sample_count validity duplicates discrimination near_duplicates diversity realism])
+      expect(report.to_h.keys).to eq(%i[dataset_id sample_count validity duplicates discrimination near_duplicates diversity realism coverage])
     end
 
     describe "semantic" do
@@ -41,7 +41,8 @@ RSpec.describe Evaluation::DatasetQuality do
       # near_duplicates, diversity and realism are nil and no embedding is touched.
       let(:semantic_result) do
         { near_duplicates: { status: "ok", pairs: [] }, diversity: { status: "ok", mean_distance: 0.5, samples: 2 },
-          realism: { status: "no_production", mean: nil, min: nil, least_realistic: [] } }
+          realism: { status: "no_production", mean: nil, min: nil, least_realistic: [] },
+          coverage: { status: "no_hints", hints: [], uncovered: [] } }
       end
 
       before { add_sample }
@@ -50,7 +51,7 @@ RSpec.describe Evaluation::DatasetQuality do
         allow(Evaluation::DatasetQuality::Semantic).to receive(:call)
         allow(Embeddings::Embed).to receive(:call)
 
-        expect(report).to have_attributes(near_duplicates: nil, diversity: nil, realism: nil)
+        expect(report).to have_attributes(near_duplicates: nil, diversity: nil, realism: nil, coverage: nil)
         expect(Evaluation::DatasetQuality::Semantic).not_to have_received(:call)
         expect(Embeddings::Embed).not_to have_received(:call)
       end
@@ -59,6 +60,23 @@ RSpec.describe Evaluation::DatasetQuality do
         allow(Evaluation::DatasetQuality::Semantic).to receive(:call).with(dataset:).and_return(semantic_result)
 
         expect(described_class.call(dataset:, semantic: true)).to have_attributes(semantic_result)
+      end
+
+      it "adds coverage for the dataset's hints with semantic: true", :aggregate_failures do
+        dataset.update!(metadata: { "hints" => [ "spam" ] })
+        stub_ollama_embeddings(unit_vector(0))
+        stub_replies JSON.generate(hints: [ { hint: "spam", covered: false, sample_ids: [] } ])
+
+        expect(described_class.call(dataset:, semantic: true).coverage)
+          .to eq(status: "ok", hints: [ { hint: "spam", covered: false, sample_ids: [] } ], uncovered: [ "spam" ])
+      end
+
+      it "leaves coverage nil and makes no chat call by default", :aggregate_failures do
+        dataset.update!(metadata: { "hints" => [ "spam" ] })
+        stub_replies "{}"
+
+        expect(report.coverage).to be_nil
+        expect(asked_chats).to be_empty
       end
 
       it "keeps the other sections when embedding is unavailable" do

@@ -23,7 +23,11 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
                             "inconsistent" => [ 4 ] },
       "near_duplicates" => { "status" => "ok", "pairs" => [ { "sample_ids" => [ 6, 7 ], "similarity" => 0.9731 } ] },
       "diversity" => { "status" => "ok", "mean_distance" => 0.4123, "samples" => 4 },
-      "realism" => { "status" => "ok", "mean" => 0.8123, "min" => 0.5512, "least_realistic" => [ 8, 9 ] }
+      "realism" => { "status" => "ok", "mean" => 0.8123, "min" => 0.5512, "least_realistic" => [ 8, 9 ] },
+      "coverage" => { "status" => "ok",
+                      "hints" => [ { "hint" => "long threads", "covered" => true, "sample_ids" => [ 3, 5 ] },
+                                   { "hint" => "non-English subjects", "covered" => false, "sample_ids" => [] } ],
+                      "uncovered" => [ "non-English subjects" ] }
     }
   end
   let(:dataset) do
@@ -70,6 +74,73 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
     expect(rendered.text).to include("Realism", "0.81", "0.55", "#8", "#9")
   end
 
+  describe "coverage" do
+    def coverage_text = rendered.css("section, div").map(&:text).join
+
+    it "renders a Coverage section listing the uncovered hints", :aggregate_failures do
+      expect(rendered.text).to include("Coverage", "non-English subjects")
+      expect(rendered.text).to match(/uncovered/i)
+    end
+
+    it "renders the covered hint with its samples", :aggregate_failures do
+      expect(rendered.text).to include("long threads", "#3", "#5")
+    end
+
+    it "escapes the hint text" do
+      report["coverage"] = { "status" => "ok", "uncovered" => [ "<script>alert(1)</script>" ],
+                             "hints" => [ { "hint" => "<script>alert(1)</script>", "covered" => false, "sample_ids" => [] } ] }
+
+      expect(rendered.to_html).not_to include("<script>alert(1)</script>")
+    end
+
+    it "says every hint is covered when none is uncovered" do
+      report["coverage"] = { "status" => "ok", "hints" => [ { "hint" => "spam", "covered" => true, "sample_ids" => [ 1 ] } ], "uncovered" => [] }
+
+      expect(coverage_text).to match(/Coverage.*(all|every).*covered/im)
+    end
+
+    {
+      "no_hints" => [ { "status" => "no_hints", "hints" => [], "uncovered" => [] }, "no hints" ],
+      "too_large" => [ { "status" => "too_large", "hints" => [], "uncovered" => [] }, "too large" ],
+      "unavailable" => [ { "status" => "unavailable", "error" => "RubyLLM::ServerError", "hints" => [], "uncovered" => [] }, "RubyLLM::ServerError" ]
+    }.each do |status, (section, expected)|
+      it "renders the #{status} state without listing hints", :aggregate_failures do
+        report["coverage"] = section
+
+        expect { rendered }.not_to raise_error
+        expect(rendered.text.downcase).to include("coverage", expected.downcase)
+      end
+    end
+
+    it "says the semantic checks were not run when the section is null (rake report)", :aggregate_failures do
+      report["coverage"] = nil
+
+      expect(rendered.text).to include("Coverage")
+      expect(coverage_text).to match(/Coverage.*not run/im)
+    end
+
+    it "renders an older report without the section", :aggregate_failures do
+      report.delete("coverage")
+
+      expect { rendered }.not_to raise_error
+      expect(rendered.text).to include("Coverage")
+    end
+
+    it "tolerates malformed entries", :aggregate_failures do
+      report["coverage"] = { "status" => "ok", "hints" => [ "bare", nil, { "covered" => false } ], "uncovered" => "nope" }
+
+      expect { rendered }.not_to raise_error
+    end
+
+    it "never renders raw sample input stored with the section", :aggregate_failures do
+      report["coverage"] = report["coverage"].merge("samples" => [ { "input" => "SECRET-BODY-TEXT" } ], "input" => "SECRET-BODY-TEXT")
+      report["coverage"]["hints"].first["input"] = "SECRET-BODY-TEXT"
+      report["coverage"]["hints"].first["excerpt"] = "SECRET-BODY-TEXT"
+
+      expect(rendered.to_html).not_to include("SECRET-BODY-TEXT")
+    end
+  end
+
   it "says none when there are no near-duplicate pairs" do
     report["near_duplicates"] = { "status" => "ok", "pairs" => [] }
 
@@ -96,7 +167,7 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
   end
 
   context "with a version 1 report without semantic sections" do
-    let(:report) { super().except("near_duplicates", "diversity", "realism") }
+    let(:report) { super().except("near_duplicates", "diversity", "realism", "coverage") }
 
     it "renders the other sections and says the semantic checks were not run", :aggregate_failures do
       expect(rendered.text).to include("Validity", "Duplicates", "Discrimination")
@@ -105,7 +176,7 @@ RSpec.describe Evaluation::DatasetQualityComponent, type: :component do
   end
 
   context "with null semantic sections (semantic checks off)" do
-    let(:report) { super().merge("near_duplicates" => nil, "diversity" => nil, "realism" => nil) }
+    let(:report) { super().merge("near_duplicates" => nil, "diversity" => nil, "realism" => nil, "coverage" => nil) }
 
     it "renders without raising" do
       expect { rendered }.not_to raise_error

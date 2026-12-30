@@ -88,10 +88,13 @@ module Evaluation
                       source: "file", source_path: relative, metadata: metadata_for(nil, header))
     end
 
-    # The dataset's metadata with the header's generator merged in; unchanged when the header names none.
+    # The dataset's metadata with the header's generator merged in (unchanged when the header names none) and its
+    # hints set from the header, or removed when the header has none.
     def metadata_for(dataset, header)
       metadata = dataset&.metadata || {}
-      header["generator"].present? ? metadata.merge("generator" => header["generator"].to_s) : metadata
+      metadata = metadata.merge("generator" => header["generator"].to_s) if header["generator"].present?
+      hints = Array(header["hints"])
+      hints.empty? ? metadata.except("hints") : metadata.merge("hints" => hints)
     end
 
     def create_sample(dataset, sample)

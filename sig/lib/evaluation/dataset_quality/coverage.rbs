@@ -1,0 +1,10 @@
+module Evaluation
+  module DatasetQuality
+    module Coverage
+      def self.call: (verdicts: Array[CoverageJudge::verdict]) -> coverage_report
+      def self.too_large: () -> coverage_report
+      def self.unavailable: (String error) -> coverage_report
+      def self.empty: (String status) -> coverage_report
+    end
+  end
+end

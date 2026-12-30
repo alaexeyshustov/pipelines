@@ -93,8 +93,9 @@ module Evaluation
 
     def header
       generator = @dataset.metadata&.dig("generator").presence
+      hints = Array(@dataset.metadata&.dig("hints")).presence
       { "agent_name" => agent_name, "description" => @dataset.description.to_s, "format" => DatasetFile::FORMAT,
-        "generator" => generator, "name" => @dataset.name, "version" => DatasetFile::VERSION }.compact
+        "generator" => generator, "hints" => hints, "name" => @dataset.name, "version" => DatasetFile::VERSION }.compact
     end
 
     def write_temp(temp, text)

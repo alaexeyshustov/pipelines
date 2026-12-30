@@ -2,9 +2,9 @@ module Evaluation
   # Read-only quality report for a dataset's active samples: input validity, duplicates, and how well graded
   # experiments tell variants apart. Computed on demand; nothing is stored.
   module DatasetQuality
-    Report = Data.define(:dataset_id, :sample_count, :validity, :duplicates, :discrimination, :near_duplicates, :diversity, :realism)
+    Report = Data.define(:dataset_id, :sample_count, :validity, :duplicates, :discrimination, :near_duplicates, :diversity, :realism, :coverage)
 
-    # +semantic+ adds the embedding checks (they embed samples, so they are opt-in); otherwise those members are nil.
+    # +semantic+ adds the embedding checks (they embed samples and call the coverage judge, so they are opt-in); otherwise those members are nil.
     def self.call(dataset:, semantic: false)
       samples = dataset.dataset_samples.active.order(:id).to_a
       semantic_report = semantic_sections(dataset, semantic)
@@ -14,7 +14,8 @@ module Evaluation
         validity: validity(dataset, samples),
         duplicates: duplicates(dataset, samples),
         discrimination: discrimination(dataset, samples),
-        near_duplicates: semantic_report[:near_duplicates], diversity: semantic_report[:diversity], realism: semantic_report[:realism]
+        near_duplicates: semantic_report[:near_duplicates], diversity: semantic_report[:diversity], realism: semantic_report[:realism],
+        coverage: semantic_report[:coverage]
       )
     end
 
@@ -27,7 +28,7 @@ module Evaluation
     end
 
     def self.semantic_sections(dataset, semantic)
-      semantic ? Semantic.call(dataset:) : { near_duplicates: nil, diversity: nil, realism: nil }
+      semantic ? Semantic.call(dataset:) : { near_duplicates: nil, diversity: nil, realism: nil, coverage: nil }
     end
 
     def self.validity(dataset, samples)

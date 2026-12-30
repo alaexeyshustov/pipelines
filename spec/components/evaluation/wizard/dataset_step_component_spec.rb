@@ -57,4 +57,10 @@ RSpec.describe Evaluation::Wizard::DatasetStepComponent, type: :component do
   it "renders a single count field, for synthetic generation" do
     expect(rendered.css("input[type='number']").size).to eq(1)
   end
+
+  it "tells the user to enter one hint per line", :aggregate_failures do
+    field = rendered.css("textarea[name$='[hints]'], textarea[name='hints']").sole
+
+    expect(field["placeholder"]).to match(/one (hint )?per line/i)
+  end
 end

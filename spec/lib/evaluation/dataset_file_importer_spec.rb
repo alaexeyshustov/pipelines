@@ -167,6 +167,65 @@ RSpec.describe Evaluation::DatasetFileImporter do
       expect(dataset.metadata).to include("model" => "m", "generator" => "Evaluation::SyntheticDatasetJob")
     end
 
+    def write_header(extra)
+      lines = fixture_text.lines
+      header = JSON.parse(lines[0]).merge(extra)
+      write(relative, [ "#{JSON.generate(header.sort.to_h)}\n", *lines.drop(1) ].join)
+    end
+
+    it "records the hints exactly as the header says" do
+      write_header("hints" => [ "long threads", "spam" ])
+
+      import
+
+      expect(dataset.metadata["hints"]).to eq([ "long threads", "spam" ])
+    end
+
+    it "replaces earlier hints instead of merging them", :aggregate_failures do
+      create(:evaluation_dataset, source: "file", source_path: relative, agent_name: "Emails::ClassifyAgent",
+                                  name: "Classifier basics", metadata: { "model" => "m", "hints" => [ "old one", "spam" ] })
+      write_header("hints" => [ "spam", "new one" ])
+
+      import
+
+      expect(dataset.metadata).to include("model" => "m", "hints" => [ "spam", "new one" ])
+    end
+
+    it "removes the hints when the header has none", :aggregate_failures do
+      create(:evaluation_dataset, source: "file", source_path: relative, agent_name: "Emails::ClassifyAgent",
+                                  name: "Classifier basics", metadata: { "model" => "m", "hints" => [ "old one" ] })
+
+      import
+
+      expect(dataset.metadata).to eq("model" => "m")
+    end
+
+    it "removes the hints when the header has an empty list" do
+      create(:evaluation_dataset, source: "file", source_path: relative, agent_name: "Emails::ClassifyAgent",
+                                  name: "Classifier basics", metadata: { "hints" => [ "old one" ] })
+      write_header("hints" => [])
+
+      import
+
+      expect(dataset.metadata).not_to have_key("hints")
+    end
+
+    it "changes the samples digest when the hints change" do
+      import
+      before_digest = dataset.reload.samples_digest
+      write_header("hints" => [ "spam" ])
+      import
+
+      expect(dataset.reload.samples_digest).not_to eq(before_digest)
+    end
+
+    it "refuses a header with invalid hints and changes nothing", :aggregate_failures do
+      write_header("hints" => "spam")
+
+      expect { import }.to raise_error(error, /hints/)
+      expect(Evaluation::Dataset.where(source_path: relative)).to be_empty
+    end
+
     it "refuses a change of agent_name for the same source_path" do
       create(:evaluation_dataset, source: "file", source_path: relative, agent_name: "Emails::OtherAgent", name: "Classifier basics")
 

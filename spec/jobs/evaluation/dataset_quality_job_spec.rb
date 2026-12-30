@@ -7,7 +7,8 @@ RSpec.describe Evaluation::DatasetQualityJob do
   let(:report) do
     Evaluation::DatasetQuality::Report.new(
       dataset_id: dataset.id, sample_count: 1, validity: { "valid" => 1 }, duplicates: [], discrimination: { "rate" => 0.5 },
-      near_duplicates: { "status" => "ok", "pairs" => [] }, diversity: { "status" => "insufficient" }, realism: { "status" => "no_production" }
+      near_duplicates: { "status" => "ok", "pairs" => [] }, diversity: { "status" => "insufficient" }, realism: { "status" => "no_production" },
+      coverage: { "status" => "ok", "hints" => [ { "hint" => "spam", "covered" => false, "sample_ids" => [] } ], "uncovered" => [ "spam" ] }
     )
   end
 
@@ -31,6 +32,13 @@ RSpec.describe Evaluation::DatasetQualityJob do
       described_class.perform_now(dataset.id)
       expect(dataset.reload.quality_report).to include("near_duplicates" => { "status" => "ok", "pairs" => [] },
                                                        "realism" => { "status" => "no_production" })
+    end
+
+    it "stores the coverage section" do
+      described_class.perform_now(dataset.id)
+      expect(dataset.reload.quality_report["coverage"]).to eq(
+        "status" => "ok", "hints" => [ { "hint" => "spam", "covered" => false, "sample_ids" => [] } ], "uncovered" => [ "spam" ]
+      )
     end
 
     it "stores a top-level version of 1" do

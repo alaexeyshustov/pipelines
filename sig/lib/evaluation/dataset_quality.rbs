@@ -33,7 +33,8 @@ module Evaluation
     type near_duplicates_report = { status: String, ?pairs: Array[near_duplicate_pair], ?samples: Integer, ?error: String }
     type diversity_report = { status: String, ?mean_distance: Float?, ?samples: Integer, ?error: String }
     type realism_report = { status: String, ?mean: Float?, ?min: Float?, ?least_realistic: Array[Integer], ?samples: Integer, ?error: String }
-    type semantic_result = { near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report? }
+    type coverage_report = { status: String, ?error: String, hints: Array[CoverageJudge::verdict], uncovered: Array[String] }
+    type semantic_result = { near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report?, coverage: coverage_report? }
 
     class Report < Data
       attr_reader dataset_id: Integer
@@ -44,8 +45,9 @@ module Evaluation
       attr_reader near_duplicates: near_duplicates_report?
       attr_reader diversity: diversity_report?
       attr_reader realism: realism_report?
+      attr_reader coverage: coverage_report?
 
-      def self.new: (dataset_id: Integer, sample_count: Integer, validity: validity_report, duplicates: duplicates_report, discrimination: discrimination_report, near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report?) -> instance
+      def self.new: (dataset_id: Integer, sample_count: Integer, validity: validity_report, duplicates: duplicates_report, discrimination: discrimination_report, near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report?, coverage: coverage_report?) -> instance
       def to_h: () -> Hash[Symbol, json_object_value]
     end
 

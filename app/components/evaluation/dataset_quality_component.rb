@@ -37,6 +37,21 @@ module Evaluation
 
     def realism = section("realism")
 
+    def coverage = section("coverage")
+
+    def coverage_hints = records(coverage["hints"]).grep(Hash).select { |entry| entry["hint"].is_a?(String) }
+
+    def uncovered_hints = Array(coverage["uncovered"]).grep(String)
+
+    def coverage_status_label
+      case coverage["status"]
+      when "no_hints" then "This dataset has no hints"
+      when "too_large" then "Too large to check"
+      when "unavailable" then "Unavailable (#{coverage['error']})"
+      else coverage["status"].to_s
+      end
+    end
+
     # Older reports have no semantic sections, and reports from the rake task store them as null.
     def semantic_missing?(section) = section.empty?
 

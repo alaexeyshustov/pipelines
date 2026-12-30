@@ -86,6 +86,51 @@ RSpec.describe Evaluation::SyntheticDatasetJob do
 
         expect(sent_text).to include("focus on spam")
       end
+
+      def hints_metadata = Evaluation::Dataset.find_by!(name: "Synthetic emails v1").metadata["hints"]
+
+      it "stores the hints as an array of trimmed, non-blank lines", :aggregate_failures do
+        described_class.perform_now(**params, hints: "  focus on spam \n\n   \r\nlong threads\n")
+
+        expect(hints_metadata).to eq([ "focus on spam", "long threads" ])
+        expect(sent_text).to include("focus on spam", "long threads")
+      end
+
+      it "splits CRLF text area input" do
+        described_class.perform_now(**params, hints: "one\r\ntwo")
+
+        expect(hints_metadata).to eq(%w[one two])
+      end
+
+      it "truncates the text to MAX_HINTS_LENGTH before splitting" do
+        stub_const("#{described_class}::MAX_HINTS_LENGTH", 12)
+        described_class.perform_now(**params, hints: "first\nsecond\nthird line")
+
+        expect(hints_metadata.join("\n").length).to be <= 12
+        expect(hints_metadata).not_to include("third line")
+      end
+
+      it "keeps the other metadata keys" do
+        described_class.perform_now(**params, hints: "focus on spam")
+
+        expect(Evaluation::Dataset.find_by!(name: "Synthetic emails v1").metadata).to include("generator" => described_class.name, "rejected_count" => 0)
+      end
+    end
+
+    context "when the hints are blank" do
+      [ "", "  \n \r\n\t", nil ].each do |blank|
+        it "writes no hints key for #{blank.inspect}" do
+          described_class.perform_now(**params, hints: blank)
+
+          expect(Evaluation::Dataset.find_by!(name: "Synthetic emails v1").metadata).not_to have_key("hints")
+        end
+      end
+
+      it "writes no hints key when the param is omitted" do
+        described_class.perform_now(**params)
+
+        expect(Evaluation::Dataset.find_by!(name: "Synthetic emails v1").metadata).not_to have_key("hints")
+      end
     end
 
     context "when few-shot samples exist" do
