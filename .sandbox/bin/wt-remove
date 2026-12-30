@@ -9,7 +9,7 @@ fail() {
 
 usage() {
   cat <<'USAGE'
-Usage: .sandbox/bin/wt-remove <issue-or-scratch-name> [--force]
+Usage: .sandbox/bin/wt-remove <issue-or-scratch-name> [--force] [--keep-sessions]
 
 Removes one sandbox worktree and everything it owns: its box (the dev box and
 any older per-profile box), their volumes (bundle, node_modules, the agent
@@ -17,13 +17,20 @@ home), the clone, and its registry rows. A running box is stopped; its sessions
 end. Images stay (wt-cleanup removes unused ones), and so do the egress gateway
 and every other worktree.
 
-The issue can be 42, #42, GH-42 or an issue URL; a scratch worktree is named
-by its scratch-... identifier. A branch with unpushed commits is refused: push
-it first, or pass --force to drop that work with the clone.
+Name the worktree by its issue (42, #42, GH-42 or an issue URL), its scratch
+name (scratch-<timestamp>-<n>, or just <timestamp>-<n>), its clone folder under
+.sandbox/worktrees, or its box name from `podman ps` (pipelines-dev-<folder>).
+A branch with unpushed commits is refused: push it first, or pass --force to
+drop that work with the clone.
 
 Options:
-  --force       Remove even when the branch has unpushed commits
-  -h, --help    Show this help
+  --force          Remove even when the branch has unpushed commits
+  --keep-sessions  First copy every agent's session transcripts (Claude Code
+                   and Pi) out of each of its boxes, to
+                   ~/.local/share/pipelines-sandbox/sessions/<id>/<time>/<box>/
+                   (SANDBOX_SESSIONS_DIR overrides the root). The agent wrote
+                   them: only regular files are copied; read them as untrusted.
+  -h, --help       Show this help
 USAGE
 }
 
@@ -36,11 +43,11 @@ primary_repo_root="$(cd -- "$script_dir/../.." && pwd -P)"
 [[ -d "$primary_repo_root/.git" && ! -L "$primary_repo_root/.git" && "$primary_repo_root" != */.sandbox/worktrees/* ]] \
   || fail "Run this helper from the primary checkout, not from $primary_repo_root"
 
-force=()
+options=()
 positional=()
 for arg in "$@"; do
   case "$arg" in
-    --force) force=(--force) ;;
+    --force|--keep-sessions) options+=("$arg") ;;
     -h|--help) usage; exit 0 ;;
     -*) fail "Unknown option: $arg" ;;
     *) positional+=("$arg") ;;
@@ -48,4 +55,4 @@ for arg in "$@"; do
 done
 [[ ${#positional[@]} -eq 1 ]] || { usage >&2; exit 2; }
 
-exec "$script_dir/db_helper" remove_worktree "${positional[0]}" ${force[@]+"${force[@]}"}
+exec "$script_dir/db_helper" remove_worktree "${positional[0]}" ${options[@]+"${options[@]}"}

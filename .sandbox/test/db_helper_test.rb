@@ -351,6 +351,16 @@ class DbHelperWorktreeTest < Minitest::Test
     assert_success retrieved, "#{identifier}\t#{File.realpath(worktree_path)}\t\n"
   end
 
+  # wt-attach and wt-recreate go through get_worktree: `podman ps` shows box names, `ls` shows clone folders.
+  def test_get_worktree_finds_a_worktree_by_its_box_or_clone_folder_name
+    identifier = "scratch-20260810123456-444"
+    worktree_path = register_scratch_worktree(identifier)
+    issue_path = register_issue_worktree("GH-124", sandbox_worktree_path("gh-124-fix-the-thing"))
+
+    assert_success run_helper("get_worktree", "pipelines-dev-#{identifier}"), "#{identifier}\t#{File.realpath(worktree_path)}\t\n"
+    assert_success run_helper("get_worktree", "gh-124-fix-the-thing"), "GH-124\t#{File.realpath(issue_path)}\tGH-124\n"
+  end
+
   def test_get_worktree_returns_the_latest_mapping
     register_scratch_worktree("scratch-20260810123456-111")
     latest_path = register_scratch_worktree("scratch-20260810123456-222")
@@ -1335,6 +1345,14 @@ module DbHelperBoxSupport
 
   def box_exists?(name) = File.exist?(File.join(@podman_state, "containers", "#{name}.json"))
 
+  # A file on the box's home volume, as `podman cp` in the stub reads it.
+  def seed_home_file(box, path, content = "{}\n")
+    file = File.join(@podman_state, "homes", box, path)
+    FileUtils.mkdir_p(File.dirname(file))
+    File.write(file, content)
+    file
+  end
+
   def box_environment(extra = {})
     { "STUB_PODMAN_STATE_DIR" => @podman_state, "STUB_PODMAN_LOG" => podman_log, "STUB_TOOL_LOG" => tool_log }.merge(extra)
   end
@@ -1431,6 +1449,137 @@ class DbHelperRemoveWorktreeTest < Minitest::Test
 
     refute status.success?
     assert_includes stderr, "No sandbox worktree is registered for GH-599"
+  end
+
+  # `podman ps` lists box names and wt-init prints the scratch timestamp; both name the worktree too.
+  def test_a_worktree_can_be_named_by_its_box_its_clone_folder_or_its_bare_scratch_timestamp
+    names = {
+      "scratch-20261230101827-1" => "pipelines-dev-scratch-20261230101827-1",
+      "scratch-20261230101827-2" => "20261230101827-2",
+      "scratch-20261230101827-3" => "scratch-20261230101827-3"
+    }
+    names.each_key { register_scratch_worktree(_1) }
+    issue_clone = register_issue_worktree("GH-505", sandbox_worktree_path("gh-505-telemetry-dashboard"))
+    register_container("GH-505", "claude-matt")
+    seed_box("pipelines-claude-matt-gh-505-telemetry-dashboard")
+    names = names.merge("GH-505" => "gh-505-telemetry-dashboard")
+
+    names.each do |identifier, name|
+      _, stderr, status = run_helper("remove_worktree", name, box_environment)
+
+      assert status.success?, "#{name}: #{stderr}"
+      assert_equal 0, registry_count("worktrees", identifier), name
+    end
+    refute_path_exists issue_clone
+    refute box_exists?("pipelines-claude-matt-gh-505-telemetry-dashboard")
+  end
+
+  def test_a_legacy_profile_box_name_names_its_worktree
+    clone = register_issue_worktree("GH-506", sandbox_worktree_path("gh-506"))
+    register_container("GH-506", "claude-matt")
+
+    _, stderr, status = run_helper("remove_worktree", "pipelines-claude-matt-gh-506", box_environment)
+
+    assert status.success?, stderr
+    refute_path_exists clone
+  end
+
+  # The agent home is removed with the box; --keep-sessions saves every agent's transcripts first.
+  def test_keep_sessions_saves_every_agents_transcripts_from_every_box_before_removing_it
+    clone = register_issue_worktree("GH-507", sandbox_worktree_path("gh-507"))
+    register_container("GH-507", "claude-matt")
+    seed_box("pipelines-dev-gh-507")
+    seed_box("pipelines-claude-matt-gh-507", "exited")
+    project = "-Users-me-pipelines--sandbox-worktrees-gh-507"
+    subagent = "#{project}/#{"a" * 36}/subagents/agent-#{"b" * 120}.meta.json"
+    seed_home_file("pipelines-dev-gh-507", "/root/.claude/projects/#{project}/one.jsonl", "claude\n")
+    seed_home_file("pipelines-dev-gh-507", "/root/.claude/projects/#{subagent}", "subagent\n")
+    seed_home_file("pipelines-dev-gh-507", "/root/.pi/agent/sessions/--Users-me-gh-507--/two.jsonl", "pi\n")
+    seed_home_file("pipelines-claude-matt-gh-507", "/root/.claude/projects/#{project}/old.jsonl", "legacy\n")
+    sessions = File.join(@temporary_directory, "sessions")
+
+    stdout, stderr, status = run_helper("remove_worktree", "GH-507", "--keep-sessions",
+                                        box_environment("SANDBOX_SESSIONS_DIR" => sessions))
+
+    assert status.success?, stderr
+    saved = Dir.glob(File.join(sessions, "GH-507", "*")).first
+    assert saved, "nothing saved under #{sessions}: #{stdout}"
+    assert_equal "claude\n", File.read(File.join(saved, "pipelines-dev-gh-507", "claude", project, "one.jsonl"))
+    assert_equal "subagent\n", File.read(File.join(saved, "pipelines-dev-gh-507", "claude", subagent))
+    assert_equal "pi\n", File.read(File.join(saved, "pipelines-dev-gh-507", "pi", "--Users-me-gh-507--", "two.jsonl"))
+    assert_equal "legacy\n", File.read(File.join(saved, "pipelines-claude-matt-gh-507", "claude", project, "old.jsonl"))
+    assert_includes stdout, "Saved 3 agent session files from pipelines-dev-gh-507 to #{File.join(saved, "pipelines-dev-gh-507")}"
+    assert_operator podman_calls.index { _1.start_with?("cp ") }, :<, podman_calls.index { _1.match?(/\A(?:container )?rm /) }
+    refute_path_exists clone
+    refute box_exists?("pipelines-dev-gh-507")
+  end
+
+  # The agent wrote its home: a link out of it is not followed and is not recreated on the host.
+  def test_keep_sessions_saves_only_regular_files
+    register_issue_worktree("GH-508", sandbox_worktree_path("gh-508"))
+    seed_box("pipelines-dev-gh-508")
+    seed_home_file("pipelines-dev-gh-508", "/root/.claude/projects/p/real.jsonl")
+    secret = File.join(@temporary_directory, "host-secret")
+    File.write(secret, "secret\n")
+    File.symlink(secret, File.join(@podman_state, "homes", "pipelines-dev-gh-508", "root/.claude/projects/p/link.jsonl"))
+    sessions = File.join(@temporary_directory, "sessions")
+
+    _, stderr, status = run_helper("remove_worktree", "GH-508", "--keep-sessions", box_environment("SANDBOX_SESSIONS_DIR" => sessions))
+
+    assert status.success?, stderr
+    files = Dir.glob(File.join(sessions, "**", "*"), File::FNM_DOTMATCH).reject { File.directory?(_1) }
+    assert_equal %w[real.jsonl], files.map { File.basename(_1) }
+    assert files.none? { File.symlink?(_1) }
+  end
+
+  def test_keep_sessions_with_an_agent_that_never_ran_saves_the_others
+    register_issue_worktree("GH-509", sandbox_worktree_path("gh-509"))
+    seed_box("pipelines-dev-gh-509")
+    seed_home_file("pipelines-dev-gh-509", "/root/.pi/agent/sessions/--x--/only.jsonl")
+    sessions = File.join(@temporary_directory, "sessions")
+
+    stdout, stderr, status = run_helper("remove_worktree", "GH-509", "--keep-sessions", box_environment("SANDBOX_SESSIONS_DIR" => sessions))
+
+    assert status.success?, stderr
+    assert_includes stdout, "Saved 1 agent session file from pipelines-dev-gh-509"
+    assert_equal 0, registry_count("worktrees", "GH-509")
+  end
+
+  # Without its box, `podman cp` cannot read the home volume; dropping the sessions is the user's call.
+  def test_keep_sessions_refuses_a_home_volume_whose_box_is_gone_and_removes_nothing
+    clone = register_issue_worktree("GH-510", sandbox_worktree_path("gh-510"))
+
+    _, stderr, status = run_helper("remove_worktree", "GH-510", "--keep-sessions",
+                                   box_environment("STUB_PODMAN_VOLUMES" => "pipelines-dev-gh-510-home",
+                                                   "SANDBOX_SESSIONS_DIR" => File.join(@temporary_directory, "sessions")))
+
+    refute status.success?
+    assert_includes stderr, "pipelines-dev-gh-510-home"
+    assert_includes stderr, "without --keep-sessions"
+    assert_path_exists clone
+    assert_empty podman_calls.grep(/\Avolume rm /)
+  end
+
+  def test_without_keep_sessions_nothing_is_copied_out
+    register_issue_worktree("GH-511", sandbox_worktree_path("gh-511"))
+    seed_box("pipelines-dev-gh-511")
+    seed_home_file("pipelines-dev-gh-511", "/root/.claude/projects/p/one.jsonl")
+
+    _, stderr, status = run_helper("remove_worktree", "GH-511", box_environment)
+
+    assert status.success?, stderr
+    assert_empty podman_calls.grep(/\Acp /)
+  end
+
+  def test_a_name_that_matches_no_worktree_lists_the_accepted_forms_and_the_registered_worktrees
+    register_scratch_worktree("scratch-20261230101827-7")
+
+    _, stderr, status = run_helper("remove_worktree", "pipelines-dev-nothing-here", box_environment)
+
+    refute status.success?
+    assert_includes stderr, "No sandbox worktree matches pipelines-dev-nothing-here"
+    assert_match(/scratch name.*clone folder.*box name/, stderr)
+    assert_includes stderr, "scratch-20261230101827-7"
   end
 end
 
