@@ -186,6 +186,189 @@ RSpec.describe Evaluation::Tasks do
     end
   end
 
+  describe ".draft_input_schema" do
+    let(:err) { StringIO.new }
+    let(:inputs) do
+      [ { "emails" => [ { "id" => "a", "subject" => "Hi" } ] }, { "emails" => [ { "id" => "b", "subject" => "Yo" } ] } ]
+    end
+    let(:dataset) { create(:evaluation_dataset, name: agent_name, agent_name: agent_name) }
+    let(:llm_draft) { { "type" => "object", "required" => [ "from_llm" ] } }
+
+    before do
+      create(:orchestration_agent, name: agent_name)
+    end
+
+    def stub_drafter = allow(Evaluation::SchemaDrafter).to receive(:call).with(agent_name).and_return(llm_draft)
+
+    def draft_schema = described_class.draft_input_schema(agent_name, out:, err:)
+
+    context "with run-derived samples" do
+      before do
+        stub_drafter
+        inputs.each_with_index { |input, i| create(:evaluation_dataset_sample, dataset:, input:, source_run_id: i + 1) }
+      end
+
+      it "prints the inferred schema as JSON on stdout" do
+        draft_schema
+
+        expect(JSON.parse(out.string)).to eq(Evaluation::SchemaInference.call(inputs))
+      end
+
+      it "names the inference source on stderr and keeps it off stdout" do
+        draft_schema
+
+        expect(err.string).to match(/infer/i)
+        expect(out.string).not_to match(/infer/i)
+      end
+
+      it "does not call the LLM" do
+        draft_schema
+
+        expect(Evaluation::SchemaDrafter).not_to have_received(:call)
+      end
+
+      it "ignores retired, synthetic (no run) and file-dataset samples" do
+        create(:evaluation_dataset_sample, dataset:, input: { "retired" => 1 }, source_run_id: 9, retired_at: Time.current)
+        create(:evaluation_dataset_sample, dataset:, input: { "synthetic" => 1 }, source_run_id: nil)
+        file_dataset = create(:evaluation_dataset, name: agent_name, source: "file", source_path: "classify_agent/classify_agent.jsonl")
+        create(:evaluation_dataset_sample, dataset: file_dataset, input: { "filed" => 1 }, source_run_id: 10)
+
+        draft_schema
+
+        expect(JSON.parse(out.string)).to eq(Evaluation::SchemaInference.call(inputs))
+      end
+
+      it "writes nothing to the database" do
+        expect { draft_schema }.to not_change(Orchestration::Agent, :count)
+          .and(not_change { Orchestration::Agent.find_by!(name: agent_name).input_schema })
+          .and(not_change(Evaluation::DatasetSample, :count))
+      end
+    end
+
+    context "without run-derived samples" do
+      before do
+        stub_drafter
+        create(:evaluation_dataset_sample, dataset:, input: { "x" => 1 }, source_run_id: nil)
+      end
+
+      it "prints the LLM draft and says so on stderr" do
+        draft_schema
+
+        expect(JSON.parse(out.string)).to eq(llm_draft)
+        expect(err.string).to match(/llm|draft/i)
+      end
+
+      it "writes nothing to the database" do
+        expect { draft_schema }.to not_change(Orchestration::Agent, :count)
+          .and(not_change { Orchestration::Agent.find_by!(name: agent_name).input_schema })
+      end
+    end
+
+    context "without any dataset" do
+      before { stub_drafter }
+
+      it "falls back to the LLM draft" do
+        draft_schema
+
+        expect(JSON.parse(out.string)).to eq(llm_draft)
+      end
+    end
+
+    it "requires an agent name" do
+      expect { described_class.draft_input_schema(nil, out:, err:) }
+        .to raise_error(ArgumentError, "Usage: rake evaluation:draft_input_schema[AgentName]")
+    end
+
+    it "raises ArgumentError for an unknown agent" do
+      expect { described_class.draft_input_schema("Not::AnAgent", out:, err:) }
+        .to raise_error(ArgumentError, /Unknown agent: Not::AnAgent/)
+      expect(out.string).to eq("")
+    end
+  end
+
+  describe "rake evaluation:draft_input_schema" do
+    let(:task) { Rake::Task["evaluation:draft_input_schema"] }
+
+    before do
+      Rake::Task.define_task(:environment) unless Rake::Task.task_defined?(:environment)
+      load Rails.root.join("lib/tasks/evaluation.rake") unless Rake::Task.task_defined?("evaluation:draft_input_schema")
+      task.reenable
+      allow(described_class).to receive(:draft_input_schema)
+    end
+
+    it "passes the agent name to the task" do
+      task.invoke(agent_name)
+
+      expect(described_class).to have_received(:draft_input_schema).with(agent_name)
+    end
+  end
+
+  describe ".dataset_quality" do
+    let(:err) { StringIO.new }
+    let(:dataset) { create(:evaluation_dataset, agent_name:) }
+
+    before do
+      create(:orchestration_agent, name: agent_name, input_schema: { "type" => "object", "required" => [ "email" ] })
+      create(:evaluation_dataset_sample, dataset:, input: { "email" => "a" })
+      create(:evaluation_dataset_sample, dataset:, input: { "other" => "b" })
+    end
+
+    def run_task(id = dataset.id) = described_class.dataset_quality(id, out:, err:)
+
+    it "prints the report as pretty JSON on stdout" do
+      run_task
+
+      expect(out.string).to eq(JSON.pretty_generate(JSON.parse(Evaluation::DatasetQuality.call(dataset:).to_h.to_json)) + "\n")
+    end
+
+    it "prints one summary line on stderr and keeps it off stdout" do
+      run_task
+
+      expect(err.string.lines.size).to eq(1)
+      expect(err.string).to match(/finding/i).and match(/experiment/i).and match(/variant/i)
+      expect(out.string).not_to match(/finding/i)
+    end
+
+    it "accepts the id as a string" do
+      run_task(dataset.id.to_s)
+
+      expect(JSON.parse(out.string)).to include("dataset_id" => dataset.id)
+    end
+
+    it "does not fail on findings" do
+      expect { run_task }.not_to raise_error
+    end
+
+    it "writes nothing to the database" do
+      expect { run_task }.to not_change(Evaluation::DatasetSample, :count).and(not_change(Evaluation::Dataset, :count))
+    end
+
+    it "raises ArgumentError without an id" do
+      expect { run_task(nil) }.to raise_error(ArgumentError, "Usage: rake evaluation:dataset_quality[id]")
+    end
+
+    it "raises RecordNotFound for an unknown id" do
+      expect { run_task(0) }.to raise_error(ActiveRecord::RecordNotFound)
+    end
+  end
+
+  describe "rake evaluation:dataset_quality" do
+    let(:task) { Rake::Task["evaluation:dataset_quality"] }
+
+    before do
+      Rake::Task.define_task(:environment) unless Rake::Task.task_defined?(:environment)
+      load Rails.root.join("lib/tasks/evaluation.rake") unless Rake::Task.task_defined?("evaluation:dataset_quality")
+      task.reenable
+      allow(described_class).to receive(:dataset_quality)
+    end
+
+    it "passes the id to the task" do
+      task.invoke("5")
+
+      expect(described_class).to have_received(:dataset_quality).with("5")
+    end
+  end
+
   describe ".sweep_gate_cassettes" do
     let(:library) { Pathname(Dir.mktmpdir) }
     let(:dir) { library.join("evals") }

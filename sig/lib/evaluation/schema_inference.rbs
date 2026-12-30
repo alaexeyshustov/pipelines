@@ -1,0 +1,14 @@
+module Evaluation
+  module SchemaInference
+    def self.call: (Array[json_object_value] inputs, ?max_enum: Integer, ?min_repeats: Integer) -> json_object
+
+    def self.node: (Array[json_object_value] values, Integer max_enum, Integer min_repeats) -> json_object
+    def self.type_names: (Array[json_object_value] values) -> Array[String]
+    def self.object_keywords: (Array[json_object] objects, Integer max_enum, Integer min_repeats) -> json_object
+    def self.required_keys: (Hash[String, Array[json_object]] having, Integer count) -> Array[String]?
+    def self.array_keywords: (Array[Array[json_object_value]] arrays, Integer max_enum, Integer min_repeats) -> json_object
+    def self.enum_of: (Array[json_object_value] values, Integer max_enum, Integer min_repeats) -> Array[json_object_value]?
+    def self.type_of: (json_object_value value) -> String
+    def self.sorted: (json_object_value value) -> json_object_value
+  end
+end

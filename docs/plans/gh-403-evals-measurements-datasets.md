@@ -1,8 +1,8 @@
 # Plan: evaluation measurements, tracked and DB-only datasets (GH #403)
 
-**Status:** PR 1 merged (#408), PR 2 open (#420); PR 3 to 5 not planned yet | **Issue:** #403 | **Decisions:** user, 2026-12-17
+**Status:** PR 1 to 4 merged (#408, #420, #454, #457); PR 5 planned; PR 6 not planned yet | **Issue:** #403 | **Decisions:** user, 2026-12-17
 
-This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines from the issue body; plan each with the planner before starting it.
+This file keeps the handoff decisions and the PR split. PR 6 is an outline from the issue body; plan it with the planner before starting it.
 
 ## Decisions (user, 2026-12-17)
 
@@ -20,9 +20,9 @@ This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines f
 |---|---|---|
 | 1 | Per-sample measurements: `duration_ms`, `input_tokens`, `output_tokens`, `cost` on `Evaluation::Sample`; latency and cost in the experiment views; per-case gate report line | merged, #408 |
 | 2 | Content-addressed gate cassettes and the orphan sweep (design §3) | merged, #420 |
-| 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard, remove Resync | planned (below) |
-| 4 | Schema inference and generation-time validity | not planned |
-| 5 | Quality report v1 (validity, exact duplicates, discriminative power) | not planned |
+| 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard, remove Resync | merged, #454 |
+| 4 | Schema inference and generation-time validity | merged, #457 |
+| 5 | Quality report v1 (validity, exact duplicates, discriminative power) | planned (below) |
 | 6 | Later work | not planned |
 
 ## PR 1 (done)
@@ -70,6 +70,35 @@ This file keeps the handoff decisions and the PR split. PR 3 to 5 are outlines f
 10. Docs: `docs/evals.md`, `docs/schemas.md`, ADR `docs/adr/0022-tracked-dataset-files.md`. Regenerate `archspec_facts/`.
 
 **Steps.** 1 migrations and scopes; 2 `DatasetFile`; 3 importer, `import_datasets`, seeder scoping; 4 guard, exporter, `export_dataset`, synthetic job provenance; 5 experiments use recorded samples; 6 remove Resync; 7 docs and ADR.
+
+## PR 4 (schema inference, generation-time validity)
+
+**Decisions (user, 2026-12-29).** Committed schemas are hand-written from the prompts, loose (no `enum`, `required` only for documented keys; fake data, the DB is empty). `RecordsNormalizer.records_to_normalize` has no declared item type (the prompt shows a placeholder list), so `items` stays open. Committed `input_schema` is also enforced on production runs by `ActionExecutor`. A generation where every input is rejected ends as an `error` draft.
+
+**Design.**
+1. `Orchestration::SchemaValidator` gains union `type` arrays, `"null"` and `enum` at any node (it skips non-String types today, so inferred schemas would check nothing). Check the `email_ingestion.json` `gmail`/`yahoo` enum against the CLI and `InitialInputCoercer`.
+2. `Evaluation::SchemaInference.call(inputs, max_enum: 5, min_repeats: 2)`, pure. Type is the union of seen types (integer + float = `number`, nil = `null`, single type stays a string); `required` when every object at the path has the key; strings become `enum` when at most `max_enum` (5) distinct and each distinct value is seen at least `min_repeats` (2) times; recurse objects and arrays (items merged; an always-empty array has no `items`); no `additionalProperties: false`; deep-sorted output. Empty input raises `ArgumentError`. Every input passes the schema it produced.
+3. `Evaluation::SchemaDraftAgent` (`AuxiliaryAgent`, temperature 0, free text) and `Evaluation::SchemaDrafter`: sends `Prompt.effective_system_prompt_for`, parses JSON, requires an object root, else `ArgumentError`. Persists nothing.
+4. Rake `evaluation:draft_input_schema[AgentName]` (`Evaluation::Tasks.draft_input_schema`): infers from active `source: db` samples with `source_run_id` of the agent's dataset, else the LLM draft. JSON on stdout, source line on stderr, no DB writes. Unknown agent or missing argument raises `ArgumentError`.
+5. `SyntheticDatasetJob`: reads `Orchestration::Agent.named(agent_name)&.input_schema`; drops invalid inputs; `metadata` gets `rejected_count` and `input_schema` (`validated` or `none`); the schema goes into the generator prompt; all rejected = `error` draft, no dataset; duplicates are counted after validation.
+6. `db/seeds.rb` `AGENT_DEFINITIONS` gets `input_schema` for EmailsClassifier and RecordsNormalizer (`config.key?(:input_schema)`, like `output_schema`). A spec checks the gate golden inputs pass the EmailsClassifier schema. `docs/evals.md` documents inference, the rake task, the review step and the new `metadata` keys; drafts using keywords the validator ignores (`oneOf`, `format`) pass unchecked.
+
+**Steps.** 1 validator; 2 inference; 3 drafter; 4 rake task; 5 job; 6 seeds and docs. Each is red specs first, then green.
+
+## PR 5 (quality report v1)
+
+**Decisions (user, 2026-12-29).** Rake task only, computed on demand, nothing persisted (job, stored report and dataset page go to PR 6). Nil `passed` = ungraded. Variant = `(samples.prompt_id, experiment.sample_model)`. Cross-dataset = same agent, active rows. The task never fails on findings.
+
+**Facts.** No dataset page exists. There is no `SampleGrade`: `EvaluationResult` is one row per sample and metric, `passed` nil without a minimum. Seeded samples have no `content_key`, so only they can hold exact duplicates. A nil `sample_model` means the agent's default at run time.
+
+**Design.** `Evaluation::DatasetQuality.call(dataset:)` (`lib/evaluation/`) over ACTIVE samples returns `Report = Data.define(:dataset_id, :sample_count, :validity, :duplicates, :discrimination)` (plain `#to_h`). Pure checks in `lib/evaluation/dataset_quality/`; `Evaluation::SampleDiscriminationQuery` (`app/services/evaluation/`, returns `Result = Data.define(:rows)`).
+1. **Validity.** `SchemaValidator#validate!` against `Agent.named(agent_name)&.input_schema`. `{status: checked|no_schema|no_agent, valid:, total:, invalid: [{sample_id:, error:}]}`; `no_agent` when `agent_name` is nil or no such agent; errors carry the path only.
+2. **Duplicates.** Keys recomputed with `ContentKey`; a sample with `source_run_id` uses the input-only key `ContentKey.call(input:, expected_tool_calls: nil)`, others the full key. `{exact: [{sample_ids:}], conflicting: [{sample_ids:}], cross_dataset: [{sample_id:, other: [{dataset_id:, sample_id:}]}] | nil}`. `conflicting` = same input-only key, 2+ distinct full keys, samples without `source_run_id` only. `cross_dataset` matches on the input-only key for every sample, other datasets of the agent, active rows (`Dataset.for_agent`), nil when `agent_name` is nil.
+3. **Discrimination.** Query: per-metric rows `[dataset_sample_id, prompt_id, sample_model, experiment_id, passed]` from results -> samples -> experiments, completed experiments of the dataset, active dataset samples, fixed statement count. Per experiment a sample is `fail` if any non-nil `passed` is false, `pass` if at least one is graded and all graded are true, otherwise absent (all nil or no rows). Per variant, only pass/fail verdicts vote by majority; a tie makes the variant inconsistent for that sample and drops it. Labels `always_pass`, `always_fail`, `mixed`, `ungraded` (fewer than 2 grading variants). `{status: ok|insufficient, experiments:, variants:, labels: {..sample_id lists}, inconsistent: [sample_ids]}`; `insufficient` (fewer than 2 distinct variants) still outputs labels, all `ungraded`.
+4. **Rake.** `rake "evaluation:dataset_quality[id]"` -> `Evaluation::Tasks.dataset_quality(id, out:, err:)`: pretty JSON on stdout, one summary line on stderr (findings, experiments that contributed rows, variants). Missing id raises `ArgumentError`, unknown id `RecordNotFound`; no writes.
+5. **Docs** (`docs/evals.md`): definitions; known limits (nil model is its own "default" variant; metric sets can differ between experiments; identical prompt versions count as separate variants; an edited file line is a new, ungraded sample; experiments pinned to retired samples add nothing).
+
+**Steps.** 1 validity and duplicates; 2 discrimination and query; 3 orchestrator; 4 rake task; 5 docs. Each red specs first, with `sig/` files (`dataset_quality{,/*}.rbs`, the query, `Tasks.dataset_quality`). Query-count spec reuses the `sql.active_record` counter from `prompt_score_query_spec.rb`.
 
 ## Housekeeping
 
