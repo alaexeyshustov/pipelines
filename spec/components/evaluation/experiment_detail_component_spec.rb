@@ -26,6 +26,16 @@ RSpec.describe Evaluation::ExperimentDetailComponent, type: :component do
     end
   end
 
+  context "when the experiment has a dataset" do
+    let(:dataset) { create(:evaluation_dataset, name: "Gate cases") }
+    let(:experiment) { create(:evaluation_experiment, dataset: dataset) }
+
+    it "links the dataset name to its page" do
+      link = rendered.css("a[href='/evaluation/datasets/#{dataset.id}']")
+      expect(link.map { |a| a.text.strip }).to include("Gate cases")
+    end
+  end
+
   context "when the experiment recorded dataset samples" do
     let(:dataset) { create(:evaluation_dataset) }
     let(:recorded) do

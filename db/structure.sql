@@ -25,7 +25,7 @@ FOREIGN KEY ("pipeline_run_id")
 FOREIGN KEY ("chat_id")
   REFERENCES "chats" ("id")
 );
-CREATE TABLE IF NOT EXISTS "evaluation_datasets" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "description" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "agent_name" varchar /*application='ApplicationPipeline'*/, "source" varchar DEFAULT 'db' NOT NULL, "source_path" varchar, "metadata" json);
+CREATE TABLE IF NOT EXISTS "evaluation_datasets" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "description" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "agent_name" varchar /*application='ApplicationPipeline'*/, "source" varchar DEFAULT 'db' NOT NULL, "source_path" varchar, "metadata" json, "quality_report" json, "quality_computed_at" datetime(6), "quality_samples_digest" varchar, "quality_requested_at" datetime(6));
 CREATE TABLE IF NOT EXISTS "evaluation_prompts" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "name" varchar, "version" integer, "system_prompt" text, "user_prompt" text, "metadata" text, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "output_schema" json, "active" boolean DEFAULT FALSE NOT NULL, "activated_at" datetime(6) /*application='ApplicationPipeline'*/);
 CREATE TABLE IF NOT EXISTS "evaluation_metrics" ("id" integer PRIMARY KEY AUTOINCREMENT NOT NULL, "agent_name" varchar NOT NULL, "name" varchar NOT NULL, "description" text NOT NULL, "weight" decimal DEFAULT 1.0 NOT NULL, "active" boolean DEFAULT TRUE NOT NULL, "created_at" datetime(6) NOT NULL, "updated_at" datetime(6) NOT NULL, "kind" varchar DEFAULT 'probability' NOT NULL, "levels" json, "minimum" float);
 CREATE UNIQUE INDEX "index_evaluation_metrics_on_agent_name_and_name" ON "evaluation_metrics" ("agent_name", "name") /*application='ApplicationPipeline'*/;
@@ -250,6 +250,8 @@ CREATE UNIQUE INDEX "index_google_oauth_tokens_on_key" ON "google_oauth_tokens" 
 CREATE UNIQUE INDEX "index_evaluation_datasets_on_source_path" ON "evaluation_datasets" ("source_path") WHERE source_path IS NOT NULL;
 CREATE UNIQUE INDEX "index_evaluation_dataset_samples_on_dataset_id_and_content_key" ON "evaluation_dataset_samples" ("dataset_id", "content_key") WHERE content_key IS NOT NULL;
 INSERT INTO "schema_migrations" (version) VALUES
+('20261230100000'),
+('20261230090000'),
 ('20261222090200'),
 ('20261222090100'),
 ('20261222090000'),

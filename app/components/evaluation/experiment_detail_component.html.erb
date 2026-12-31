@@ -14,7 +14,7 @@
         <dd class="text-gray-700 font-mono text-xs"><%= @experiment.runner_model %></dd>
       <% end %>
       <dt class="font-medium text-gray-500">Dataset</dt>
-      <dd class="text-gray-700"><%= @experiment.dataset&.name %></dd>
+      <dd class="text-gray-700"><%= dataset_link %></dd>
       <dt class="font-medium text-gray-500">Records evaluated</dt>
       <dd class="text-gray-700"><%= sample_count %></dd>
       <% if progress_label %>

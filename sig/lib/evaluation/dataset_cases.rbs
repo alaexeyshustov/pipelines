@@ -1,6 +1,7 @@
 module Evaluation
   module DatasetCases
     def self.call: (dataset: Dataset) -> Array[RubyLLM::Evaluation::Case]
+    def self.case_for: (id: Integer | String | nil, input: json_object_value, expected_tool_calls: Array[json_object]?) -> RubyLLM::Evaluation::Case
     def self.for_sample: (DatasetSample dataset_sample) -> RubyLLM::Evaluation::Case
   end
 end

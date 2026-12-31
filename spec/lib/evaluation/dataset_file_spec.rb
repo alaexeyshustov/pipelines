@@ -149,6 +149,40 @@ RSpec.describe Evaluation::DatasetFile do
     end
   end
 
+  describe "the hints header key" do
+    let(:hints) { [ "long threads", "non-English subjects" ] }
+
+    it "reads an array of hints and keeps version 1", :aggregate_failures do
+      parsed = described_class.parse(file_text({ "input" => input }, head: header.merge("hints" => hints)))
+
+      expect(parsed.header).to include("hints" => hints, "version" => 1)
+      expect(described_class::VERSION).to eq(1)
+    end
+
+    it "reads a header without hints" do
+      expect(described_class.parse(file_text({ "input" => input })).header).not_to have_key("hints")
+    end
+
+    it "accepts an empty array" do
+      expect(described_class.parse(file_text(head: header.merge("hints" => []))).header).to include("hints" => [])
+    end
+
+    [ "a string", 5, { "a" => "b" }, [ "ok", 3 ], [ "ok", nil ], [ "ok", "  " ], [ "" ], [ [ "nested" ] ], nil ].each do |bad|
+      it "fails on hints #{bad.inspect}, naming line 1" do
+        expect { described_class.parse(file_text(head: header.merge("hints" => bad))) }
+          .to raise_error(described_class::Error, /line 1.*hints/i)
+      end
+    end
+
+    it "round-trips through dump" do
+      parsed = described_class.parse(file_text({ "input" => input }, head: header.merge("hints" => hints)))
+      dumped = described_class.dump(header: parsed.header, samples: parsed.samples)
+
+      expect(described_class.parse(dumped).header).to include("hints" => hints)
+      expect(described_class.dump(header: described_class.parse(dumped).header, samples: parsed.samples)).to eq(dumped)
+    end
+  end
+
   describe ".dump" do
     it "round-trips the fixture byte for byte" do
       parsed = described_class.parse(text)

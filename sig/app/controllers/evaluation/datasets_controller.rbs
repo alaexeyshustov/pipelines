@@ -1,8 +1,17 @@
 module Evaluation
   class DatasetsController < ApplicationController
+    QUALITY_REQUEST_WINDOW: ActiveSupport::Duration
+
+    def index: () -> void
+    def show: () -> void
+    def quality: () -> void
     def generate: () -> void
 
     private
+
+    def claim_quality_request: (Dataset dataset) -> bool
+    def quality_state: (Dataset dataset) -> Symbol
+    def experiments_since: (Dataset dataset) -> Integer
 
     def generation_job_params: () -> { draft_token: String?, agent_name: String?, dataset_name: String?, count: String?, hints: String? }
     def generation_started_html: () -> ActiveSupport::SafeBuffer

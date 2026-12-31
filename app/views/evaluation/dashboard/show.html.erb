@@ -1,4 +1,5 @@
 <%= render UI::PageHeaderComponent.new(title: "Evaluation Dashboard") do |header| %>
+  <% header.with_action(type: :link, label: "Datasets", url: evaluation_datasets_path, variant: :secondary) %>
   <% header.with_action(type: :link, label: "Run New Experiment", url: new_evaluation_experiment_path, variant: :primary) %>
 <% end %>
 

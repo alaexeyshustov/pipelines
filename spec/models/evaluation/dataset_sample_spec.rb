@@ -82,4 +82,48 @@ RSpec.describe Evaluation::DatasetSample do
       expect(dataset_sample.samples.count).to eq(1)
     end
   end
+
+  describe "#embedding_parts" do
+    # Contract: the String leaves of input, depth first in key order (hashes by value, arrays by index).
+    # Embeddings::Text joins and trims them. Keys, numbers, booleans and nil are not parts. No string leaves => [].
+    it "returns the string leaves of a nested input in order" do
+      sample = build(:evaluation_dataset_sample, input: { "subject" => "Offer", "meta" => { "labels" => [ "a", 1, "b" ], "n" => 2 }, "body" => "Hi" })
+
+      expect(sample.embedding_parts).to eq(%w[Offer a b Hi])
+    end
+
+    it "accepts a bare string input" do
+      expect(build(:evaluation_dataset_sample, input: "just text").embedding_parts).to eq([ "just text" ])
+    end
+
+    it "is empty when the input has no string leaves" do
+      expect(build(:evaluation_dataset_sample, input: { "n" => 1, "ok" => true, "x" => nil, "list" => [ 2 ] }).embedding_parts).to eq([])
+    end
+
+    it "makes Embeddings::Text join the parts" do
+      sample = build(:evaluation_dataset_sample, input: { "a" => "one", "b" => "two" })
+
+      expect(Embeddings::Text.for(sample)).to eq("one\n\ntwo")
+    end
+  end
+
+  describe "embeddings" do
+    include EmbeddingHelpers
+
+    it "has many embeddings, destroyed with the sample" do
+      sample = create(:evaluation_dataset_sample)
+      embed_as(sample, unit_vector(0))
+
+      expect(sample.embeddings.count).to eq(1)
+      expect { sample.destroy! }.to change(Embedding, :count).by(-1)
+    end
+
+    it "destroys the embeddings of retired samples with their dataset" do
+      dataset = create(:evaluation_dataset)
+      embed_as(create(:evaluation_dataset_sample, dataset:), unit_vector(0))
+      embed_as(create(:evaluation_dataset_sample, dataset:, retired_at: Time.current), unit_vector(1))
+
+      expect { dataset.destroy! }.to change(Embedding, :count).by(-2)
+    end
+  end
 end

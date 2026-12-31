@@ -32,6 +32,18 @@ module Evaluation
     def source_path=: (String?) -> String?
     def metadata: () -> json_object?
     def metadata=: (json_object?) -> json_object?
+    def quality_report: () -> json_object?
+    def quality_report=: (json_object?) -> json_object?
+    def quality_computed_at: () -> Time?
+    def quality_computed_at=: (Time?) -> Time?
+    def quality_samples_digest: () -> String?
+    def quality_samples_digest=: (String?) -> String?
+    def quality_requested_at: () -> Time?
+    def quality_requested_at=: (Time?) -> Time?
+    def self.digest_for: (Array[Integer] sample_ids, json_object? metadata) -> String
+    def samples_digest: () -> String
+    def quality_stale?: () -> bool
+    def quality_computed?: () -> bool
     def update!: (**top attrs) -> bool
 
     def dataset_samples: () -> DatasetSample::relation

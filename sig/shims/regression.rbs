@@ -4,6 +4,7 @@ module Evaluation
     class AgentEvaluation < RubyLLM::Evaluation
       def self.descendants: () -> Array[singleton(AgentEvaluation)]
       def self.cassette_names: () -> Array[String]
+      def self.cassette_options: () -> Hash[Symbol, Symbol | bool | Array[Symbol]]
       def self.dataset?: () -> bool
     end
   end

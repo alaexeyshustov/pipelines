@@ -1,0 +1,7 @@
+module Evaluation
+  class DatasetQualityJob < ApplicationJob
+    REPORT_VERSION: Integer
+
+    def perform: (Integer dataset_id) -> void
+  end
+end

@@ -19,7 +19,7 @@ module Evaluation
       few_shot = fetch_few_shot_samples(agent_name)
       schema = Orchestration::Agent.named(agent_name)&.input_schema
       inputs, rejected = generate_accepted(agent_name, count, hints, few_shot.map(&:first), schema, model)
-      persist_results(draft_token, agent_name, dataset_name, inputs, build_metadata(model, few_shot, rejected, schema))
+      persist_results(draft_token, agent_name, dataset_name, inputs, build_metadata(model, few_shot, rejected, schema, hints))
     rescue StandardError => e
       logger.error("[SyntheticDatasetJob] Failed for draft #{draft_token}: #{e.message}")
       update_draft(draft_token, status: "error", error_message: e.message)
@@ -28,15 +28,15 @@ module Evaluation
     private
 
     def generate_inputs(agent_name, count, hints, few_shot, schema, model)
-      call_llm(build_user_message(
-        system_prompt_text: fetch_system_prompt(agent_name),
-        count: clamp_count(count), hints: hints.to_s.truncate(MAX_HINTS_LENGTH), few_shot:, schema:
-      ), model)
+      hint_text = HintLines.call(hints, limit: MAX_HINTS_LENGTH).join("\n")
+      call_llm(build_user_message(system_prompt_text: fetch_system_prompt(agent_name), count: clamp_count(count), hints: hint_text, few_shot:, schema:), model)
     end
 
-    def build_metadata(model, few_shot, rejected_count, schema)
-      { "generator" => self.class.name, "model" => model, "few_shot_run_ids" => few_shot.map(&:last),
-        "rejected_count" => rejected_count, "input_schema" => schema ? "validated" : "none" }
+    def build_metadata(model, few_shot, rejected_count, schema, hints)
+      metadata = { "generator" => self.class.name, "model" => model, "few_shot_run_ids" => few_shot.map(&:last),
+                   "rejected_count" => rejected_count, "input_schema" => schema ? "validated" : "none" }
+      lines = HintLines.call(hints, limit: MAX_HINTS_LENGTH)
+      lines.empty? ? metadata : metadata.merge("hints" => lines)
     end
 
     # Drops inputs the agent's input schema rejects; no schema keeps all. Raises when nothing is left to keep.

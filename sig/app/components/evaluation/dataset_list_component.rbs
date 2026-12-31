@@ -1,0 +1,12 @@
+module Evaluation
+  class DatasetListComponent < ViewComponent::Base
+    @rows: Array[DatasetIndexQuery::Row]
+
+    def initialize: (rows: Array[DatasetIndexQuery::Row]) -> void
+
+    private
+
+    def name_cell: (DatasetIndexQuery::Row row) -> ActiveSupport::SafeBuffer
+    def quality_cell: (DatasetIndexQuery::Row row) -> String
+  end
+end

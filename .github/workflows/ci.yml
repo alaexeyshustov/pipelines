@@ -166,6 +166,12 @@ jobs:
       - name: Run RSpec (unit)
         run: bundle exec rspec --tag '~js'
 
+      - name: Replay eval gate cassettes
+        run: EVALS=1 env -u COVERAGE bundle exec rspec spec/evals
+
+      - name: Check for orphaned eval cassettes
+        run: bundle exec rake "evaluation:sweep_gate_cassettes[check]"
+
   e2e:
     name: E2E (headless Chrome)
     runs-on: ubuntu-latest

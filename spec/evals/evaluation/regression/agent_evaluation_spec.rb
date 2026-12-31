@@ -37,17 +37,109 @@ RSpec.describe Evaluation::Regression::AgentEvaluation do
     end
   end
 
-  describe "cassettes" do
-    let(:golden_entries) do
-      [ { input: { "emails" => [ { "id" => "a" } ] } },
-        { input: { "emails" => [ { "id" => "b" } ] }, expected_tool_calls: [ { "name" => "search" } ] } ]
+  describe ".golden_file" do
+    let(:tmp_dir) { Pathname(Dir.mktmpdir("gate", Rails.root.join("tmp").to_s)) }
+    let(:header) do
+      { "agent_name" => "FakeGateAgent", "name" => "golden", "format" => "evaluation_dataset", "version" => 1 }
     end
-    let(:test_cases) { evaluation_class.tap { |klass| klass.golden(golden_entries) }.cases }
+    let(:samples) do
+      [ { "input" => { "emails" => [ { "id" => "a" } ] } },
+        { "input" => { "emails" => [ { "id" => "b" } ] }, "expected_tool_calls" => [ { "name" => "search" } ] } ]
+    end
+    let(:written) { Evaluation::DatasetFile.parse(Evaluation::DatasetFile.dump(header:, samples:)).samples }
 
+    def write_file(file_header = header)
+      path = tmp_dir.join("golden.jsonl")
+      path.write(Evaluation::DatasetFile.dump(header: file_header, samples:))
+      path.relative_path_from(Rails.root).to_s
+    end
 
-    it "does not record a cassette when the request errors" do
-      expect(described_class::CASSETTE_OPTIONS)
-        .to eq(record: :once, match_requests_on: %i[method uri body], record_on_error: false)
+    after { FileUtils.remove_entry(tmp_dir) }
+
+    it "builds one native case per file sample, in file order, with ids index + 1" do
+      evaluation_class.golden_file(write_file)
+
+      cases = evaluation_class.cases
+      expect(cases.map(&:name)).to eq(%w[sample-1 sample-2])
+      expect(cases.map(&:inputs)).to eq(written.pluck("input"))
+      expect(cases.map { |test_case| test_case.metadata[:expected_tool_calls] })
+        .to eq(written.pluck("expected_tool_calls"))
+    end
+
+    it "marks the evaluation as having a dataset" do
+      evaluation_class.golden_file(write_file)
+
+      expect(evaluation_class).to be_dataset
+    end
+
+    it "builds cases through DatasetCases.case_for" do
+      allow(Evaluation::DatasetCases).to receive(:case_for).and_call_original
+      evaluation_class.golden_file(write_file)
+
+      evaluation_class.cases
+
+      expect(Evaluation::DatasetCases).to have_received(:case_for)
+        .with(id: 1, input: written.first["input"], expected_tool_calls: written.first["expected_tool_calls"])
+    end
+
+    it "refuses a header agent that differs from the agent class" do
+      evaluation_class.golden_file(write_file(header.merge("agent_name" => "OtherAgent")))
+
+      expect { evaluation_class.cases }
+        .to raise_error(Evaluation::DatasetFile::Error, /OtherAgent.*FakeGateAgent|FakeGateAgent.*OtherAgent/)
+    end
+
+    it "refuses a missing file" do
+      evaluation_class.golden_file("tmp/does_not_exist/golden.jsonl")
+
+      expect { evaluation_class.cases }.to raise_error(Evaluation::DatasetFile::Error, /not found/)
+    end
+
+    it "does not define the inline golden DSL any more" do
+      expect(described_class).not_to respond_to(:golden)
+    end
+  end
+
+  describe "cassettes" do
+    let(:tmp_dir) { Pathname(Dir.mktmpdir("gate", Rails.root.join("tmp").to_s)) }
+    let(:test_cases) do
+      header = { "agent_name" => "FakeGateAgent", "name" => "golden", "format" => "evaluation_dataset", "version" => 1 }
+      samples = [ { "input" => { "emails" => [ { "id" => "a" } ] } },
+                  { "input" => { "emails" => [ { "id" => "b" } ] }, "expected_tool_calls" => [ { "name" => "search" } ] } ]
+      path = tmp_dir.join("golden.jsonl")
+      path.write(Evaluation::DatasetFile.dump(header:, samples:))
+      evaluation_class.golden_file(path.relative_path_from(Rails.root).to_s)
+      evaluation_class.cases
+    end
+
+    after { FileUtils.remove_entry(tmp_dir) }
+
+    describe ".cassette_options" do
+      def with_ci(value)
+        original = ENV.fetch("CI", nil)
+        value.nil? ? ENV.delete("CI") : ENV["CI"] = value
+        yield
+      ensure
+        original.nil? ? ENV.delete("CI") : ENV["CI"] = original
+      end
+
+      it "records once locally and does not record on errors" do
+        with_ci(nil) do
+          expect(described_class.cassette_options)
+            .to eq(record: :once, match_requests_on: %i[method uri body], record_on_error: false)
+        end
+      end
+
+      it "never records under CI" do
+        with_ci("1") do
+          expect(described_class.cassette_options)
+            .to eq(record: :none, match_requests_on: %i[method uri body], record_on_error: false)
+        end
+      end
+
+      it "no longer defines the CASSETTE_OPTIONS constant" do
+        expect(described_class.const_defined?(:CASSETTE_OPTIONS)).to be(false)
+      end
     end
 
     describe ".discard_failed_cassette!" do

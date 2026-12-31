@@ -1,0 +1,22 @@
+module Evaluation
+  module CoverageJudge
+    class TooLarge < StandardError
+    end
+
+    class InvalidReply < StandardError
+    end
+
+    type verdict = { hint: String, covered: bool, sample_ids: Array[Integer] }
+
+    SAMPLE_CHARS: Integer
+    MAX_CHARS: Integer
+    FRAMING: String
+
+    def self.call: (hints: Array[String], samples: Array[DatasetSample]) -> Array[verdict]
+    def self.sample_texts: (Array[DatasetSample] samples) -> Hash[Integer, String]
+    def self.prompt: (Array[String] hints, Hash[Integer, String] texts) -> String
+    def self.entries: (RubyLLM::Message reply) -> Array[Hash[String, json_object_value]]
+    def self.verdicts: (Array[String] hints, Array[Hash[String, json_object_value]] entries, Array[Integer] sent_ids) -> Array[verdict]
+    def self.verdict: (String hint, bool covered, Array[Integer] sample_ids) -> verdict
+  end
+end

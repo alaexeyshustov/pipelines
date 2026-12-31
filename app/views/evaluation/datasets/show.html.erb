@@ -1,0 +1,3 @@
+<%= render UI::PageHeaderComponent.new(title: @dataset.name, parent: { label: "Datasets", url: evaluation_datasets_path }) %>
+
+<%= render Evaluation::DatasetQualityComponent.new(dataset: @dataset, state: @state, experiments_since: @experiments_since) %>

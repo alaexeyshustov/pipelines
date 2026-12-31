@@ -1,8 +1,8 @@
 # Plan: evaluation measurements, tracked and DB-only datasets (GH #403)
 
-**Status:** PR 1 to 4 merged (#408, #420, #454, #457); PR 5 planned; PR 6 not planned yet | **Issue:** #403 | **Decisions:** user, 2026-12-17
+**Status:** PR 1 to 5 merged (#408, #420, #454, #457, #460); PR 6 implemented (PR number pending) | **Issue:** #403 | **Decisions:** user, 2026-12-17
 
-This file keeps the handoff decisions and the PR split. PR 6 is an outline from the issue body; plan it with the planner before starting it.
+This file keeps the handoff decisions and the PR split. PR 6 is one PR with six ordered, independently green steps.
 
 ## Decisions (user, 2026-12-17)
 
@@ -22,8 +22,8 @@ This file keeps the handoff decisions and the PR split. PR 6 is an outline from 
 | 2 | Content-addressed gate cassettes and the orphan sweep (design §3) | merged, #420 |
 | 3 | Dataset files: `DatasetFile`, importer, exporter, rake tasks, migrations, PII guard, remove Resync | merged, #454 |
 | 4 | Schema inference and generation-time validity | merged, #457 |
-| 5 | Quality report v1 (validity, exact duplicates, discriminative power) | planned (below) |
-| 6 | Later work | not planned |
+| 5 | Quality report v1 (validity, exact duplicates, discriminative power) | merged, #460 |
+| 6 | Gate file datasets, CI, stored quality report, dataset pages, embedding/LLM checks, agreement | in review (below) |
 
 ## PR 1 (done)
 
@@ -100,7 +100,33 @@ This file keeps the handoff decisions and the PR split. PR 6 is an outline from 
 
 **Steps.** 1 validity and duplicates; 2 discrimination and query; 3 orchestrator; 4 rake task; 5 docs. Each red specs first, with `sig/` files (`dataset_quality{,/*}.rbs`, the query, `Tasks.dataset_quality`). Query-count spec reuses the `sql.active_record` counter from `prompt_score_query_spec.rb`.
 
+## PR 6 (gate file datasets, stored quality report, dataset pages, later checks, CI)
+
+**Decisions (user, 2026-12-30).** One PR, one commit per step. Coverage uses an LLM per hint (not embeddings). `hints` is stored in the file header as an optional key (format stays version 1). Recompute by button only, never after an experiment. Agreement is `not_applicable` on production datasets. Gate replay is a step in the existing RSpec job, without `COVERAGE`. Numbers and findings only; nothing gates.
+
+**Facts.** No dataset page or quality columns exist. Gate cases are inline (`golden`, symbol keys); `ContentKey` stringifies keys and the inputs are already deep-sorted, so `evals/datasets/emails_classifier/golden.jsonl` keeps cassette names and bodies. Cassettes hold agent and judge calls, so replay is keyless. CI excludes `:eval`. `SyntheticDatasetJob` metadata has no `hints`; the `DatasetFile` header has no `hints` key. `DatasetSample` is not embeddable.
+
+**Architect changes (2026-12-30, applied).**
+- `Evaluation::DatasetsController` and `resources :datasets` exist (`#generate`); extend them.
+- Recompute is button only: no enqueue after generation, import or experiments.
+- `hints` is an array of non-blank strings (the job splits the text area, capped at 1000 chars, on newlines); optional `hints` header key, written only when non-empty; the importer sets or deletes it as the header says; ADR 0022 amended.
+- `Dataset#quality_stale?`: digest = SHA-256 of sorted active sample ids plus hints (no `ContentKey` in a model). The index computes staleness in one grouped query in the controller. Report has a `version` key.
+- `DatasetQuality.call(dataset:, semantic: false)`: pure checks always; embedding and LLM checks only from the job. The rake task stays cheap.
+
+**Design.**
+1. `AgentEvaluation.golden_file(path)` (path from `Rails.root`) builds `RubyLLM::Evaluation::Case` through a `DatasetCases.case_for(id:, input:, expected_tool_calls:)` that `for_sample` delegates to (no `DatasetSample.new`); checks the header agent lazily; ids `index + 1`; `golden` removed. Data in `evals/datasets/emails_classifier/golden.jsonl`; case names change to `sample-N` in key order (cosmetic).
+2. CI: gate step `env -u COVERAGE bundle exec rspec spec/evals` with `EVALS=1` in the RSpec job (no dummy keys needed); `CASSETTE_OPTIONS` becomes a method using `record: :none` under `CI`; `rake "evaluation:sweep_gate_cassettes[check]"` exits non-zero on orphans or when no case is referenced; a spec parses every `evals/datasets/**/*.jsonl` with the importer's checks (header agent = directory slug, `SOURCE_PATH_FORMAT`).
+3. `evaluation_datasets.quality_report json`, `quality_computed_at`, `quality_samples_digest`; `Dataset#samples_digest`, `#quality_stale?`. Thin `Evaluation::DatasetQualityJob` (`discard_on RecordNotFound`, one `update!`).
+4. Pages: `datasets#index`, `#show`, member `post :quality` (enqueue, guard against double click); components with previews and specs, no queries in components; linked from the dashboard and experiment detail; shows "N experiments since computed".
+5a. Embedding checks: `DatasetSample has_many :embeddings, dependent: :destroy` plus `embedding_parts`; near-duplicates (cosine >= 0.95, sqlite-vec neighbours, exact duplicates excluded), diversity, realism (vs active `source_run_id` samples of `source_db` datasets; `no_production`, `not_applicable` on production datasets); `unavailable` on error, `too_large` above 500 samples. `archspec reflect`.
+5b. Coverage: hints through the header, job metadata and the importer/exporter; one structured-output LLM call (`MetricExtractionAgent` pattern) judging all hints against truncated samples (about 2k chars each, total budget, `too_large`), samples framed as untrusted, `source_run_id` samples skipped; `no_hints`, `unavailable`.
+6. Agreement (non-production datasets): per-variant pass rates from `SampleDiscriminationQuery` rows over this dataset and the agent's production datasets (`source_db` with a `source_run_id` sample), share of variant pairs ranked alike; `insufficient` with fewer than 3 shared variants; `not_applicable` on production datasets. Docs, ADR 0014 note, ADR 0027 for the stored report.
+
+**As built (5a).** Near-duplicates and diversity compare pairs in Ruby over vectors read back from `Embedding` (no sqlite-vec), so they are capped at 500 active samples (`too_large` above); the embedder is called in slices of 32 (`Semantic::EMBED_SLICE`).
+
+**Steps.** 1 gate file; 2 CI; 3 columns, digest, job; 4 pages; 5a embedding checks; 5b hints and coverage; 6 agreement and docs. Each red specs first, with sigs. All six done.
+
 ## Housekeeping
 
-- The #403 issue text still says `evals/support/vcr.rb` already matches on body for the gate; it should say the gate had no committed cassettes.
+- The #403 issue text still says `evals/support/vcr.rb` already matches on body for the gate; it should say the gate had no committed cassettes (still to edit on GitHub).
 - `gh issue view` and `gh pr edit` fail on the Projects (classic) GraphQL field. Use `--json` for views and `gh api -X PATCH` for edits.

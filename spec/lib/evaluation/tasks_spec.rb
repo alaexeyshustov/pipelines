@@ -321,6 +321,26 @@ RSpec.describe Evaluation::Tasks do
       expect(out.string).to eq(JSON.pretty_generate(JSON.parse(Evaluation::DatasetQuality.call(dataset:).to_h.to_json)) + "\n")
     end
 
+    it "stays cheap: no semantic checks and no embedding calls", :aggregate_failures do
+      allow(Embeddings::Embed).to receive(:call)
+      allow(Evaluation::DatasetQuality).to receive(:call).and_call_original
+      dataset.update!(metadata: { "hints" => [ "spam" ] })
+      stub_replies "{}"
+
+      run_task
+      expect(asked_chats).to be_empty
+
+      expect(Evaluation::DatasetQuality).to have_received(:call).with(dataset:, semantic: false)
+      expect(Embeddings::Embed).not_to have_received(:call)
+      expect(JSON.parse(out.string)).to include("near_duplicates" => nil, "diversity" => nil, "realism" => nil, "coverage" => nil)
+    end
+
+    it "includes the agreement section, computed without semantic checks" do
+      run_task
+
+      expect(JSON.parse(out.string)).to include("agreement" => { "status" => "no_production" })
+    end
+
     it "prints one summary line on stderr and keeps it off stdout" do
       run_task
 
@@ -458,6 +478,36 @@ RSpec.describe Evaluation::Tasks do
       expect(orphan).to exist
     end
 
+    describe "with check: true" do
+      it "prints orphans, then raises" do
+        expect { sweep(check: true) }.to raise_error(/1 orphaned cassette/)
+
+        expect(out.string).to include(orphan.to_s)
+      end
+
+      it "leaves files alone" do
+        expect { sweep(check: true) }.to raise_error(/orphaned/)
+
+        expect([ orphan.exist?, kept.exist? ]).to eq([ true, true ])
+      end
+
+      it "returns quietly with a zero count when nothing is orphaned" do
+        FileUtils.rm(orphan)
+
+        expect { sweep(check: true) }.not_to raise_error
+        expect(out.string).to eq("0 orphaned cassette(s).\n")
+      end
+
+      it "raises when no case is referenced" do
+        expect { described_class.sweep_gate_cassettes(check: true, out:, dir:, evaluations: []) }
+          .to raise_error(/no case is referenced/i)
+      end
+
+      it "does not raise without check, even with orphans" do
+        expect { sweep }.not_to raise_error
+      end
+    end
+
     context "with the default evaluations" do
       before do
         gate_agent = stub_const("DatasetlessGateAgent", Class.new { def self.model = { model: "m:1" } })
@@ -483,19 +533,25 @@ RSpec.describe Evaluation::Tasks do
     it "lists only by default" do
       task.invoke
 
-      expect(described_class).to have_received(:sweep_gate_cassettes).with(remove: false)
+      expect(described_class).to have_received(:sweep_gate_cassettes).with(remove: false, check: false)
     end
 
     it "removes when given the remove argument" do
       task.invoke("remove")
 
-      expect(described_class).to have_received(:sweep_gate_cassettes).with(remove: true)
+      expect(described_class).to have_received(:sweep_gate_cassettes).with(remove: true, check: false)
+    end
+
+    it "only checks when given the check argument" do
+      task.invoke("check")
+
+      expect(described_class).to have_received(:sweep_gate_cassettes).with(remove: false, check: true)
     end
 
     it "does not remove for any other argument" do
       task.invoke("yes")
 
-      expect(described_class).to have_received(:sweep_gate_cassettes).with(remove: false)
+      expect(described_class).to have_received(:sweep_gate_cassettes).with(remove: false, check: false)
     end
   end
 end

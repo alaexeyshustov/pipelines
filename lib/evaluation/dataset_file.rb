@@ -2,7 +2,7 @@ module Evaluation
   # The tracked dataset file format: a header line, then one sample per line, as compact deep-sorted JSON.
   #
   #   {"agent_name":"Emails::ClassifyAgent","description":"...","format":"evaluation_dataset","generator":"...","name":"...","version":1}
-  #   (generator is optional: the class that produced the samples)
+  #   (generator is optional: the class that produced the samples; hints is optional: an array of non-blank strings)
   #   {"expected_tool_calls":[],"input":{...},"key":"<ContentKey>"}
   #
   # Pure: no database, no file system. Every refusal raises DatasetFile::Error and names the 1-based line.
@@ -13,7 +13,7 @@ module Evaluation
 
     FORMAT = "evaluation_dataset".freeze
     VERSION = 1
-    HEADER_KEYS = %w[agent_name description format generator name version].freeze
+    HEADER_KEYS = %w[agent_name description format generator hints name version].freeze
     SAMPLE_KEYS = %w[expected_tool_calls input key].freeze
 
     module_function
@@ -69,6 +69,17 @@ module Evaluation
       unknown = header.keys - HEADER_KEYS
       raise Error, "line 1: unknown header key #{unknown.first}" if unknown.any?
       raise Error, "line 1: agent_name and name are required" unless header["agent_name"].present? && header["name"].present?
+
+      check_hints(header)
+    end
+
+    def check_hints(header)
+      return unless header.key?("hints")
+
+      hints = header["hints"]
+      return if hints.is_a?(Array) && hints.all? { |hint| hint.is_a?(String) && hint.strip.present? }
+
+      raise Error, "line 1: hints must be an array of non-blank strings"
     end
 
     def parse_sample(line, number, seen)
@@ -105,6 +116,6 @@ module Evaluation
       raise Error, "line #{number}: not valid JSON"
     end
 
-    private_class_method :split_lines, :parse_header, :check_header_keys, :parse_sample, :check_key, :row_for, :parse_json
+    private_class_method :split_lines, :parse_header, :check_header_keys, :check_hints, :parse_sample, :check_key, :row_for, :parse_json
   end
 end

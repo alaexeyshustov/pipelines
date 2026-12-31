@@ -12,6 +12,7 @@ module Evaluation
     @dataset: Dataset
 
     def self.call: (dataset: Dataset) -> Result
+    def self.rows_for: (Array[Integer] dataset_ids) -> Array[DatasetQuality::Discrimination::row]
     def initialize: (dataset: Dataset) -> void
     def call: () -> Result
   end

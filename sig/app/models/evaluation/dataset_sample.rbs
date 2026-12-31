@@ -29,5 +29,11 @@ module Evaluation
     def update!: (**top attrs) -> bool
 
     def samples: () -> Sample::relation
+    def embeddings: () -> ActiveRecord::Associations::CollectionProxy
+    def embedding_parts: () -> Array[String]
+
+    private
+
+    def string_leaves: (json_object_value value) -> Array[String]
   end
 end

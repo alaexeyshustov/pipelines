@@ -1,0 +1,9 @@
+<%= render UI::LegacyTableComponent.new(collection: @rows, empty_message: "No datasets yet.") do |table| %>
+  <% table.with_columns([
+    { label: "Name",    cell: ->(row) { name_cell(row) }, variant: :strong },
+    { label: "Agent",   cell: ->(row) { row.dataset.agent_name.to_s }, variant: :muted },
+    { label: "Source",  cell: ->(row) { row.dataset.source.to_s }, variant: :muted },
+    { label: "Samples", cell: ->(row) { row.sample_count.to_s } },
+    { label: "Quality", cell: ->(row) { quality_cell(row) }, variant: :muted }
+  ]) %>
+<% end %>

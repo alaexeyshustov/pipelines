@@ -1,0 +1,45 @@
+module Evaluation
+  class DatasetQualityComponent < ViewComponent::Base
+    DISCRIMINATION_LABELS: Hash[String, String]
+
+    @dataset: Dataset
+    @state: Symbol
+    @experiments_since: Integer
+
+    def initialize: (dataset: Dataset, state: Symbol, experiments_since: Integer) -> void
+
+    private
+
+    def report: () -> json_object
+    def computed?: () -> bool
+    def stale?: () -> bool
+    def computed_at: () -> String?
+    def experiments_since_label: () -> String?
+    def validity: () -> json_object
+    def duplicates: () -> json_object
+    def discrimination: () -> json_object
+    def near_duplicates: () -> json_object
+    def diversity: () -> json_object
+    def realism: () -> json_object
+    def coverage: () -> json_object
+    def agreement: () -> json_object
+    def agreement_label: () -> String
+    def agreement_ok_label: (json_object data) -> String
+    def coverage_hints: () -> Array[json_object]
+    def uncovered_hints: () -> Array[String]
+    def coverage_status_label: () -> String
+    def semantic_missing?: (json_object section) -> bool
+    def semantic_state_label: (json_object section) -> String
+    def near_duplicate_labels: () -> Array[String]
+    def number_label: (json_object_value value) -> String
+    def section: (String key) -> json_object
+    def records: (json_object_value value) -> Array[json_object]
+    def invalid_samples: () -> Array[json_object]
+    def exact_groups: () -> Array[String]
+    def conflicting_groups: () -> Array[String]
+    def cross_dataset: () -> json_object_value
+    def cross_dataset_labels: () -> Array[String]
+    def label_ids: (String key) -> String
+    def ids_label: (json_object_value ids) -> String
+  end
+end

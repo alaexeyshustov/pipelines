@@ -113,4 +113,76 @@ RSpec.describe Evaluation::Dataset do
       expect(dataset.errors[:name]).to be_present
     end
   end
+
+  describe "#samples_digest" do
+    let(:dataset) { create(:evaluation_dataset) }
+    let!(:sample) { create(:evaluation_dataset_sample, dataset: dataset) }
+
+    it "is a SHA-256 hex digest" do
+      expect(dataset.samples_digest).to match(/\A\h{64}\z/)
+    end
+
+    it "is the same for the same state", prosopite: false do
+      expect(described_class.find(dataset.id).samples_digest).to eq(dataset.samples_digest)
+    end
+
+    it "changes when a sample is added" do
+      expect { create(:evaluation_dataset_sample, dataset: dataset) }.to(change { dataset.reload.samples_digest })
+    end
+
+    it "changes when a sample is retired" do
+      expect { sample.update!(retired_at: Time.current) }.to(change { dataset.reload.samples_digest })
+    end
+
+    it "returns to the earlier value when a sample is unretired" do
+      before_retire = dataset.samples_digest
+      sample.update!(retired_at: Time.current)
+      sample.update!(retired_at: nil)
+      expect(dataset.reload.samples_digest).to eq(before_retire)
+    end
+
+    it "ignores the content of retired samples" do
+      retired = create(:evaluation_dataset_sample, dataset: dataset, retired_at: Time.current)
+      expect { retired.update!(input: { "changed" => true }) }.not_to(change { dataset.reload.samples_digest })
+    end
+
+    it "changes when the hints change" do
+      expect { dataset.update!(metadata: { "hints" => [ "be terse" ] }) }.to(change(dataset, :samples_digest))
+    end
+
+    it "treats absent hints as an empty list" do
+      dataset.update!(metadata: { "hints" => [] })
+      expect { dataset.update!(metadata: {}) }.not_to(change(dataset, :samples_digest))
+    end
+  end
+
+  describe "#quality_stale?" do
+    let(:dataset) { create(:evaluation_dataset) }
+
+    before { create(:evaluation_dataset_sample, dataset: dataset) }
+
+    it "is true when no digest is stored" do
+      expect(dataset).to be_quality_stale
+    end
+
+    it "is true when the stored digest differs" do
+      dataset.update!(quality_samples_digest: "0" * 64)
+      expect(dataset).to be_quality_stale
+    end
+
+    it "is false when the stored digest equals the current one" do
+      dataset.update!(quality_samples_digest: dataset.samples_digest)
+      expect(dataset).not_to be_quality_stale
+    end
+  end
+
+  describe "#quality_computed?" do
+    it "is false without a report" do
+      expect(build(:evaluation_dataset, quality_report: nil)).not_to be_quality_computed
+    end
+
+    it "is true with a report" do
+      expect(build(:evaluation_dataset, quality_report: { "version" => 1 })).to be_quality_computed
+    end
+  end
 end

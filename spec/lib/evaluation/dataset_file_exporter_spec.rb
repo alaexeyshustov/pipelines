@@ -102,6 +102,45 @@ RSpec.describe Evaluation::DatasetFileExporter do
     end
   end
 
+  describe "the hints" do
+    def header = Evaluation::DatasetFile.parse(target.read).header
+
+    it "writes the dataset's hints into the header" do
+      dataset.update!(metadata: { "generator" => "Evaluation::SyntheticDatasetJob", "hints" => [ "long threads", "spam" ] })
+      export
+
+      expect(header).to include("hints" => [ "long threads", "spam" ], "version" => 1)
+    end
+
+    [ {}, { "hints" => [] }, { "hints" => nil }, { "generator" => "g" } ].each do |metadata|
+      it "writes no hints key for metadata #{metadata.inspect}" do
+        dataset.update!(metadata: metadata)
+        export
+
+        expect(target.read.lines.first).not_to include("hints")
+      end
+    end
+
+    it "gives the same file as before for a dataset without hints" do
+      dataset.update!(metadata: { "hints" => [] })
+      export
+      with_empty = target.read
+      FileUtils.rm_f(target)
+      dataset.update!(metadata: {}, source: "db", source_path: nil)
+      export
+
+      expect(target.read).to eq(with_empty)
+    end
+
+    it "writes a file that parses and dumps back byte for byte" do
+      dataset.update!(metadata: { "hints" => [ "long threads", "spam" ] })
+      export
+      parsed = Evaluation::DatasetFile.parse(target.read)
+
+      expect(Evaluation::DatasetFile.dump(header: parsed.header, samples: parsed.samples)).to eq(target.read)
+    end
+  end
+
   describe "refusals" do
     it "refuses a sample with expected tool calls, touching nothing" do
       second_sample.update!(expected_tool_calls: [ { "name" => "lookup", "arguments" => { "q" => "x" } } ])

@@ -1,0 +1,22 @@
+module Evaluation
+  module DatasetQuality
+    module Semantic
+      interface _Embedder
+        def call: (Array[DatasetSample] records) -> top
+      end
+
+      MAX_SAMPLES: Integer
+      EMBED_SLICE: Integer
+
+      def self.call: (dataset: Dataset, ?embedder: _Embedder) -> semantic_result
+      def self.embedding_checks: (Dataset dataset, Array[DatasetSample] samples, _Embedder embedder) -> { near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report? }
+      def self.coverage: (Dataset dataset, Array[DatasetSample] samples) -> coverage_report
+      def self.states: ({ status: String, ?samples: Integer, ?error: String }) -> { near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report? }
+      def self.production_samples: (Dataset dataset, Array[DatasetSample] samples) -> Array[DatasetSample]?
+      def self.embed: (_Embedder embedder, Array[DatasetSample] records) -> void
+      def self.checks: (Array[DatasetSample] samples, Array[DatasetSample]? production) -> { near_duplicates: near_duplicates_report?, diversity: diversity_report?, realism: realism_report? }
+      def self.attrs: (DatasetSample sample) -> Duplicates::sample_attrs
+      def self.vectors_for: (Array[DatasetSample] records) -> vectors
+    end
+  end
+end

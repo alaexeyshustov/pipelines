@@ -1,0 +1,26 @@
+module Evaluation
+  class DatasetIndexQuery
+    class Row < Data
+      attr_reader dataset: Dataset
+      attr_reader sample_count: Integer
+      attr_reader quality_state: Symbol
+
+      def self.new: (dataset: Dataset, sample_count: Integer, quality_state: Symbol) -> instance
+    end
+
+    class Result < Data
+      attr_reader rows: Array[Row]
+
+      def self.new: (rows: Array[Row]) -> instance
+    end
+
+    def self.call: () -> Result
+    def call: () -> Result
+
+    private
+
+    def active_sample_ids: () -> Hash[Integer, Array[Integer]]
+    def row_for: (Dataset dataset, Array[Integer] sample_ids) -> Row
+    def quality_state: (Dataset dataset, Array[Integer] sample_ids) -> Symbol
+  end
+end

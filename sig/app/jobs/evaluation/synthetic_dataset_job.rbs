@@ -10,7 +10,7 @@ module Evaluation
 
     def clamp_count: (Integer | String | nil) -> Integer
     def generate_inputs: (String agent_name, Integer | String | nil count, String? hints, Array[json_object_value] few_shot, json_object? schema, String model) -> Array[json_object_value]
-    def build_metadata: (String model, Array[[ json_object_value, Integer ]] few_shot, Integer rejected_count, json_object? schema) -> json_object
+    def build_metadata: (String model, Array[[ json_object_value, Integer ]] few_shot, Integer rejected_count, json_object? schema, String? hints) -> json_object
     def accepted_inputs: (Array[json_object_value] generated, json_object? schema) -> Array[json_object_value]
     def generate_accepted: (String agent_name, Integer | String | nil count, String? hints, Array[json_object_value] few_shot, json_object? schema, String model) -> [ Array[json_object_value], Integer ]
     def valid_input?: (json_object schema, json_object_value input) -> bool

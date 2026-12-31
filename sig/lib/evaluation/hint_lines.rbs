@@ -1,0 +1,5 @@
+module Evaluation
+  module HintLines
+    def self.call: (String? text, limit: Integer) -> Array[String]
+  end
+end
